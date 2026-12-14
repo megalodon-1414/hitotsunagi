@@ -12,6 +12,7 @@ const FPS_MIN = Number(process.env.FPS_MIN || 0); // 0なら記録だけ
 // play:'none' は開いて待つだけ。遊ばせる動きは、試作ができたときに PLAYERS に足す。
 const PAGES = [
   { name: 'top', file: 'index.html', play: 'none', seconds: 2 },
+  { name: 'box-size', file: 'prototypes/box-size/index.html', play: 'none', seconds: 2 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。

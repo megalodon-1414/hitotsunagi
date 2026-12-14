@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>箱庭の大きさの見比べ</title>
+<style>
+html,body{margin:0;height:100%;background:#e9e4d8;overflow:hidden;font:13px/1.3 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
+canvas{display:block;width:100vw;height:100dvh}
+#bar{position:fixed;left:0;right:0;top:0;display:flex;gap:4px;padding:6px;justify-content:center;flex-wrap:wrap}
+#bar button{font:inherit;padding:6px 8px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;color:#2b2a27}
+#bar button.on{background:#2b2a27;color:#e9e4d8}
+#info{position:fixed;left:8px;top:46px;font-size:12px;color:#6b675e;pointer-events:none}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="bar"></div><div id="info"></div>
+<script>
+// 箱庭の大きさを見比べるためのページ(見た目は仮)。同じ大きさの断片と駒を、違う広さの箱庭に置く。
+// 下の映像の枠は、箱庭と同じ向きの絵をそのまま切り出して拡大したもの。
+const BOXES = [[5,5,8],[6,6,9],[8,8,8],[8,8,12],[10,10,10]];   // [横, 奥, 高さ]
+const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', left:'#c9c2b2', right:'#a9a292', grid:'#d3cdbf', hero:'#e8702a', frame:'#2b2a27' };
+// 断片:大きさは固定。位置は箱庭の中の割合(fx, fy, fz)で決める。
+const FRAGS = [
+  { fx:0, fy:1, fz:0,    cells:box(3,2,1), piece:[1,0], dir: 1 },
+  { fx:1, fy:.45, fz:.4, cells:box(2,2,1).concat([[0,1,1],[0,1,2]]), piece:[1,0], dir: 1 },
+  { fx:.3, fy:0, fz:.75, cells:box(3,1,1).concat([[2,0,1]]), piece:[0,0], dir:-1 },
+];
+function box(w,d,h){const a=[];for(let x=0;x<w;x++)for(let y=0;y<d;y++)for(let z=0;z<h;z++)a.push([x,y,z]);return a;}
+const ext = (cells,i)=>Math.max(...cells.map(c=>c[i]))+1;
+
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+let cur = 2, W = 0, H = 0;
+const q = new URLSearchParams(location.search).get('box');
+if (q) { const i = BOXES.findIndex(b=>b.join('x')===q); if (i>=0) cur = i; }
+
+const bar = document.getElementById('bar');
+BOXES.forEach((b,i)=>{ const e=document.createElement('button'); e.textContent=b.join('×'); e.onclick=()=>{cur=i;draw();}; bar.appendChild(e); });
+
+function scene(N, D, Hh) {
+  // 断片を箱庭の中に置き、立方体と駒の一覧(奥から手前の順)を返す
+  const items = [], centers = [];
+  for (const f of FRAGS) {
+    const ox = Math.round(f.fx*(N-ext(f.cells,0))), oy = Math.round(f.fy*(D-ext(f.cells,1))), oz = Math.round(f.fz*(Hh-ext(f.cells,2)-2));
+    for (const [x,y,z] of f.cells) items.push({ t:'cube', x:ox+x, y:oy+y, z:oz+z });
+    const px = ox+f.piece[0], py = oy+f.piece[1], pz = oz+1;
+    items.push({ t:'piece', x:px, y:py, z:pz, dir:f.dir });
+    centers.push([px+.5, py+.5, pz+.6]);
+  }
+  items.sort((a,b)=>(a.x+a.y+a.z+(a.t==='piece'?.5:0))-(b.x+b.y+b.z+(b.t==='piece'?.5:0)));
+  return { items, centers };
+}
+// 並行投影(見下ろしの斜め)。s は立方体の辺の、画面上の長さ
+const K = Math.sqrt(3)/2;
+const P = (x,y,z,s)=>[(x-y)*K*s, (x+y)*.5*s - z*s];
+function poly(pts, fill, stroke, lw) { g.beginPath(); pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.closePath(); if(fill){g.fillStyle=fill;g.fill();} if(stroke){g.strokeStyle=stroke;g.lineWidth=lw||1;g.stroke();} }
+function cube(x,y,z,s){
+  const p=(a,b,c)=>P(x+a,y+b,z+c,s);
+  poly([p(0,0,1),p(1,0,1),p(1,1,1),p(0,1,1)], C.top, C.top, .6);
+  poly([p(0,1,1),p(1,1,1),p(1,1,0),p(0,1,0)], C.left, C.left, .6);
+  poly([p(1,0,1),p(1,1,1),p(1,1,0),p(1,0,0)], C.right, C.right, .6);
+}
+function piece(x,y,z,dir,s){
+  // 頭・体・手が分かれた駒(仮の絵)。高さはおよそ1マス
+  const [cx,cy]=P(x+.5,y+.5,z,s);
+  g.fillStyle='rgba(43,42,39,.18)'; g.beginPath(); g.ellipse(cx,cy,s*.3,s*.15,0,0,7); g.fill();
+  g.fillStyle=C.hero; g.beginPath(); g.roundRect(cx-s*.2,cy-s*.62,s*.4,s*.55,s*.16); g.fill();
+  g.beginPath(); g.arc(cx+dir*s*.04,cy-s*.86,s*.2,0,7); g.fill();
+  g.fillStyle=C.ink; g.beginPath(); g.arc(cx+dir*s*.16,cy-s*.86,s*.05,0,7); g.fill();      // 顔の向き
+  g.fillStyle=C.hero; for(const k of[-1,1]){ g.beginPath(); g.arc(cx+k*s*.3+dir*s*.05,cy-s*.36,s*.08,0,7); g.fill(); }
+}
+function drawBox(N,D,Hh,s,sc){
+  // 床のマス目、奥の枠、中身
+  for(let i=0;i<=N;i++){const a=P(i,0,0,s),b=P(i,D,0,s);g.strokeStyle=C.grid;g.lineWidth=1;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke();}
+  for(let j=0;j<=D;j++){const a=P(0,j,0,s),b=P(N,j,0,s);g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke();}
+  g.strokeStyle=C.ink; g.lineWidth=1.2;
+  const L=(a,b)=>{g.beginPath();g.moveTo(...P(...a,s));g.lineTo(...P(...b,s));g.stroke();};
+  L([0,0,0],[0,0,Hh]); L([N,0,0],[N,0,Hh]); L([0,D,0],[0,D,Hh]); L([0,0,Hh],[N,0,Hh]); L([0,0,Hh],[0,D,Hh]);
+  poly([P(0,0,0,s),P(N,0,0,s),P(N,D,0,s),P(0,D,0,s)], null, C.ink, 1.2);
+  for(const it of sc.items) it.t==='cube' ? cube(it.x,it.y,it.z,s) : piece(it.x,it.y,it.z,it.dir,s);
+  g.strokeStyle=C.ink; g.lineWidth=1.2; L([N,D,0],[N,D,Hh]); L([N,D,Hh],[N,0,Hh]); L([N,D,Hh],[0,D,Hh]);
+}
+function draw(){
+  const dpr = devicePixelRatio||1; W = innerWidth; H = innerHeight;
+  cv.width = W*dpr; cv.height = H*dpr; g.setTransform(dpr,0,0,dpr,0,0);
+  g.fillStyle=C.bg; g.fillRect(0,0,W,H);
+  [...bar.children].forEach((e,i)=>e.classList.toggle('on',i===cur));
+  const [N,D,Hh] = BOXES[cur], sc = scene(N,D,Hh);
+  const topH = H*2/3, padX = 12, padTop = 70, padBot = 10;
+  const s = Math.min((W-padX*2)/((N+D)*K), (topH-padTop-padBot)/((N+D)*.5+Hh));
+  const ox = W/2 + (D-N)*K*s/2, oy = padTop + Hh*s + ((topH-padTop-padBot)-((N+D)*.5+Hh)*s)/2;
+  g.save(); g.translate(ox,oy); drawBox(N,D,Hh,s,sc); g.restore();
+  // 下:映像の枠2つ(箱庭の絵をそのまま切り出して拡大)と「繋げる」
+  const fw = (W-36)/2, fh = Math.min(fw*.75, H-topH-70), fy = topH+8, zoom = Math.max(1, Math.min(3.2, 46/s));
+  [0,1].forEach(i=>{
+    const fx = 12+i*(fw+12), [px,py] = P(...sc.centers[i], s);
+    g.save(); g.beginPath(); g.rect(fx,fy,fw,fh); g.clip(); g.fillStyle='#ded8ca'; g.fillRect(fx,fy,fw,fh);
+    g.translate(fx+fw/2, fy+fh/2); g.scale(zoom,zoom); g.translate(-px,-py); drawBox(N,D,Hh,s,sc); g.restore();
+    g.strokeStyle=C.frame; g.lineWidth=2; g.strokeRect(fx,fy,fw,fh);
+    g.fillStyle=C.ink; g.font='11px system-ui'; g.fillText(i?'後':'前', fx+6, fy+14);
+  });
+  const by = fy+fh+10, bh = Math.min(44, H-by-8);
+  g.fillStyle=C.ink; g.beginPath(); g.roundRect(12,by,W-24,bh,10); g.fill();
+  g.fillStyle=C.bg; g.font='bold 15px system-ui'; g.textAlign='center'; g.fillText('繋げる', W/2, by+bh/2+5); g.textAlign='left';
+  document.getElementById('info').textContent = `1マス ${s.toFixed(0)}px/駒の高さ 約${(s*1.06).toFixed(0)}px/映像は ${zoom.toFixed(1)}倍`;
+}
+addEventListener('resize', draw); draw();
+</script></body></html>
