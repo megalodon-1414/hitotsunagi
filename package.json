@@ -1,0 +1,12 @@
+{
+  "name": "hitotsunagi",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tools/check/docs.mjs && node tools/check/smoke.mjs",
+    "check:docs": "node tools/check/docs.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.49.1"
+  }
+}

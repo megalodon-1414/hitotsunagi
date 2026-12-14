@@ -1,0 +1,88 @@
+// 各ページをスマホの縦向きの大きさで開き、エラー・fps・画面を確かめる。
+import { chromium } from 'playwright';
+import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { startServer } from './server.mjs';
+
+const OUT = 'check-output';
+const VIEW = { width: 390, height: 844 };   // スマホの縦向き
+const CPU_SLOWDOWN = 4;                       // CPUを遅くする倍率
+const FPS_MIN = Number(process.env.FPS_MIN || 0); // 0なら記録だけ
+
+// 確かめるページ。試作やゲーム本体ができたら、ここに足す。
+// play:'none' は開いて待つだけ。遊ばせる動きは、試作ができたときに PLAYERS に足す。
+const PAGES = [
+  { name: 'top', file: 'index.html', play: 'none', seconds: 2 },
+];
+
+// ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
+const PLAYERS = {
+  none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
+};
+
+mkdirSync(OUT, { recursive: true });
+// 使うブラウザを決める。
+// 1. CHROMIUM_PATH があれば、それを使う。
+// 2. Playwright が取ってきたブラウザがあれば、それを使う。
+// 3. どちらも無ければ(クラウドのセッションなど)、よくある場所から Chromium を探す。
+function findChromium() {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  try { if (existsSync(chromium.executablePath())) return null; } catch {}
+  const roots = ['/opt/pw-browsers', `${process.env.HOME || ''}/.cache/ms-playwright`];
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    for (const d of readdirSync(root).filter(n => n.startsWith('chromium')).sort().reverse()) {
+      for (const sub of ['chrome-linux64/chrome', 'chrome-linux/chrome']) {
+        const f = `${root}/${d}/${sub}`;
+        if (existsSync(f)) return f;
+      }
+    }
+  }
+  for (const f of ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome']) if (existsSync(f)) return f;
+  return null;
+}
+const exe = findChromium();
+if (exe) console.log(`ブラウザ:${exe}`);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+// ES モジュールはファイルを直接開くと読み込めないので、手元に小さなサーバーを立てて開く。
+const server = await startServer('.');
+const report = [];
+let failed = false;
+
+for (const p of PAGES) {
+  const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 2, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOWDOWN });
+
+  await page.goto(server.url + p.file);
+  await page.waitForTimeout(1500);
+  // fps を数える仕組みを入れる
+  await page.evaluate(() => {
+    window.__frames = 0;
+    const tick = () => { window.__frames++; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+
+  const t0 = Date.now();
+  const shot = name => page.screenshot({ path: `${OUT}/${p.name}-${name}.png` });
+  await PLAYERS[p.play](page, p.seconds, shot);
+  const frames = await page.evaluate(() => window.__frames);
+  const fps = Math.round(frames / ((Date.now() - t0) / 1000));
+  await shot('end');
+
+  const ok = errors.length === 0 && (FPS_MIN === 0 || fps >= FPS_MIN);
+  if (!ok) failed = true;
+  report.push({ page: p.name, ok, fps, cpuSlowdown: CPU_SLOWDOWN, errors });
+  console.log(`${ok ? 'OK ' : 'NG '} ${p.name}  fps=${fps} (CPU ${CPU_SLOWDOWN}倍遅く)  errors=${errors.length}`);
+  errors.forEach(e => console.log('   ', e));
+  await ctx.close();
+}
+
+await browser.close();
+await server.close();
+writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 2));
+if (failed) { console.log('\nチェックに失敗したものがあります。'); process.exit(1); }
+console.log('\nすべて通りました。画面は check-output/ にあります。');
