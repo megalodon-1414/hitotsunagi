@@ -14,6 +14,7 @@ canvas{display:block;width:100vw;height:100dvh}
 <div id="bar"></div><div id="info"></div>
 <script>
 // 箱庭の大きさを見比べるためのページ(見た目は仮)。同じ大きさの断片と駒を、違う広さの箱庭に置く。
+// 箱庭の範囲は見た目(画面上の六角形)で決める(docs/decisions/0014)。
 // 下の映像の枠は、箱庭と同じ向きの絵をそのまま切り出して拡大したもの。
 const BOXES = [[5,5,8],[6,6,9],[8,8,8],[8,8,12],[10,10,10]];   // [横, 奥, 高さ]
 const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', left:'#c9c2b2', right:'#a9a292', grid:'#d3cdbf', hero:'#e8702a', frame:'#2b2a27' };
@@ -66,16 +67,23 @@ function piece(x,y,z,dir,s){
   g.fillStyle=C.ink; g.beginPath(); g.arc(cx+dir*s*.16,cy-s*.86,s*.05,0,7); g.fill();      // 顔の向き
   g.fillStyle=C.hero; for(const k of[-1,1]){ g.beginPath(); g.arc(cx+k*s*.3+dir*s*.05,cy-s*.36,s*.08,0,7); g.fill(); }
 }
+function inside(pt, poly){
+  // 凸の多角形の中にあるか(少しの余裕つき)
+  let sign = 0;
+  for (let i=0;i<poly.length;i++){ const a=poly[i], b=poly[(i+1)%poly.length];
+    const c=(b[0]-a[0])*(pt[1]-a[1])-(b[1]-a[1])*(pt[0]-a[0]);
+    if (Math.abs(c)<1e-6) continue; if (!sign) sign=Math.sign(c); else if (Math.sign(c)!==sign) return false; }
+  return true;
+}
 function drawBox(N,D,Hh,s,sc){
-  // 床のマス目、奥の枠、中身
-  for(let i=0;i<=N;i++){const a=P(i,0,0,s),b=P(i,D,0,s);g.strokeStyle=C.grid;g.lineWidth=1;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke();}
-  for(let j=0;j<=D;j++){const a=P(0,j,0,s),b=P(N,j,0,s);g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke();}
-  g.strokeStyle=C.ink; g.lineWidth=1.2;
-  const L=(a,b)=>{g.beginPath();g.moveTo(...P(...a,s));g.lineTo(...P(...b,s));g.stroke();};
-  L([0,0,0],[0,0,Hh]); L([N,0,0],[N,0,Hh]); L([0,D,0],[0,D,Hh]); L([0,0,Hh],[N,0,Hh]); L([0,0,Hh],[0,D,Hh]);
-  poly([P(0,0,0,s),P(N,0,0,s),P(N,D,0,s),P(0,D,0,s)], null, C.ink, 1.2);
+  // 箱庭は、見た目(画面上)の六角形の枠として描く。奥の壁の線は描かない(見た目で決めるので、壁は無い)。
+  const hex = [[0,0,Hh],[N,0,Hh],[N,0,0],[N,D,0],[0,D,0],[0,D,Hh]].map(p=>P(...p,s));
+  poly(hex, '#efeadf', null);
+  // 広さの手がかり:マスの角に小さな点(仮)
+  g.fillStyle=C.grid;
+  for(let i=-Hh;i<=N;i++) for(let j=-Hh;j<=D;j++){ const pt=P(i,j,0,s); if(inside(pt,hex)){ g.beginPath(); g.arc(pt[0],pt[1],Math.max(1,s*.045),0,7); g.fill(); } }
   for(const it of sc.items) it.t==='cube' ? cube(it.x,it.y,it.z,s) : piece(it.x,it.y,it.z,it.dir,s);
-  g.strokeStyle=C.ink; g.lineWidth=1.2; L([N,D,0],[N,D,Hh]); L([N,D,Hh],[N,0,Hh]); L([N,D,Hh],[0,D,Hh]);
+  poly(hex, null, C.ink, 2);
 }
 function draw(){
   const dpr = devicePixelRatio||1; W = innerWidth; H = innerHeight;

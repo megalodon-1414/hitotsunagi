@@ -13,6 +13,7 @@ const FPS_MIN = Number(process.env.FPS_MIN || 0); // 0なら記録だけ
 const PAGES = [
   { name: 'top', file: 'index.html', play: 'none', seconds: 2 },
   { name: 'box-size', file: 'prototypes/box-size/index.html', play: 'none', seconds: 2 },
+  { name: 'routes', file: 'prototypes/routes/index.html', play: 'none', seconds: 3 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
