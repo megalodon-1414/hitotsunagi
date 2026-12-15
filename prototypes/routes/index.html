@@ -33,7 +33,7 @@ const q = new URLSearchParams(location.search);
 const [N, D, H] = (q.get('box') || '8x8x8').split('x').map(Number);   // 横, 奥, 高さ
 const FLOOR = 0.16, WALL = 0.12;   // 床の厚み、壁の厚み(1マスに対する割合)
 const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', side:'#c7826f', sideD:'#a96756',
-  wall:'#d9d3c6', wallD:'#bdb6a7', cap:'#fbf8f0', pillar:'#cfc8b9', pillarD:'#b2ab9b',
+  wall:'#c7826f', wallD:'#a96756', cap:'#fbf8f0', pillar:'#cfc8b9', pillarD:'#b2ab9b',
   grid:'#d3cdbf', hero:'#e8702a', bad:'#e9a39c', start:'#ffd9a8', goal:'#bfe3c0' };
 const PRESETS = [
   ['右上→左上→右上', 'R7 L14 R7'],
@@ -42,7 +42,7 @@ const PRESETS = [
   ['梯子1段', 'R6 HR1 L13 R6'],
   ['梯子3段', 'R4 HR3 L11 R6'],
   ['2回登る', 'R3 HR1 L6 HL1 R8 L5'],
-  ['ジグザグ', Array.from({length:14}, ()=>'R1 L1').join(' ')],
+  ['ジグザグ(使わない)', 'R6 L1 R1 L13 R7'],
 ];
 const DIRS = { R:[0,-1], L:[-1,0], r:[1,0], l:[0,1] };
 
@@ -69,20 +69,20 @@ function boxOutline(b){ const ps=[]; for(const x of [b.x0,b.x1])for(const y of [
 
 function build(text, withWalls = true) {
   const cells = [{ ...START }], pillars = [], ladders = [], pts = [[START.x+.5, START.y+.5, FLOOR]], errs = [];
-  let p = { ...START };
+  let p = { ...START }; const legs = [];
   for (const tok of text.trim().split(/\s+/).filter(Boolean)) {
     const m = tok.match(/^(HR|HL|R|L|r|l)(\d+)$/);
     if (!m) { errs.push(`読めない書き方:${tok}`); continue; }
     const n = +m[2];
     if (m[1][0] === 'H') {            // 梯子:進む向きの隣のマスが n 段高い。その下は柱
-      const [dx, dy] = DIRS[m[1][1]];
+      const [dx, dy] = DIRS[m[1][1]]; legs.push({ d:'H', n });
       const nx = { x:p.x+dx, y:p.y+dy, z:p.z+n }, seg = pts.length;
       pts.push([p.x+.5+dx*.4, p.y+.5+dy*.4, p.z+FLOOR], [p.x+.5+dx*.4, p.y+.5+dy*.4, nx.z+FLOOR]);
       pillars.push({ x:nx.x, y:nx.y, z0:p.z, z1:nx.z, cell:cells.length });
       ladders.push({ x:nx.x, y:nx.y, z0:p.z+FLOOR, z1:nx.z+FLOOR, dir:m[1][1], cell:cells.length, seg });
       p = nx; cells.push({ ...p }); pts.push([p.x+.5, p.y+.5, p.z+FLOOR]);
     } else {
-      const [dx, dy] = DIRS[m[1]];
+      const [dx, dy] = DIRS[m[1]]; legs.push({ d:m[1], n, i:legs.length });
       for (let i = 0; i < n; i++) { p = { x:p.x+dx, y:p.y+dy, z:p.z }; cells.push({ ...p }); }
       pts.push([p.x+.5, p.y+.5, p.z+FLOOR]);
     }
@@ -104,21 +104,31 @@ function build(text, withWalls = true) {
     const k = canon(c); c.out = !inBox(k); if (c.out) out++;
     const kk = k.join(','); if (seen.has(kk)) { c.dup = true; cells[seen.get(kk)].dup = true; dup++; } else seen.set(kk, i);
   });
-  // 隠れ:人物(足・体・頭)の点が、手前に描かれるもの(壁、柱)の輪郭の中に入るか
-  const occluders = walls.map(w => ({ ...w, d: cells[w.cell].x+cells[w.cell].y+cells[w.cell].z }))
-    .concat(pillars.map(pl => ({ x0:pl.x, x1:pl.x+1, y0:pl.y, y1:pl.y+1, z0:pl.z0, z1:pl.z1, cell:pl.cell, d: pl.x+pl.y+pl.z1 })));
-  occluders.forEach(o => o.hull = boxOutline(o));
+  // 隠れ:人物の形の中に 3×5 の点を置き、手前に描かれるもの(壁、柱)の輪郭の中に入るかを数える
+  const probesOf = c => { const [cx, cy] = proj(c.x+.5, c.y+.5, c.z+FLOOR), ps = [];
+    for (const u of [-.14, 0, .14]) for (const v of [.05, .25, .45, .65, .85]) ps.push([cx+u, cy-v]); return ps; };
+  cells.forEach(c => { c.probes = probesOf(c); c.d = c.x+c.y+c.z; });
+  const asOcc = (o, cell, d) => ({ ...o, cell, d, hull: boxOutline(o) });
+  // 道にかぶる壁は立てない(角を曲がる手前など。参考のイラストでも、そうしている)
+  let hiddenWalls = 0;
+  const keptWalls = walls.filter(w => {
+    const o = asOcc(w, w.cell, cells[w.cell].d);
+    const covers = cells.some((c, i) => i !== w.cell && o.d > c.d && c.probes.some(pt => inConvexStrict(pt, o.hull)));
+    if (covers) hiddenWalls++; return !covers;
+  });
+  walls.length = 0; walls.push(...keptWalls);
+  const occluders = walls.map(w => asOcc(w, w.cell, cells[w.cell].d))
+    .concat(pillars.map(pl => asOcc({ x0:pl.x, x1:pl.x+1, y0:pl.y, y1:pl.y+1, z0:pl.z0, z1:pl.z1 }, pl.cell, pl.x+pl.y+pl.z1)));
   cells.forEach((c, i) => {
-    const [cx, cy] = proj(c.x+.5, c.y+.5, c.z+FLOOR), d = c.x+c.y+c.z;
-    // 人物の形の中に 3×5 の点を置き、手前のものに隠れる点の割合を数える
-    const probes = []; for (const u of [-.14, 0, .14]) for (const v of [.05, .25, .45, .65, .85]) probes.push([cx+u, cy-v]);
-    const front = occluders.filter(o => o.cell !== i && o.d > d);
-    c.cover = probes.filter(pt => front.some(o => inConvexStrict(pt, o.hull))).length / probes.length;
+    const front = occluders.filter(o => o.cell !== i && o.d > c.d);
+    c.cover = c.probes.filter(pt => front.some(o => inConvexStrict(pt, o.hull))).length / c.probes.length;
     c.hidden = c.cover >= .3; c.touched = c.cover > 0 && !c.hidden;
     if (c.hidden) hid++; if (c.touched) touch++;
   });
+  // ジグザグ:曲がり角と曲がり角の間が1歩だけの平らな道(使わない。真上へ進むときは、別の形を考える)
+  const zig = legs.filter((l, k) => l.d !== 'H' && l.n === 1 && k > 0 && k < legs.length-1 && legs[k-1].d !== 'H' && legs[k+1].d !== 'H').length;
   const end = canon(cells[cells.length-1]);
-  return { cells, walls, pillars, ladders, pts, errs, out, dup, hid, touch, reached: end[0] === GOAL[0] && end[1] === GOAL[1], end };
+  return { cells, walls, pillars, ladders, pts, errs, out, dup, hid, touch, zig, hiddenWalls, reached: end[0] === GOAL[0] && end[1] === GOAL[1], end };
 }
 window.__build = build;
 
@@ -208,6 +218,8 @@ function run(text){
   L.push(R.dup?`<span class="ng">歩く場所が画面上で重なる:${R.dup}か所</span>`:'歩く場所は重ならない');
   L.push(R.hid?`<span class="ng">人物が壁や柱に隠れる(3割以上):${R.hid}マス</span>`:'人物は隠れない(3割以上隠れるマスは無い)');
   if(R.touch) L.push(`人物に壁や柱が少しかかる:${R.touch}マス`);
+  if(R.zig) L.push(`<span class="ng">ジグザグがある:${R.zig}か所(使わない)</span>`);
+  if(R.hiddenWalls) L.push(`道にかぶるので立てなかった壁:${R.hiddenWalls}枚`);
   R.errs.forEach(e=>L.push(`<span class="ng">${e}</span>`));
   st.innerHTML=L.join('\n')+`\n箱庭 ${N}×${D}×${H}/歩くマス ${R.cells.length}`;
 }
