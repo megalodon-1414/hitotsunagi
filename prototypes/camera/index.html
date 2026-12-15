@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>監視カメラの試し</title>
+<style>
+html,body{margin:0;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
+#box{display:block;width:100vw;height:46dvh}
+#wrap{display:flex;justify-content:center;padding:0 10px}
+#cam{display:block;width:min(100%,360px);aspect-ratio:4/3;border:3px solid #2b2a27;border-radius:6px;background:#1b1d1f}
+#ui{padding:6px 10px 12px}
+.row{display:flex;gap:5px;margin-bottom:5px;align-items:center;flex-wrap:wrap}
+button{font:inherit;padding:6px 10px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;color:#2b2a27;min-height:34px}
+button.on{background:#2b2a27;color:#e9e4d8}
+.arrow{font-size:17px;padding:3px 11px}
+#status{white-space:pre-line}
+</style></head><body>
+<canvas id="box"></canvas>
+<div id="wrap"><canvas id="cam"></canvas></div>
+<div id="ui">
+  <div class="row"><span>入る向き</span><span id="din"></span><span style="margin-left:8px">出る向き</span><span id="dout"></span></div>
+  <div class="row"><span>箱庭</span><span id="size"></span></div>
+  <div class="row"><span>人物</span><span id="psz"></span></div>
+  <div id="status"></div>
+</div>
+<script>
+// 監視カメラの試し(見た目は仮)。1マスのカメラ空間に、見える形でカメラを置き、その映像を下に出す。
+// ・カメラは、マスの六角形の上の頂点の付近(奥の2辺が出会う角)、壁の内側。そこから空間の中を撮る(docs/decisions/0031、0032)
+// ・映像は、同じ場面をカメラの位置から透視で描いたもの
+const q = new URLSearchParams(location.search);
+let ps = +(q.get('ps') || 1);   // 人物の大きさ(1 = 高さがほぼ1マス)
+let N = +(q.get('box') || 7), din = q.get('in') || 'R', dout = q.get('out') || 'L';
+const FLOOR = 0.16, WALL = 0.12, K = Math.sqrt(3)/2;
+const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756', cap:'#fbf8f0', grid:'#d3cdbf', hero:'#e8702a', cam:'#2b2a27' };
+const DIRS = { R:[0,-1], L:[-1,0], r:[1,0], l:[0,1] }, OPP = { R:'l', L:'r', r:'L', l:'R' }, ARW = { R:'↗', L:'↖', r:'↘', l:'↙' };
+const sub = (a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], dot = (a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross = (a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]], norm = a=>{const l=Math.hypot(...a);return a.map(v=>v/l);};
+
+// ---- 場面(画面なしで決まるもの) ----
+function scene() {
+  const o = { x:Math.floor(N/2), y:Math.floor(N/2), z:1 }, zf = o.z+FLOOR, [ix,iy] = DIRS[din], [ex,ey] = DIRS[dout];
+  const cells = [{ x:o.x-ix, y:o.y-iy, side:true }, { x:o.x+ex, y:o.y+ey, side:true }, { x:o.x, y:o.y }];
+  const open = new Set([OPP[din], dout]);
+  const walls = { L:!open.has('L'), R:!open.has('R') };   // 奥の2辺。道が通る辺には立てない(その角には柱)
+  const pos = [o.x+.12, o.y+.12, zf+.82], tgt = [o.x+.62, o.y+.62, zf+.28];
+  // この場面の座標は左手系(画面で x は右下、y は左下、z は上)。カメラの「右」は、上 × 前 で求める
+  const f = norm(sub(tgt,pos)), r = norm(cross([0,0,1],f)); let u = cross(r,f); if (u[2] < 0) u = u.map(v => -v);
+  const ctr = [o.x+.5, o.y+.5], path = [[ctr[0]-ix*1.7, ctr[1]-iy*1.7], ctr, [ctr[0]+ex*1.7, ctr[1]+ey*1.7]];
+  return { o, zf, cells, walls, cam:{ pos, f, r, u }, path };
+}
+// 映像の中での動き方(盤面の向き → カメラから見た向き)
+function seen(d, S) { const v = [...DIRS[d], 0]; return (dot(v,S.cam.r) > 0 ? '右' : '左') + 'へ動きながら' + (dot(v,S.cam.f) < 0 ? '近づく' : '遠ざかる'); }
+window.__seen = () => { const S = scene(); return [seen(din,S), seen(dout,S)]; };
+// 人物の場所と向き:入る → 曲がる → 出る。出たあと少し、誰も映らない
+function actor(S, now) {
+  const speed = 1.1, len = 1.7, T = 2*len/speed, gap = 0.9; let t = (now/1000) % (T+gap);
+  if (window.__freeze != null) t = window.__freeze*T;
+  if (t > T) return null;
+  const d = t*speed, [a,b,c] = S.path, k = d < len ? d/len : (d-len)/len, [p0,p1] = d < len ? [a,b] : [b,c];
+  const a0 = Math.atan2(DIRS[din][1], DIRS[din][0]), a1 = Math.atan2(DIRS[dout][1], DIRS[dout][0]);
+  let da = a1-a0; while (da > Math.PI) da -= 2*Math.PI; while (da < -Math.PI) da += 2*Math.PI;
+  const w = Math.max(0, Math.min(1, (d-len+.25)/.5)), ang = a0+da*w;   // 角の前後で、向きをなめらかに変える
+  return { x:p0[0]+(p1[0]-p0[0])*k, y:p0[1]+(p1[1]-p0[1])*k, fx:Math.cos(ang), fy:Math.sin(ang) };
+}
+
+// ---- 箱庭(並行投影) ----
+const bx = document.getElementById('box'), g = bx.getContext('2d');
+let s = 20;
+const P = (x,y,z)=>[(x-y)*K*s, ((x+y)*.5-z)*s];
+function poly(c, pts, fill, stroke, lw){ c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); if(fill){c.fillStyle=fill;c.fill();} if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke();} }
+function box(b, top, left, right){
+  poly(g,[P(b.x0,b.y0,b.z1),P(b.x1,b.y0,b.z1),P(b.x1,b.y1,b.z1),P(b.x0,b.y1,b.z1)], top, top, .5);
+  poly(g,[P(b.x0,b.y1,b.z1),P(b.x1,b.y1,b.z1),P(b.x1,b.y1,b.z0),P(b.x0,b.y1,b.z0)], left, left, .5);
+  poly(g,[P(b.x1,b.y0,b.z1),P(b.x1,b.y1,b.z1),P(b.x1,b.y1,b.z0),P(b.x1,b.y0,b.z0)], right, right, .5);
+}
+function piece2d(A, z){ const [cx,cy] = P(A.x,A.y,z), s0 = s; s = s0*ps; _piece(A,cx,cy); s = s0; }
+function _piece(A, cx, cy){
+  const dir = (A.fx-A.fy) >= 0 ? 1 : -1, back = A.fx+A.fy < -.1;   // 奥へ向かうときは、顔が見えない
+  g.fillStyle='rgba(43,42,39,.18)'; g.beginPath(); g.ellipse(cx,cy,s*.26,s*.13,0,0,7); g.fill();
+  g.fillStyle=C.hero; g.beginPath(); g.roundRect(cx-s*.17,cy-s*.56,s*.34,s*.48,s*.14); g.fill();
+  g.beginPath(); g.arc(cx+dir*s*.04,cy-s*.78,s*.18,0,7); g.fill();
+  if(!back){ g.fillStyle=C.ink; g.beginPath(); g.arc(cx+dir*s*.14,cy-s*.78,s*.045,0,7); g.fill(); }
+  g.fillStyle=C.hero; for(const k of[-1,1]){ g.beginPath(); g.arc(cx+k*s*.26+dir*s*.04,cy-s*.32,s*.07,0,7); g.fill(); }
+}
+function drawBox(S, A){
+  const dpr=devicePixelRatio||1, W=bx.clientWidth, H=bx.clientHeight;
+  if(bx.width!==W*dpr||bx.height!==H*dpr){bx.width=W*dpr;bx.height=H*dpr;}
+  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle=C.bg; g.fillRect(0,0,W,H);
+  const pad=8; s=Math.min((W-pad*2)/(2*N*K),(H-pad*2)/(2*N));
+  g.save(); g.translate(W/2, pad+N*s+((H-pad*2)-2*N*s)/2);
+  const hex=[[0,0,N],[N,0,N],[N,0,0],[N,N,0],[0,N,0],[0,N,N]].map(p=>P(...p)); poly(g,hex,'#efeadf',null);
+  const { o, zf } = S, items=[];
+  S.cells.forEach(c=>items.push({k:c.x+c.y, f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:o.z,z1:zf}, c.side?C.top2:C.top, C.side, C.sideD)}));
+  if(S.walls.R) items.push({k:o.x+o.y+.1, f:()=>box({x0:o.x,x1:o.x+1,y0:o.y,y1:o.y+WALL,z0:zf,z1:o.z+1},C.cap,C.side,C.sideD)});
+  if(S.walls.L) items.push({k:o.x+o.y+.1, f:()=>box({x0:o.x,x1:o.x+WALL,y0:o.y+(S.walls.R?WALL:0),y1:o.y+1,z0:zf,z1:o.z+1},C.cap,C.side,C.sideD)});
+  if(!S.walls.L||!S.walls.R) items.push({k:o.x+o.y+.11, f:()=>box({x0:o.x,x1:o.x+WALL,y0:o.y,y1:o.y+WALL,z0:zf,z1:o.z+1},C.cap,C.side,C.sideD)});   // 柱
+  items.push({k:o.x+o.y+.15, f:()=>{   // カメラ:黒い箱と、赤い点。見ている範囲を薄い線で
+    const cx=o.x+WALL, cy=o.y+WALL; box({x0:cx,x1:cx+.2,y0:cy,y1:cy+.2,z0:o.z+.78,z1:o.z+.96}, '#44474b', C.cam, '#17181a');
+    const l=P(cx+.2,cy+.2,o.z+.84); g.fillStyle='#e24b4a'; g.beginPath(); g.arc(l[0],l[1],Math.max(1.5,s*.045),0,7); g.fill();
+    g.strokeStyle='rgba(43,42,39,.35)'; g.lineWidth=1; g.setLineDash([3,3]);
+    for(const [a,b] of [[1,0],[1,1],[0,1]]){ g.beginPath(); g.moveTo(l[0],l[1]); g.lineTo(...P(o.x+a,o.y+b,zf)); g.stroke(); } g.setLineDash([]); }});
+  if(A){ let k=-1e9; for(const dx of[-.2,.2])for(const dy of[-.2,.2]) k=Math.max(k,Math.floor(A.x+dx)+Math.floor(A.y+dy)); items.push({k:k+.2, f:()=>piece2d(A,zf)}); }
+  items.sort((a,b)=>a.k-b.k).forEach(it=>it.f());
+  poly(g,hex,null,C.ink,2); g.restore();
+}
+
+// ---- 映像(カメラからの透視) ----
+const cv = document.getElementById('cam'), c = cv.getContext('2d');
+function drawCam(S, A, now){
+  const dpr=devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight;
+  if(cv.width!==Math.round(W*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
+  c.setTransform(dpr,0,0,dpr,0,0); c.fillStyle='#1b1d1f'; c.fillRect(0,0,W,H);
+  const F=(W/2)/Math.tan(50*Math.PI/180), near=.06, { pos, f, r, u } = S.cam;
+  const toC = p => { const d=sub(p,pos); return [dot(d,r),dot(d,u),dot(d,f)]; }, scr = v => [W/2+v[0]/v[2]*F, H/2-v[1]/v[2]*F];
+  const clip = vs => { const out=[]; vs.forEach((a,i)=>{ const b=vs[(i+1)%vs.length], ia=a[2]>=near, ib=b[2]>=near;
+    if(ia) out.push(a); if(ia!==ib){ const t=(near-a[2])/(b[2]-a[2]); out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,near]); } }); return out; };
+  const face = (pts, fill, stroke) => { const v=clip(pts.map(toC)); if(v.length>=3) poly(c, v.map(scr), fill, stroke, 1); };
+  const { o, zf } = S;
+  S.cells.forEach(k=>face([[k.x,k.y,zf],[k.x+1,k.y,zf],[k.x+1,k.y+1,zf],[k.x,k.y+1,zf]], k.side?'#8f897b':'#cfc9ba', '#6e695e'));
+  if(S.walls.R) face([[o.x,o.y+WALL,zf],[o.x+1,o.y+WALL,zf],[o.x+1,o.y+WALL,o.z+1],[o.x,o.y+WALL,o.z+1]], '#a9705f', null);
+  if(S.walls.L) face([[o.x+WALL,o.y,zf],[o.x+WALL,o.y+1,zf],[o.x+WALL,o.y+1,o.z+1],[o.x+WALL,o.y,o.z+1]], '#8f5c4d', null);
+  if(A){
+    const at=(fw,sd,z)=>[A.x+(A.fx*fw-A.fy*sd)*ps, A.y+(A.fy*fw+A.fx*sd)*ps, zf+z*ps], parts=[];
+    face(Array.from({length:14},(_,i)=>[A.x+Math.cos(i/14*6.283)*.26*ps, A.y+Math.sin(i/14*6.283)*.26*ps, zf+.005]), 'rgba(0,0,0,.25)', null);   // 影
+    const ball=(p,rad,col)=>{ const v=toC(p); if(v[2]>near) parts.push({d:v[2], f:()=>{ const q=scr(v); c.fillStyle=col; c.beginPath(); c.arc(q[0],q[1],rad*ps*F/v[2],0,7); c.fill(); }}); return v; };
+    const b0=toC(at(0,0,.2)), b1=toC(at(0,0,.42));   // 体:太い線
+    if(b0[2]>near&&b1[2]>near) parts.push({d:(b0[2]+b1[2])/2, f:()=>{ const p0=scr(b0), p1=scr(b1); c.strokeStyle=C.hero; c.lineCap='round'; c.lineWidth=.34*ps*F/((b0[2]+b1[2])/2); c.beginPath(); c.moveTo(...p0); c.lineTo(...p1); c.stroke(); }});
+    const hv=ball(at(.04,0,.78),.18,C.hero); ball(at(.04,.26,.33),.07,C.hero); ball(at(.04,-.26,.33),.07,C.hero);
+    for(const sd of [-.07,.07]){ const n=[A.fx*.9-A.fy*sd*5, A.fy*.9+A.fx*sd*5, 0], e=at(.2,sd,.8);   // 目:カメラの方を向いている側だけ
+      if(dot(n,sub(pos,e))>0){ const v=toC(e); if(v[2]>near) parts.push({d:hv[2]-.01, f:()=>{ const q=scr(v); c.fillStyle=C.ink; c.beginPath(); c.arc(q[0],q[1],.04*ps*F/v[2],0,7); c.fill(); }}); } }
+    parts.sort((a,b)=>b.d-a.d).forEach(p=>p.f());
+  }
+  c.fillStyle='rgba(255,255,255,.85)'; c.font='11px ui-monospace,monospace'; c.textAlign='left'; c.fillText('CAM 01', 8, 16);
+  if(Math.floor(now/500)%2){ c.fillStyle='#e24b4a'; c.beginPath(); c.arc(W-14,12,4,0,7); c.fill(); }
+}
+// ---- 操作 ----
+const $ = id => document.getElementById(id);
+function ui(){
+  for(const [el, cur, set] of [[$('din'), din, v=>din=v], [$('dout'), dout, v=>dout=v]]){ el.innerHTML='';
+    for(const d of ['L','R','l','r']){ const b=document.createElement('button'); b.className='arrow'+(d===cur?' on':''); b.textContent=ARW[d];
+      b.onclick=()=>{ const pin=din, pout=dout; set(d); if(dout===OPP[din]){ din=pin; dout=pout; note='Uターンは作れない'; } else note=''; ui(); }; el.appendChild(b); } }
+  $('size').innerHTML=''; for(const n of [6,7,8]){ const b=document.createElement('button'); b.className=n===N?'on':''; b.textContent=`${n}×${n}×${n}`; b.onclick=()=>{ N=n; ui(); }; $('size').appendChild(b); }
+  $('psz').innerHTML=''; for(const [v,name] of [[1,'大(1マス)'],[.75,'中'],[.6,'小']]){ const b=document.createElement('button'); b.className=v===ps?'on':''; b.textContent=name; b.onclick=()=>{ ps=v; ui(); }; $('psz').appendChild(b); }
+  const S=scene(), kind = din===dout ? '歩く' : '曲がる';
+  $('status').textContent = `${kind}:盤面では ${ARW[din]} に入って ${ARW[dout]} に出る\n映像では ${seen(din,S)} → ${seen(dout,S)}\n1マス 約${Math.round(s)}px` + (note?'\n'+note:'');
+}
+let note='';
+function loop(now){ const S=scene(), A=actor(S,now); drawBox(S,A); drawCam(S,A,now); if(!window.__still) requestAnimationFrame(loop); }
+requestAnimationFrame(t=>{ loop(t); ui(); });
+</script></body></html>
