@@ -76,10 +76,10 @@ function build(text, withWalls = true) {
     const n = +m[2];
     if (m[1][0] === 'H') {            // 梯子:進む向きの隣のマスが n 段高い。その下は柱
       const [dx, dy] = DIRS[m[1][1]];
-      const nx = { x:p.x+dx, y:p.y+dy, z:p.z+n };
+      const nx = { x:p.x+dx, y:p.y+dy, z:p.z+n }, seg = pts.length;
       pts.push([p.x+.5+dx*.4, p.y+.5+dy*.4, p.z+FLOOR], [p.x+.5+dx*.4, p.y+.5+dy*.4, nx.z+FLOOR]);
       pillars.push({ x:nx.x, y:nx.y, z0:p.z, z1:nx.z, cell:cells.length });
-      ladders.push({ x:nx.x, y:nx.y, z0:p.z+FLOOR, z1:nx.z+FLOOR, dir:m[1][1], cell:cells.length });
+      ladders.push({ x:nx.x, y:nx.y, z0:p.z+FLOOR, z1:nx.z+FLOOR, dir:m[1][1], cell:cells.length, seg });
       p = nx; cells.push({ ...p }); pts.push([p.x+.5, p.y+.5, p.z+FLOOR]);
     } else {
       const [dx, dy] = DIRS[m[1]];
@@ -157,7 +157,7 @@ function walker(now){
   if(d>=total) return { pos:pts[pts.length-1], dir:1 };
   for(let i=0;i<lens.length;i++){ if(d<=lens[i]){ const k=lens[i]?d/lens[i]:0, a=pts[i], b=pts[i+1];
       const pos=[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k];
-      const sx=(b[0]-a[0])-(b[1]-a[1]); return { pos, dir: sx<0?-1:1 }; } d-=lens[i]; }
+      const sx=(b[0]-a[0])-(b[1]-a[1]); return { pos, dir: sx<0?-1:1, seg:i }; } d-=lens[i]; }
   return { pos:pts[pts.length-1], dir:1 };
 }
 function draw(now){
@@ -180,13 +180,15 @@ function draw(now){
     items.push({k:depth(c.x,c.y,c.z), f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR},top,C.side,C.sideD)});
   });
   if(showWalls) R.walls.forEach(wl=>{ const c=R.cells[wl.cell]; items.push({k:depth(c.x,c.y,c.z)+.1, f:()=>box(wl,C.cap,C.wall,C.wallD)}); });
-  // 梯子は、登る人物より先に描く(人物が梯子の手前に見えるように)
-  R.ladders.forEach(l=>items.push({k:depth(l.x,l.y,Math.round(l.z0-FLOOR))+.15, f:()=>ladder(l)}));
+  // 梯子は柱のすぐ後に描く。登っている人物は、その梯子のすぐ後に描く
+  const lk = l => depth(l.x,l.y,Math.round(l.z1-FLOOR))-.35;
+  R.ladders.forEach(l=>items.push({k:lk(l), f:()=>ladder(l)}));
   // 人物は、今いるマス(床)の直後に描く
   // 2マスの境目にいるときは、奥の方のマスの壁より後に描く(足元にかかるマスの、手前の方に合わせる)
   const wz=Math.round(w.pos[2]-FLOOR); let wk=-1e9;
   for(const dx of[-.2,.2])for(const dy of[-.2,.2]) wk=Math.max(wk, depth(Math.floor(w.pos[0]+dx),Math.floor(w.pos[1]+dy),wz));
-  items.push({k:wk+.2, f:()=>piece(w.pos[0],w.pos[1],w.pos[2],w.dir)});
+  const onL = R.ladders.find(l=>l.seg===w.seg);
+  items.push({k: onL ? lk(onL)+.01 : wk+.2, f:()=>piece(w.pos[0],w.pos[1],w.pos[2],w.dir)});
   items.sort((a,b)=>a.k-b.k).forEach(it=>it.f());
   poly([gp(0,0),gp(1,0),gp(1,1),gp(0,1)].map(p=>p),null,'#3c8a45',2);
   poly(hex,null,C.ink,2);
