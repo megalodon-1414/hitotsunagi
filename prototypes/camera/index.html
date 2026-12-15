@@ -52,38 +52,41 @@ function doorShape(m) {
   return pts.concat([[b/2,0]]);
 }
 // ---- 場面(画面なしで決まるもの) ----
+// 壁は厚みのある立体。上から見た内側の線(I)と外側の線(O)を、角ごと・壁ごとに持つ。床は、外側の線と同じ形。
+const CORNER = { dia:.16, circ:.22, steps:16 };   // 角の外側の大きさ:ひし形の小さい壁、丸の半径
 function scene() {
-  const o = { x:Math.floor(N/2), y:Math.floor(N/2), z:1 }, zf = o.z+FLOOR, zt = o.z+1, [ix,iy] = DIRS[din], [ex,ey] = DIRS[dout];
-  const cells = [{ x:o.x-ix, y:o.y-iy, side:true }, { x:o.x+ex, y:o.y+ey, side:true }, { x:o.x, y:o.y }];
+  const o = { x:Math.floor(N/2), y:Math.floor(N/2), z:1 }, zf = o.z+FLOOR, zt = o.z+1, [ix,iy] = DIRS[din], [ex,ey] = DIRS[dout], W = WALL;
+  const cells = [{ x:o.x-ix, y:o.y-iy }, { x:o.x+ex, y:o.y+ey }];
   const open = new Set([OPP[din], dout]);   // 出入口のある辺
-  const x0 = o.x+WALL, x1 = o.x+1-WALL, y0 = o.y+WALL, y1 = o.y+1-WALL;
-  // 部屋の内側の形(上から見た多角形)。「曲がる」なら、出入口のない2辺が出会う角(角の外側)を、形ごとに変える
-  const corners = [{ p:[x0,y0], s:['L','R'] }, { p:[x1,y0], s:['R','r'] }, { p:[x1,y1], s:['r','l'] }, { p:[x0,y1], s:['l','L'] }];
-  const outer = din !== dout ? corners.findIndex(c => c.s.every(k => !open.has(k))) : -1, plan = [];
-  corners.forEach((c, i) => {
-    if (i !== outer || motif === 'sq') { plan.push(c.p); return; }
-    const pv = corners[(i+3)%4].p, nx = corners[(i+1)%4].p, u = v => { const l = Math.hypot(v[0], v[1]); return [v[0]/l, v[1]/l]; };
-    const dp = u([pv[0]-c.p[0], pv[1]-c.p[1]]), dn = u([nx[0]-c.p[0], nx[1]-c.p[1]]);
-    if (motif === 'dia') { const ch = .3; plan.push([c.p[0]+dp[0]*ch, c.p[1]+dp[1]*ch], [c.p[0]+dn[0]*ch, c.p[1]+dn[1]*ch]); }   // 小さい壁が1枚
-    else { const rr = .42, cx = c.p[0]+(dp[0]+dn[0])*rr, cy = c.p[1]+(dp[1]+dn[1])*rr;                                        // 丸める
-      for (let k = 0; k <= 8; k++) { const t = Math.PI/2*k/8; plan.push([cx-dn[0]*rr*Math.cos(t)-dp[0]*rr*Math.sin(t), cy-dn[1]*rr*Math.cos(t)-dp[1]*rr*Math.sin(t)]); } }
-  });
-  const mid = [o.x+.5, o.y+.5], eq = (a,b) => Math.abs(a-b) < 1e-6, shape = doorShape(motif);
-  const segs = plan.map((a, i) => { const b = plan[(i+1)%plan.length];
-    const side = eq(a[1],y0)&&eq(b[1],y0) ? 'R' : eq(a[0],x1)&&eq(b[0],x1) ? 'r' : eq(a[1],y1)&&eq(b[1],y1) ? 'l' : eq(a[0],x0)&&eq(b[0],x0) ? 'L' : 'c';
-    const len = Math.hypot(b[0]-a[0], b[1]-a[1]), d = [(b[0]-a[0])/len, (b[1]-a[1])/len]; let n = [-d[1], d[0]];
-    if ((mid[0]-a[0])*n[0] + (mid[1]-a[1])*n[1] < 0) n = [-n[0], -n[1]];   // 内向き
-    const face = [[a[0],a[1],zf],[b[0],b[1],zf],[b[0],b[1],zt],[a[0],a[1],zt]]; let hole = null;
+  const x0 = o.x+W, x1 = o.x+1-W, y0 = o.y+W, y1 = o.y+1-W, mid = [o.x+.5, o.y+.5];
+  const cs = [{ p:[x0,y0], s:['L','R'] }, { p:[x1,y0], s:['R','r'] }, { p:[x1,y1], s:['r','l'] }, { p:[x0,y1], s:['l','L'] }];
+  const outer = din !== dout ? cs.findIndex(c => c.s.every(k => !open.has(k))) : -1;   // 「曲がる」の、角の外側
+  const u = v => { const l = Math.hypot(v[0], v[1]); return [v[0]/l, v[1]/l]; };
+  const cg = cs.map((c, i) => { const pv = cs[(i+3)%4].p, nx = cs[(i+1)%4].p, dp = u([pv[0]-c.p[0], pv[1]-c.p[1]]), dn = u([nx[0]-c.p[0], nx[1]-c.p[1]]);
+    const at = (a, b) => [c.p[0]+dp[0]*a+dn[0]*b, c.p[1]+dp[1]*a+dn[1]*b];   // a:前の壁に沿って、b:次の壁に沿って
+    const base = { s:c.s, ext0:at(0,-W), ext1:at(-W,0), oc:at(-W,-W) };
+    if (i !== outer || motif === 'sq') return { ...base, I:[at(0,0)], O:[at(-W,-W)], h:0, plain:true };
+    if (motif === 'dia') { const ch = CORNER.dia, k = ch-.414*W, q1 = at(k,-W), q2 = at(-W,k);   // 小さい壁が1枚(真ん中で2つに分けておく)
+      return { ...base, I:[at(ch,0), at(ch/2,ch/2), at(0,ch)], O:[q1, [(q1[0]+q2[0])/2, (q1[1]+q2[1])/2], q2], h:1 }; }
+    const rr = CORNER.circ, n = CORNER.steps, I = [], O = [];                                       // 丸める
+    for (let k = 0; k <= n; k++) { const t = Math.PI/2*k/n; I.push(at(rr-rr*Math.sin(t), rr-rr*Math.cos(t))); O.push(at(rr-(rr+W)*Math.sin(t), rr-(rr+W)*Math.cos(t))); }
+    return { ...base, I, O, h:n/2 }; });
+  const shape = doorShape(motif), NRM = { R:[0,1], L:[1,0], r:[-1,0], l:[0,-1] };
+  const walls = cg.map((A, i) => { const B = cg[(i+1)%4], side = A.s[1], a = A.I[A.I.length-1], b = B.I[0], n = NRM[side], d = u([b[0]-a[0], b[1]-a[1]]);
+    const wl = { side, n, a, b, qa:A.O[A.O.length-1], qb:B.O[0], from:A, to:B };
     if (open.has(side)) { const cx = side==='R'||side==='l' ? mid[0] : a[0], cy = side==='R'||side==='l' ? a[1] : mid[1];
-      hole = shape.map(([u,v]) => [cx+d[0]*u, cy+d[1]*u, zf+v]); }
-    return { a, b, side, n, face, hole }; });
-  const back = outer === 0 && motif !== 'sq' ? .36 : .24;   // 奥の角が変わる形のときは、カメラを少し前に出す
-  const pos = [o.x+back, o.y+back, zf+.82], tgt = [o.x+.62, o.y+.62, zf+.28];
+      wl.hole = shape.map(([h,v]) => [cx+d[0]*h, cy+d[1]*h, zf+v]); wl.holeO = wl.hole.map(q => [q[0]-n[0]*W, q[1]-n[1]*W, q[2]]); }
+    return wl; });
+  const inner = cg.flatMap(c => c.I), outerRing = cg.flatMap(c => c.O);
+  const pos = [o.x+.24, o.y+.24, zf+.82], tgt = [o.x+.62, o.y+.62, zf+.28];
   // この場面の座標は左手系(画面で x は右下、y は左下、z は上)。カメラの「右」は、上 × 前 で求める
-  const f = norm(sub(tgt,pos)), r = norm(cross([0,0,1],f)); let u = cross(r,f); if (u[2] < 0) u = u.map(v => -v);
+  const f = norm(sub(tgt,pos)), r = norm(cross([0,0,1],f)); let up = cross(r,f); if (up[2] < 0) up = up.map(v => -v);
   const path = [[mid[0]-ix*1.7, mid[1]-iy*1.7], mid, [mid[0]+ex*1.7, mid[1]+ey*1.7]];
-  return { o, zf, zt, cells, plan, segs, cam:{ pos, f, r, u }, tgt, path };
+  return { o, zf, zt, cells, cg, walls, inner, outerRing, cam:{ pos, f, r, u:up }, tgt, path };
 }
+const up3 = (pts, z) => pts.map(q => [q[0], q[1], z]);
+const surf = (pts, z0, z1) => up3(pts, z0).concat(up3(pts.slice().reverse(), z1));   // 線に沿って立つ面
+const jambs = wl => wl.hole.slice(0, -1).map((h, k) => [h, wl.hole[k+1], wl.holeO[k+1], wl.holeO[k]]);   // 出入口の厚みの面
 function seen(d, S) { const v = [...DIRS[d], 0]; return (dot(v,S.cam.r) > 0 ? '右' : '左') + 'へ動きながら' + (dot(v,S.cam.f) < 0 ? '近づく' : '遠ざかる'); }
 window.__scene = scene; window.__door = doorShape;
 // 人物の場所と向き:入る → 曲がる → 出る。出たあと少し、誰も映らない
@@ -97,7 +100,7 @@ function actor(S, now) {
   const w = Math.max(0, Math.min(1, (d-len+.25)/.5)), ang = a0+da*w;
   return { x:p0[0]+(p1[0]-p0[0])*k, y:p0[1]+(p1[1]-p0[1])*k, fx:Math.cos(ang), fy:Math.sin(ang) };
 }
-const outside = (sg, A) => (A.x-sg.a[0])*sg.n[0] + (A.y-sg.a[1])*sg.n[1] < 0;   // 人物が、その壁の外側にいるか
+const outside = (wl, A) => (A.x-wl.a[0])*wl.n[0] + (A.y-wl.a[1])*wl.n[1] < 0;   // 人物が、その壁の外側にいるか
 
 // ---- 箱庭(並行投影) ----
 const bx = document.getElementById('box'), g = bx.getContext('2d');
@@ -105,6 +108,8 @@ let s = 20;
 const P = (x,y,z)=>[(x-y)*K*s, ((x+y)*.5-z)*s];
 function poly(c, pts, fill, stroke, lw){ c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); if(fill){c.fillStyle=fill;c.fill();} if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke();} }
 function rings(c, list, fill){ c.beginPath(); for(const pts of list){ pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); } c.fillStyle=fill; c.fill('evenodd'); }
+const hex2 = h => [1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix = (a, b, t) => { const A=hex2(a), B=hex2(b); return 'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'; };
 function box(b, top, left, right){
   poly(g,[P(b.x0,b.y0,b.z1),P(b.x1,b.y0,b.z1),P(b.x1,b.y1,b.z1),P(b.x0,b.y1,b.z1)], top, top, .5);
   poly(g,[P(b.x0,b.y1,b.z1),P(b.x1,b.y1,b.z1),P(b.x1,b.y1,b.z0),P(b.x0,b.y1,b.z0)], left, left, .5);
@@ -126,12 +131,32 @@ function drawBox(S, A){
   const pad=6; s=Math.min((W-pad*2)/(2*N*K),(H-pad*2)/(2*N));
   g.save(); g.translate(W/2, pad+N*s+((H-pad*2)-2*N*s)/2);
   const hex=[[0,0,N],[N,0,N],[N,0,0],[N,N,0],[0,N,0],[0,N,N]].map(p=>P(...p)); poly(g,hex,'#efeadf',null);
-  const { o, zf } = S, items=[];
-  S.cells.forEach(c=>items.push({k:c.x+c.y, f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:o.z,z1:zf}, c.side?C.top2:C.top, C.side, C.sideD)}));
-  // 壁:こちらを向いている面(奥の壁)だけを描く。手前の壁と天井は描かない
-  S.segs.filter(sg=>sg.n[0]+sg.n[1]>.01).forEach(sg=>items.push({k:o.x+o.y+.1, f:()=>{
-    rings(g, [sg.face, sg.hole].filter(Boolean).map(r=>r.map(p=>P(...p))), sg.side==='L'?C.sideD: sg.side==='R'?C.side: '#b87563');
-    g.strokeStyle=C.cap; g.lineWidth=Math.max(1.5,s*.09); g.beginPath(); g.moveTo(...P(...sg.face[3])); g.lineTo(...P(...sg.face[2])); g.stroke(); }}));
+  const { o, zf, zt } = S, items=[], pj = r => r.map(q=>P(...q));
+  const shade = (dx, dy) => mix(C.side, C.sideD, Math.max(0, Math.min(1, dx/((dx+dy)||1))));   // 面の向きで色を決める(x を向く面が暗い)
+  S.cells.forEach(c=>items.push({k:c.x+c.y, f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:o.z,z1:zf}, C.top2, C.side, C.sideD)}));
+  items.push({k:o.x+o.y, f:()=>{   // 床:壁の外側の線と同じ形。こちらを向いている縁を先に、上の面を後に
+    const R = S.outerRing, ctr=[o.x+.5,o.y+.5];
+    R.forEach((a,i)=>{ const b=R[(i+1)%R.length]; let n=[-(b[1]-a[1]), b[0]-a[0]]; if((a[0]-ctr[0])*n[0]+(a[1]-ctr[1])*n[1]<0) n=[-n[0],-n[1]];
+      if(n[0]+n[1]>1e-6){ const col=shade(n[0],n[1]); poly(g, pj([[...a,o.z],[...b,o.z],[...b,zf],[...a,zf]]), col, col, .7); } });
+    poly(g, pj(up3(R,zf)), C.top, null); }});
+  // 壁:奥の2辺(L、R)に付くものだけを描く。角は真ん中で分け、奥の壁の側の半分だけを描く。手前の壁と天井は描かない
+  const back = k => k==='L'||k==='R', pieces = [];
+  S.cg.forEach((c, i) => {
+    if (!c.plain) { const both = back(c.s[0])&&back(c.s[1]), rng = both ? [0,c.I.length-1] : back(c.s[0]) ? [0,c.h] : back(c.s[1]) ? [c.h,c.I.length-1] : null;
+      pieces.push(rng ? { ip:c.I.slice(rng[0],rng[1]+1), op:c.O.slice(rng[0],rng[1]+1), corner:true, headOpen:rng[0]>0, tailOpen:rng[1]<c.I.length-1 } : { skip:true }); }
+    const wl = S.walls[i]; if (!back(wl.side)) { pieces.push({ skip:true }); return; }
+    const A = wl.from, B = wl.to, extA = A.plain && !back(A.s[0]), extB = B.plain && !back(B.s[1]);   // 手前の壁と出会う四角い角では、マスの端まで伸ばす
+    pieces.push({ ip:[...(extA?[A.ext0]:[]), wl.a, wl.b, ...(extB?[B.ext1]:[])], op:[...(extA?[A.oc]:[]), wl.qa, wl.qb, ...(extB?[B.oc]:[])], wl, headOpen:extA, tailOpen:extB }); });
+  pieces.forEach((pc, i) => { if (pc.skip) return; const prev = pieces[(i+pieces.length-1)%pieces.length], next = pieces[(i+1)%pieces.length];
+    const head = pc.headOpen || prev.skip, tail = pc.tailOpen || next.skip, m = pc.ip[Math.floor(pc.ip.length/2)];
+    items.push({k:o.x+o.y+.1+(m[0]+m[1]-o.x-o.y)*.01, f:()=>{
+      if (pc.wl && pc.wl.hole) jambs(pc.wl).forEach(j=>poly(g, pj(j), '#8a5546', '#8a5546', .7));
+      if (pc.corner) pc.ip.slice(0,-1).forEach((a,k)=>{ const b=pc.ip[k+1], n=[Math.abs(b[1]-a[1]), Math.abs(b[0]-a[0])], col=shade(n[0],n[1]); poly(g, pj(surf([a,b],zf,zt)), col, col, .7); });
+      else rings(g, [pj(surf(pc.ip,zf,zt)), pc.wl.hole && pj(pc.wl.hole)].filter(Boolean), pc.wl.side==='L'?C.sideD:C.side);
+      poly(g, pj(up3(pc.ip,zt).concat(up3(pc.op.slice().reverse(),zt))), C.cap, C.cap, .5);
+      for (const [on, i0, i1] of [[head,0,1],[tail,pc.ip.length-1,pc.ip.length-2]]) { if (!on) continue;   // 壁の端の面
+        const d=[pc.ip[i0][0]-pc.ip[i1][0], pc.ip[i0][1]-pc.ip[i1][1]]; if (d[0]+d[1] <= 1e-6) continue; const col=shade(Math.max(d[0],0), Math.max(d[1],0));
+        poly(g, pj([[...pc.ip[i0],zf],[...pc.op[i0],zf],[...pc.op[i0],zt],[...pc.ip[i0],zt]]), col, col, .5); } }}); });
   items.push({k:o.x+o.y+.15, f:()=>{   // カメラ:黒い箱と、赤い点。見ている範囲を薄い線で
     const cx=S.cam.pos[0]-.12, cy=S.cam.pos[1]-.12; box({x0:cx,x1:cx+.2,y0:cy,y1:cy+.2,z0:o.z+.78,z1:o.z+.96}, '#44474b', C.cam, '#17181a');
     const l=P(cx+.2,cy+.2,o.z+.84); g.fillStyle='#e24b4a'; g.beginPath(); g.arc(l[0],l[1],Math.max(1.5,s*.045),0,7); g.fill();
@@ -159,11 +184,14 @@ function drawCam(S, A, now){
   const face = (pts, fill, stroke, hole) => { const rs=[ring(pts), hole&&ring(hole)].filter(Boolean); if(!rs.length) return;
     rings(c, rs, fill); if(stroke) rs.forEach(q=>poly(c,q,null,stroke,1)); };
   const { o, zf, zt } = S;
-  S.cells.forEach(k=>face([[k.x,k.y,zf],[k.x+1,k.y,zf],[k.x+1,k.y+1,zf],[k.x,k.y+1,zf]], k.side?'#8f897b':'#cfc9ba', '#6e695e'));
-  face(S.plan.map(p=>[p[0],p[1],zt]), '#b3aa98', 'rgba(0,0,0,.25)');   // 天井
-  // 壁:内側から見ると面どうしは重ならないので、壁どうしの順は要らない。人物が外側にいる壁だけ、人物の後に描く
-  const wall = sg => face(sg.face, WCOL[sg.side], sg.side==='c'&&motif==='circ' ? WCOL.c : 'rgba(0,0,0,.25)', sg.hole);   // 丸めた角は、継ぎ目の線を出さない
-  S.segs.filter(sg=>!A||!outside(sg,A)).forEach(wall);
+  S.cells.forEach(k=>face([[k.x,k.y,zf],[k.x+1,k.y,zf],[k.x+1,k.y+1,zf],[k.x,k.y+1,zf]], '#8f897b', '#6e695e'));
+  face(up3(S.outerRing,zf), '#cfc9ba', '#6e695e');                 // 床(壁と同じ形)
+  face(up3(S.inner,zt), '#b3aa98', 'rgba(0,0,0,.25)');           // 天井
+  // 壁:内側から見ると面どうしは重ならないので、壁どうしの順は要らない。人物が外側にいる壁だけ、人物の後に描く。
+  // 出入口は、厚みの面を先に描き、穴の開いた内側の面を後に描く(見えないはずの厚みの面は、内側の面に隠れる)
+  const wall = wl => { if (wl.hole) jambs(wl).forEach(j=>face(j, '#7a4c40', '#7a4c40')); face(surf([wl.a,wl.b],zf,zt), WCOL[wl.side], 'rgba(0,0,0,.25)', wl.hole); };
+  S.cg.filter(cn=>!cn.plain).forEach(cn=>face(surf(cn.I,zf,zt), WCOL.c, 'rgba(0,0,0,.25)'));   // 角の外側(丸は1枚の面として描くので、継ぎ目が出ない)
+  S.walls.filter(wl=>!A||!outside(wl,A)).forEach(wall);
   if(A){
     const at=(fw,sd,z)=>[A.x+(A.fx*fw-A.fy*sd)*ps, A.y+(A.fy*fw+A.fx*sd)*ps, zf+z*ps], parts=[];
     face(Array.from({length:14},(_,i)=>[A.x+Math.cos(i/14*6.283)*.26*ps, A.y+Math.sin(i/14*6.283)*.26*ps, zf+.005]), 'rgba(0,0,0,.25)', null);   // 影
@@ -174,7 +202,7 @@ function drawCam(S, A, now){
     for(const sd of [-.07,.07]){ const n=[A.fx*.9-A.fy*sd*5, A.fy*.9+A.fx*sd*5, 0], e=at(.2,sd,.8);
       if(dot(n,sub(pos,e))>0){ const v=toC(e); if(v[2]>near) parts.push({d:hv[2]-.01, f:()=>{ const q=scr(v); c.fillStyle=C.ink; c.beginPath(); c.arc(q[0],q[1],.04*ps*kz(v),0,7); c.fill(); }}); } }
     parts.sort((a,b)=>b.d-a.d).forEach(p=>p.f());
-    S.segs.filter(sg=>outside(sg,A)).forEach(wall);
+    S.walls.filter(wl=>outside(wl,A)).forEach(wall);
   }
   c.fillStyle='rgba(255,255,255,.85)'; c.font='11px ui-monospace,monospace'; c.textAlign='left'; c.fillText('CAM 01', 8, 16);
   if(Math.floor(now/500)%2){ c.fillStyle='#e24b4a'; c.beginPath(); c.arc(W-14,12,4,0,7); c.fill(); }
