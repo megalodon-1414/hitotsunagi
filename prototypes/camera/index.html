@@ -122,17 +122,17 @@ function drawCam(S, A, now){
   const { o, zf } = S, zt = o.z+1;
   S.cells.forEach(k=>face([[k.x,k.y,zf],[k.x+1,k.y,zf],[k.x+1,k.y+1,zf],[k.x,k.y+1,zf]], k.side?'#8f897b':'#cfc9ba', '#6e695e'));
   // 壁:内側の面と、上の面。人物より手前にあるか(人物が壁の外側にいるか)で、描く順を分ける
+  // 部屋の内側:壁がある辺は、壁の厚みの分だけ内側。壁の内側の面と天井は、この範囲で切る。
+  // 内側から見ると、部屋の内側の面どうしは重ならないので、壁どうしの描く順は要らない(奥の壁も手前の壁も、同時に描くのと同じ)
+  const x0 = o.x+(S.walls.L?WALL:0), x1 = o.x+1-(S.walls.r?WALL:0), y0 = o.y+(S.walls.R?WALL:0), y1 = o.y+1-(S.walls.l?WALL:0);
   const WD = {
-    R:{ inner:[[o.x,o.y+WALL,zf],[o.x+1,o.y+WALL,zf],[o.x+1,o.y+WALL,zt],[o.x,o.y+WALL,zt]], cap:[[o.x,o.y,zt],[o.x+1,o.y,zt],[o.x+1,o.y+WALL,zt],[o.x,o.y+WALL,zt]], col:'#a9705f', out:a=>a.y<o.y+WALL },
-    L:{ inner:[[o.x+WALL,o.y,zf],[o.x+WALL,o.y+1,zf],[o.x+WALL,o.y+1,zt],[o.x+WALL,o.y,zt]], cap:[[o.x,o.y,zt],[o.x+WALL,o.y,zt],[o.x+WALL,o.y+1,zt],[o.x,o.y+1,zt]], col:'#8f5c4d', out:a=>a.x<o.x+WALL },
-    r:{ inner:[[o.x+1-WALL,o.y,zf],[o.x+1-WALL,o.y+1,zf],[o.x+1-WALL,o.y+1,zt],[o.x+1-WALL,o.y,zt]], cap:[[o.x+1-WALL,o.y,zt],[o.x+1,o.y,zt],[o.x+1,o.y+1,zt],[o.x+1-WALL,o.y+1,zt]], col:'#c7826f', out:a=>a.x>o.x+1-WALL },
-    l:{ inner:[[o.x,o.y+1-WALL,zf],[o.x+1,o.y+1-WALL,zf],[o.x+1,o.y+1-WALL,zt],[o.x,o.y+1-WALL,zt]], cap:[[o.x,o.y+1-WALL,zt],[o.x+1,o.y+1-WALL,zt],[o.x+1,o.y+1,zt],[o.x,o.y+1,zt]], col:'#b87563', out:a=>a.y>o.y+1-WALL } };
-  const wallList = Object.keys(WD).filter(k=>S.walls[k]);   // カメラが付いている奥の2枚も描く
-  const drawWall = k => face(WD[k].inner, WD[k].col, 'rgba(0,0,0,.25)');   // 上の面は天井に隠れるので描かない
-  face([[o.x,o.y,zt],[o.x+1,o.y,zt],[o.x+1,o.y+1,zt],[o.x,o.y+1,zt]], '#b3aa98', 'rgba(0,0,0,.25)');   // 天井(箱庭では描かない)
-  // カメラから遠い壁から順に描く(箱庭とは逆に、カメラの付いている奥の壁がいちばん手前になる)
-  const far = k => { const v = WD[k].inner.map(toC); return v.reduce((t, p) => t + p[2], 0) / v.length; };
-  wallList.sort((a, b) => far(b) - far(a));
+    R:{ inner:[[x0,y0,zf],[x1,y0,zf],[x1,y0,zt],[x0,y0,zt]], col:'#a9705f', out:a=>a.y<y0 },
+    L:{ inner:[[x0,y0,zf],[x0,y1,zf],[x0,y1,zt],[x0,y0,zt]], col:'#8f5c4d', out:a=>a.x<x0 },
+    r:{ inner:[[x1,y0,zf],[x1,y1,zf],[x1,y1,zt],[x1,y0,zt]], col:'#c7826f', out:a=>a.x>x1 },
+    l:{ inner:[[x0,y1,zf],[x1,y1,zf],[x1,y1,zt],[x0,y1,zt]], col:'#b87563', out:a=>a.y>y1 } };
+  const wallList = Object.keys(WD).filter(k=>S.walls[k]);
+  const drawWall = k => face(WD[k].inner, WD[k].col, 'rgba(0,0,0,.25)');
+  face([[x0,y0,zt],[x1,y0,zt],[x1,y1,zt],[x0,y1,zt]], '#b3aa98', 'rgba(0,0,0,.25)');   // 天井(箱庭では描かない)
   const behind = wallList.filter(k=>!A || !WD[k].out(A)), front = wallList.filter(k=>A && WD[k].out(A));
   behind.forEach(drawWall);
   if(A){
