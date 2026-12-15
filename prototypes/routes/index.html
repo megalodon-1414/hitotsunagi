@@ -4,243 +4,284 @@
 <title>道筋の試し</title>
 <style>
 html,body{margin:0;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
-canvas{display:block;width:100vw;height:54dvh}
+canvas{display:block;width:100vw;height:56dvh;touch-action:none}
 #ui{padding:4px 8px 12px}
 .row{display:flex;gap:5px;margin-bottom:5px;align-items:center}
 .scroll{overflow-x:auto;white-space:nowrap;padding-bottom:2px}
 .scroll button{flex:none}
-button{font:inherit;padding:6px 8px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;color:#2b2a27}
+button{font:inherit;padding:6px 8px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;color:#2b2a27;display:inline-flex;align-items:center;justify-content:center;min-height:36px}
 button.on{background:#2b2a27;color:#e9e4d8}
-#dirs button{font-size:18px;padding:4px 12px}
-#n{min-width:1.6em;text-align:center;font-weight:bold}
+button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#modes button{flex:1;font-weight:bold}
+#n{min-width:1.4em;text-align:center;font-weight:bold}
 #route{flex:1;min-width:0;font:14px ui-monospace,monospace;padding:6px;border:1.5px solid #2b2a27;border-radius:8px;background:#f6f2e8}
 label{white-space:nowrap}
 #status{margin-top:4px;white-space:pre-line}
-#help{color:#6b675e;font-size:11.5px;margin-top:4px}
 .ng{color:#b3261e;font-weight:bold}.ok{font-weight:bold}
+[hidden]{display:none!important}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="ui">
-  <div class="row scroll" id="presets"></div>
-  <div class="row scroll" id="parts"></div>
-  <div class="row" id="dirs">
-    <button data-d="L">↖</button><button data-d="R">↗</button><button data-d="l">↙</button><button data-d="r">↘</button>
-    <span style="flex:1"></span><button id="minus">−</button><span id="n">1</span><button id="plus">＋</button>
+  <div class="row" id="modes"></div>
+  <div data-mode="build">
+    <div class="row scroll" id="presets"></div>
+    <div class="row scroll" id="parts"></div>
+    <div class="row scroll" id="dirs"></div>
+    <div class="row"><input id="route" autocapitalize="off" autocomplete="off" spellcheck="false"><button id="go" title="歩く">▶</button><label><input type="checkbox" id="walls" checked>壁</label></div>
   </div>
-  <div class="row scroll" id="acts">
-    <button data-t="F">落ちる</button><button data-t="EU">昇降機↑</button><button data-t="ED">昇降機↓</button>
-    <button id="undo">1つ戻す</button><button id="clear">消す</button>
-  </div>
-  <div class="row"><input id="route" autocapitalize="off" autocomplete="off" spellcheck="false"><button id="go">歩く</button><label><input type="checkbox" id="walls" checked>壁</label></div>
+  <div class="row" data-mode="join"><button id="join" style="flex:1;font-weight:bold">繋げる</button><button id="rewind">巻き戻し</button></div>
+  <div class="row" data-mode="place"><button id="unplace">元の場所に戻す</button></div>
   <div id="status"></div>
-  <div id="help">部品を選び、矢印で足す(数字は歩数・段数・すき間)。文字でも書ける:R L r l=歩く/S s=階段の上り・下り/H h=梯子の上り・下り/D=扉/J=跳ぶ(例 SR3、hL2、DR、JL2)/F3=落ちる/EU3・ED3=昇降機</div>
 </div>
 <script>
-// 道筋の試し(見た目は仮)。映像なしで、描画の決まりだけを確かめる。
+// 道筋の試し(見た目は仮)。映像なしで、描画の決まりと、切る・置く・繋ぐを確かめる。
 // ・箱庭の範囲は見た目(画面上の六角形)で決める(docs/decisions/0014)
 // ・人物が歩く場所どうしは、画面上で重ならず、ほかのものに隠れもしない(0015)
 // ・スタートは一番下のマス。ゴールは一番上のマスだが、壁のぶん1段下(0017、0018)
 // ・1マス = 薄い床 + 奥の2辺に立つ薄い壁。道にかぶる壁は立てない(0018)
-// ・ジグザグは使わない(0019)
-// ・落ちる・跳ぶ・昇降機の途中は、マスではない。ほかの道に重なってよい(0022)
+// ・ジグザグは使わない(0019)。階段のあとは、同じ向きに平らなマスが要る(0025)
+// ・落ちる・跳ぶ・昇降機の途中は、マスではない。ほかの道に重なってよい(0022、0024)
 const q = new URLSearchParams(location.search);
 const [N, D, H] = (q.get('box') || '8x8x8').split('x').map(Number);   // 横, 奥, 高さ
-const FLOOR = 0.16, WALL = 0.12;   // 床の厚み、壁の厚み(1マスに対する割合)
-const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', side:'#c7826f', sideD:'#a96756',
-  wall:'#c7826f', wallD:'#a96756', cap:'#fbf8f0', pillar:'#cfc8b9', pillarD:'#b2ab9b',
-  grid:'#d3cdbf', hero:'#e8702a', bad:'#e9a39c', warn:'#f3d3b6', start:'#ffd9a8', goal:'#bfe3c0' };
+const FLOOR = 0.16, WALL = 0.12, STEPS = 4;   // 床の厚み、壁の厚み、階段1マスの段の数
+const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756',
+  cap:'#fbf8f0', pillar:'#cfc8b9', pillarD:'#b2ab9b', grid:'#d3cdbf', hero:'#e8702a', other:'#7b8794',
+  bad:'#e9a39c', warn:'#f3d3b6', start:'#ffd9a8', goal:'#bfe3c0', selA:'#ffe08a', selB:'#bcd6ff', exit:'#b3261e', entry:'#1f5fa8' };
 const PRESETS = [
-  ['歩くだけ', 'R7 L14 R7'],
-  ['梯子', 'R4 HR3 L11 R6'],
-  ['階段', 'R3 SR3 L11 R5'],
-  ['扉と跳ぶ', 'R3 DR R3 L5 JL2 L6 R7'],
-  ['昇降機', 'R4 EU3 L11 R7'],
-  ['落ちる', 'R6 EU4 L8 F2 L4 R6'],
-  ['全部', 'R3 SR2 DR L3 JL1 HL1 L3 EU1 R3 F1 R2 L2'],
+  ['歩くだけ', 'R7 L14 R7'], ['梯子', 'R4 HR3 L11 R6'], ['階段', 'R3 SR3 R1 L11 R4'], ['扉と跳ぶ', 'R3 DR R3 L5 JL2 L6 R7'],
+  ['昇降機', 'R4 EU3 L11 R7'], ['落ちる', 'R6 EU4 L8 FL2 L3 R6'], ['全部', 'R2 SR2 R1 DR L3 JL1 HL1 L3 EU1 R3 FR1 R1 L2'],
 ];
-const PARTS = [['', '歩く'], ['S', '階段↑'], ['s', '階段↓'], ['H', '梯子↑'], ['h', '梯子↓'], ['D', '扉'], ['J', '跳ぶ']];
 const DIRS = { R:[0,-1], L:[-1,0], r:[1,0], l:[0,1] }, OPP = { R:'l', L:'r', r:'L', l:'R' };
+const NAME = { W:'歩く', S:'階段', H:'梯子', D:'扉', J:'跳ぶ', F:'落ちる', E:'昇降機' }, MARK = { W:'', S:'階', H:'梯', D:'扉', J:'跳', F:'落', E:'昇' };
 
 // ---- 決まり(画面なしで動く) ----
 // マスの高さ z は床の下の面。床は z〜z+FLOOR、壁は床の上に z+1 まで立つ。
-// 見た目の場所:同じ値なら、画面上で同じマスに見える
-const canon = c => [c.x - c.z, c.y - c.z];
+const canon = c => [c.x - c.z, c.y - c.z];   // 見た目の場所:同じ値なら、画面上で同じマスに見える
 const inBox = ([a, b]) => a >= -(H-1) && a <= N-1 && b >= -(H-1) && b <= D-1 && a-b <= N-1 && a-b >= -(D-1);
 const START = { x:N-1, y:D-1, z:0 }, GOAL = [-(H-1), -(H-1)];
 const K = Math.sqrt(3)/2;
 const proj = (x,y,z) => [(x-y)*K, (x+y)*.5 - z];   // 1マス = 1 の画面座標
+const ctr = c => [c.x+.5, c.y+.5, c.z+FLOOR], sum = c => c.x+c.y+c.z;
 
-function hull(pts){   // 凸包(箱の輪郭)
+function hull(pts){
   pts = pts.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
   const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]), lo=[], up=[];
   for(const p of pts){ while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0) lo.pop(); lo.push(p); }
   for(const p of pts.slice().reverse()){ while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0) up.pop(); up.push(p); }
   return lo.slice(0,-1).concat(up.slice(0,-1));
 }
-function inConvex(pt, pg){ let sign=0; for(let i=0;i<pg.length;i++){const a=pg[i],b=pg[(i+1)%pg.length];const c=(b[0]-a[0])*(pt[1]-a[1])-(b[1]-a[1])*(pt[0]-a[0]); if(Math.abs(c)<1e-6)continue; if(!sign)sign=Math.sign(c); else if(Math.sign(c)!==sign)return false;} return true; }
-// 輪郭の内側に、はっきり入っているか(辺に触れるだけは数えない)
-function inConvexStrict(pt, pg, m=.04){ let sign=0; for(let i=0;i<pg.length;i++){const a=pg[i],b=pg[(i+1)%pg.length];const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1;const c=((b[0]-a[0])*(pt[1]-a[1])-(b[1]-a[1])*(pt[0]-a[0]))/L; if(Math.abs(c)<m)return false; if(!sign)sign=Math.sign(c); else if(Math.sign(c)!==sign)return false;} return true; }
-function boxOutline(b){ const ps=[]; for(const x of [b.x0,b.x1])for(const y of [b.y0,b.y1])for(const z of [b.z0,b.z1]) ps.push(proj(x,y,z)); return hull(ps); }
+function inConvex(pt, pg, m=0){ let sign=0; for(let i=0;i<pg.length;i++){const a=pg[i],b=pg[(i+1)%pg.length];const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1;const c=((b[0]-a[0])*(pt[1]-a[1])-(b[1]-a[1])*(pt[0]-a[0]))/L; if(Math.abs(c)<=m){ if(m) return false; continue; } if(!sign)sign=Math.sign(c); else if(Math.sign(c)!==sign)return false;} return true; }
+const boxOutline = b => { const ps=[]; for(const x of [b.x0,b.x1])for(const y of [b.y0,b.y1])for(const z of [b.z0,b.z1]) ps.push(proj(x,y,z)); return hull(ps); };
 
-function build(text, withWalls = true) {
-  const cells = [{ ...START, open:new Set() }], pillars = [], ladders = [], solids = [], frames = [], marks = [], errs = [], legs = [];
-  const ctr = c => [c.x+.5, c.y+.5, c.z+FLOOR], pts = [ctr(START)];
-  let p = cells[0];
-  const add = (pos, dir) => { const c = { ...pos, open:new Set() }; if (dir) { p.open.add(dir); c.open.add(OPP[dir]); } cells.push(c); p = c; return c; };
+// 文字 → マスの列と、マスからマスへの動きの列。moves[i] は cells[i] から cells[i+1] へ
+function parse(text) {
+  const cells = [{ ...START }], moves = [], errs = [], legs = []; let p = cells[0];
+  const step = mv => { const c = { x:p.x+mv.dx, y:p.y+mv.dy, z:p.z+mv.dz };
+    if (mv.kind === 'S') c.stair = { dx:DIRS[mv.dir][0], dy:DIRS[mv.dir][1], sg:mv.sg }; moves.push(mv); cells.push(c); p = c; };
   for (const tok of text.trim().split(/\s+/).filter(Boolean)) {
-    const m = tok.match(/^(?:([SsHhDJ]?)([RLrl])(\d*)|(F|EU|ED)(\d+))$/);
+    const m = tok.match(/^(?:([SsHhDJF]?)([RLrl])(\d*)|(EU|ED)(\d+))$/);
     if (!m) { errs.push(`読めない書き方:${tok}`); continue; }
-    if (m[4]) {                       // 落ちる、昇降機:その場で真下・真上へ(画面上でも真下・真上)
-      const n = +m[5], prev = p, from = ctr(p); if (n < 1) { errs.push(`0は使えない:${tok}`); continue; }
-      const c = add({ x:p.x, y:p.y, z:p.z + (m[4] === 'EU' ? n : -n) }); legs.push({ d:'V' }); pts.push(ctr(c));
-      if (m[4] === 'F') marks.push({ a:from, b:ctr(c), dash:true });
-      else { const lo = Math.min(prev.z, c.z)+FLOOR, hi = Math.max(prev.z, c.z)+1;
-        for (const [u, v] of [[.12,.88],[.88,.12]]) marks.push({ a:[c.x+u, c.y+v, lo], b:[c.x+u, c.y+v, hi] }); }
-      continue;
-    }
-    const kind = m[1], dir = m[2], n = m[3] === '' ? 1 : +m[3], [dx, dy] = DIRS[dir];
+    if (m[4]) { const n = +m[5], sg = m[4] === 'EU' ? 1 : -1; if (n < 1) continue;   // 昇降機:その場で真上・真下
+      step({ kind:'E', dir:null, sg, n, dx:0, dy:0, dz:sg*n }); legs.push({ d:'V' }); continue; }
+    const kind = m[1], dir = m[2], n = m[3] === '' ? 1 : +m[3], [dx, dy] = DIRS[dir], up = kind === kind.toUpperCase() ? 1 : -1;
     if (n < 1) { errs.push(`0は使えない:${tok}`); continue; }
-    if (kind === '') {                // 歩く
-      legs.push({ d:dir, n });
-      for (let i = 0; i < n; i++) add({ x:p.x+dx, y:p.y+dy, z:p.z }, dir);
-      pts.push(ctr(p));
-    } else if (kind === 'S' || kind === 's') {   // 階段:1歩ごとに1段
-      const sg = kind === 'S' ? 1 : -1; legs.push({ d:'V' });
-      for (let i = 0; i < n; i++) { const c = add({ x:p.x+dx, y:p.y+dy, z:p.z+sg }, dir); c.stair = { dx, dy, sg }; pts.push(ctr(c)); }
-    } else if (kind === 'H' || kind === 'h') {   // 梯子:進む向きの隣のマスが n 段高い(低い)。高い方の下は柱
-      const sg = kind === 'H' ? 1 : -1, prev = p, seg = pts.length, k = sg > 0 ? .4 : .6;
-      const ex = prev.x+.5+dx*k, ey = prev.y+.5+dy*k;
-      const c = add({ x:prev.x+dx, y:prev.y+dy, z:prev.z+sg*n }, dir), hi = sg > 0 ? c : prev, lo = sg > 0 ? prev : c;
-      pts.push([ex, ey, prev.z+FLOOR], [ex, ey, c.z+FLOOR], ctr(c)); legs.push({ d:'V' });
-      pillars.push({ x:hi.x, y:hi.y, z0:lo.z, z1:hi.z, hi });
-      ladders.push({ hi, lo, dx, dy, z0:lo.z+FLOOR, z1:hi.z+FLOOR, seg, visible: hi.x+hi.y < lo.x+lo.y });
-    } else if (kind === 'D') {        // 扉:隣のマスとの境目に、扉の枠が立つ
-      const prev = p, c = add({ x:p.x+dx, y:p.y+dy, z:p.z }, dir), near = c.x+c.y > prev.x+prev.y ? c : prev;
-      frames.push({ near, alongX: dy !== 0 }); pts.push(ctr(c)); legs.push({ d:'V' });
-    } else {                          // 跳ぶ:n マスのすき間を越える
-      const from = ctr(p), c = add({ x:p.x+dx*(n+1), y:p.y+dy*(n+1), z:p.z }, dir), to = ctr(c);
-      pts.push([(from[0]+to[0])/2, (from[1]+to[1])/2, from[2]+.5], to); marks.push({ a:from, b:to, dash:true }); legs.push({ d:'V' });
-    }
+    if (kind === '') { for (let i = 0; i < n; i++) step({ kind:'W', dir, dx, dy, dz:0 }); legs.push({ d:dir, n }); }
+    else if (kind === 'S' || kind === 's') { for (let i = 0; i < n; i++) step({ kind:'S', dir, sg:up, dx, dy, dz:up }); legs.push({ d:'S', dir, sg:up }); }
+    else if (kind === 'H' || kind === 'h') { step({ kind:'H', dir, sg:up, n, dx, dy, dz:up*n }); legs.push({ d:'V' }); }
+    else if (kind === 'D') { step({ kind:'D', dir, dx, dy, dz:0 }); legs.push({ d:'V' }); }
+    else if (kind === 'J') { step({ kind:'J', dir, n, dx:dx*(n+1), dy:dy*(n+1), dz:0 }); legs.push({ d:'V' }); }
+    else { step({ kind:'F', dir, n, dx, dy, dz:-n }); legs.push({ d:'V' }); }   // 落ちる:落ちた向きに1マスずれて、n 段下
   }
-  // 壁:奥の2辺(左上の辺 = x の小さい側、右上の辺 = y の小さい側)。道が続く辺、階段のマスには立てない
-  const key = (x, y, z) => `${x},${y},${z}`, set = new Set(cells.map(c => key(c.x, c.y, c.z)));
-  let walls = [];
-  if (withWalls) cells.forEach((c, i) => {
-    if (c.stair) return;
-    const z0 = c.z+FLOOR, z1 = c.z+1;
-    const left = !c.open.has('L') && !set.has(key(c.x-1, c.y, c.z)), right = !c.open.has('R') && !set.has(key(c.x, c.y-1, c.z));
-    if (right) walls.push({ x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+WALL, z0, z1, cell:i });
-    if (left)  walls.push({ x0:c.x, x1:c.x+WALL, y0:c.y+(right?WALL:0), y1:c.y+1, z0, z1, cell:i });
-  });
-  // 階段のマス:前のマス側の半分が半段、先の半分が1段。下は詰まっている
-  cells.forEach((c, i) => { if (!c.stair) return; const { dx, dy, sg } = c.stair, z0 = Math.min(c.z, c.z-sg);
-    const half = near => { const lowSide = (dx+dy > 0) === near;   // near:前のマスに近い半分
-      const b = { x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+1, z0, z1: c.z+FLOOR-(near ? sg*.5 : 0), cell:i };
-      if (dx) { b.x0 = c.x+(lowSide?0:.5); b.x1 = b.x0+.5; } else { b.y0 = c.y+(lowSide?0:.5); b.y1 = b.y0+.5; }
-      b.off = lowSide ? -.02 : .02; return b; };
-    solids.push(half(true), half(false)); });
-  // 確かめる:はみ出し、画面上の重なり
-  const seen = new Map(); let out = 0, dup = 0, hid = 0, touch = 0;
-  cells.forEach((c, i) => {
-    const k = canon(c); c.out = !inBox(k); if (c.out) out++;
-    const kk = k.join(','); if (seen.has(kk)) { c.dup = true; cells[seen.get(kk)].dup = true; dup++; } else seen.set(kk, i);
-  });
-  // 隠れ:人物の形の中に 3×5 の点を置き、手前に描かれるもの(壁、柱、階段)の輪郭の中に入るかを数える
-  cells.forEach(c => { const [cx, cy] = proj(c.x+.5, c.y+.5, c.z+FLOOR); c.probes = [];
-    for (const u of [-.14, 0, .14]) for (const v of [.05, .25, .45, .65, .85]) c.probes.push([cx+u, cy-v]); c.d = c.x+c.y+c.z; });
-  const asOcc = (o, cell) => ({ ...o, cell, d: cells[cell].d, hull: boxOutline(o) });
-  // 道にかぶる壁は立てない(角を曲がる手前など)
-  let hiddenWalls = 0;
-  walls = walls.filter(w => { const o = asOcc(w, w.cell);
-    const covers = cells.some((c, i) => i !== w.cell && o.d > c.d && c.probes.some(pt => inConvexStrict(pt, o.hull)));
-    if (covers) hiddenWalls++; return !covers; });
-  const occluders = walls.map(w => asOcc(w, w.cell)).concat(solids.map(b => asOcc(b, b.cell)))
-    .concat(pillars.map(pl => asOcc({ x0:pl.x, x1:pl.x+1, y0:pl.y, y1:pl.y+1, z0:pl.z0, z1:pl.z1 }, cells.indexOf(pl.hi))));
-  cells.forEach((c, i) => {
-    const front = occluders.filter(o => o.cell !== i && o.d > c.d);
-    c.cover = c.probes.filter(pt => front.some(o => inConvexStrict(pt, o.hull))).length / c.probes.length;
-    c.hidden = c.cover >= .3; c.touched = c.cover > 0 && !c.hidden;
-    if (c.hidden) hid++; if (c.touched) touch++;
-  });
-  // ジグザグ:曲がり角と曲がり角の間が1歩だけの平らな道
-  const flat = l => l && l.d !== 'V';
+  const flat = l => l && DIRS[l.d];
   const zig = legs.filter((l, k) => flat(l) && l.n === 1 && flat(legs[k-1]) && flat(legs[k+1])).length;
-  const end = canon(cells[cells.length-1]);
-  return { cells, walls, pillars, ladders, solids, frames, marks, pts, errs, out, dup, hid, touch, zig, hiddenWalls,
-    reached: end[0] === GOAL[0] && end[1] === GOAL[1], end };
+  // 踊り場:階段のあとは、同じ向きの平らなマス(か、同じ向きの階段の続き)でないといけない
+  const land = legs.filter((l, k) => { const nx = legs[k+1]; return l.d === 'S' && !(nx && (nx.d === l.dir || (nx.d === 'S' && nx.dir === l.dir && nx.sg === l.sg))); }).length;
+  const end = canon(p);
+  return { cells, moves, errs, zig, land, end, reached: end[0] === GOAL[0] && end[1] === GOAL[1] };
 }
-window.__build = build;
+const sameMove = (a, b) => a.kind === b.kind && a.dir === b.dir && (a.sg||0) === (b.sg||0) && (a.n||0) === (b.n||0);
+const moveName = m => NAME[m.kind] + (m.dir ? ({ R:'↗', L:'↖', r:'↘', l:'↙' })[m.dir] : '') + (m.sg ? (m.sg > 0 ? '上' : '下') : '') + (m.n ? m.n : '');
+
+// ---- 状態:道筋、切れ目、断片の今の場所、繋ぎ ----
+let St, sel = [], note = '';
+function reset(text) { const pr = parse(text); St = { text, ...pr, pos: pr.cells.map(c => ({ x:c.x, y:c.y, z:c.z })), cuts:new Set(), joins:new Map(), hist:[] }; sel = []; note = ''; }
+function frags() { const fs = []; let a = 0; for (let i = 0; i < St.moves.length; i++) if (St.cuts.has(i)) { fs.push({ a, b:i }); a = i+1; } fs.push({ a, b:St.cells.length-1 }); return fs; }
+// マス(道のマスと、繋ぎで伸びた通路のマス)と、有効な繋がりの一覧
+function listCells(pos = St.pos, joins = St.joins) {
+  const fs = frags(), fragOf = []; fs.forEach((f, i) => { for (let c = f.a; c <= f.b; c++) fragOf[c] = i; });
+  const cells = St.cells.map((c, i) => ({ ...pos[i], stair:c.stair, idx:i, frag:fragOf[i], open:new Set() })), corr = [], links = [];
+  St.moves.forEach((mv, k) => { const j = St.cuts.has(k) ? joins.get(k) : { m:k, extra:0 }; if (!j) return;
+    const L = { k, m:j.m, extra:j.extra, mv, A:cells[k], B:cells[j.m+1] }; links.push(L);
+    if (mv.dir) { L.A.open.add(mv.dir); L.B.open.add(OPP[mv.dir]); }
+    if (mv.kind === 'W') for (let e = 1; e <= L.extra; e++) corr.push({ x:L.A.x+mv.dx*e, y:L.A.y+mv.dy*e, z:L.A.z, corridor:true, frag:L.A.frag, link:L, open:new Set([mv.dir, OPP[mv.dir]]) }); });
+  const par = fs.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+  links.forEach(L => { par[find(L.A.frag)] = find(L.B.frag); });
+  const fixed = f => find(f) === find(0) || find(f) === find(fs.length-1);   // スタートとゴールの断片は動かない
+  return { fs, fragOf, cells, corr, links, find, fixed };
+}
+function derive(withWalls = true) {
+  const Lc = listCells(), { cells, corr, links, fs } = Lc, all = cells.concat(corr);
+  const pillars = [], ladders = [], frames = [], marks = [], solids = [];
+  for (const L of links) { const { mv, A, B } = L;
+    if (mv.kind === 'H') { const hi = mv.sg > 0 ? B : A, lo = mv.sg > 0 ? A : B;      // 高い方の下は柱
+      for (let z = lo.z; z < hi.z; z++) pillars.push({ x0:hi.x, x1:hi.x+1, y0:hi.y, y1:hi.y+1, z0:z, z1:z+1, owner:hi, d:hi.x+hi.y+z });
+      if (hi.x+hi.y < lo.x+lo.y) ladders.push({ lo, alongX: mv.dy !== 0, z0:lo.z+FLOOR, z1:hi.z+FLOOR }); }
+    else if (mv.kind === 'D') frames.push({ near: sum(B) > sum(A) ? B : A, alongX: mv.dy !== 0 });
+    else if (mv.kind === 'J') marks.push({ a:ctr(A), b:ctr(B), dash:true });
+    else if (mv.kind === 'F') marks.push({ a:[B.x+.5, B.y+.5, A.z+FLOOR], b:ctr(B), dash:true });
+    else if (mv.kind === 'E') { const lo = Math.min(A.z, B.z)+FLOOR, hi = Math.max(A.z, B.z)+1;
+      for (const [u, v] of [[.12,.88],[.88,.12]]) marks.push({ a:[B.x+u, B.y+v, lo], b:[B.x+u, B.y+v, hi] }); } }
+  // 壁:奥の2辺。道が続く辺、階段のマスには立てない
+  const key = (x, y, z) => `${x},${y},${z}`, set = new Set(all.map(c => key(c.x, c.y, c.z)));
+  let walls = [];
+  if (withWalls) all.forEach(c => { if (c.stair) return; const z0 = c.z+FLOOR, z1 = c.z+1;
+    const left = !c.open.has('L') && !set.has(key(c.x-1, c.y, c.z)), right = !c.open.has('R') && !set.has(key(c.x, c.y-1, c.z));
+    if (right) walls.push({ x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+WALL, z0, z1, owner:c, d:sum(c) });
+    if (left)  walls.push({ x0:c.x, x1:c.x+WALL, y0:c.y+(right?WALL:0), y1:c.y+1, z0, z1, owner:c, d:sum(c) }); });
+  // 階段のマス:STEPS 段。下は詰まっている。描く順のために、マスの高さごとに切り分ける
+  all.forEach(c => { if (!c.stair) return; const { dx, dy, sg } = c.stair, zb = sg > 0 ? c.z-1 : c.z;
+    for (let j = 0; j < STEPS; j++) { const top = c.z+FLOOR - sg*(1-(j+1)/STEPS), lo = dx+dy > 0 ? j/STEPS : 1-(j+1)/STEPS;
+      const b = { x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+1 }; if (dx) { b.x0 = c.x+lo; b.x1 = b.x0+1/STEPS; } else { b.y0 = c.y+lo; b.y1 = b.y0+1/STEPS; }
+      if (zb < c.z) solids.push({ ...b, z0:zb, z1:Math.min(top, c.z), owner:c, d:c.x+c.y+c.z-1, sub:lo*.05 });
+      if (top > c.z) solids.push({ ...b, z0:Math.max(zb, c.z), z1:top, owner:c, d:sum(c), sub:lo*.05 }); } });
+  // 確かめる:はみ出し、画面上の重なり、隠れ
+  const seen = new Map(); let out = 0, dup = 0, hid = 0, touch = 0;
+  all.forEach(c => { const k = canon(c); c.out = !inBox(k); if (c.out) out++;
+    const kk = k.join(','); if (seen.has(kk)) { c.dup = seen.get(kk).dup = true; dup++; } else seen.set(kk, c);
+    const [cx, cy] = proj(...ctr(c)); c.probes = []; c.d = sum(c);
+    for (const u of [-.14, 0, .14]) for (const v of [.05, .25, .45, .65, .85]) c.probes.push([cx+u, cy-v]); });
+  const hit = (o, c) => o.owner !== c && o.d > c.d && c.probes.some(pt => inConvex(pt, o.hull, .04));
+  walls.forEach(w => w.hull = boxOutline(w)); solids.forEach(b => b.hull = boxOutline(b)); pillars.forEach(b => b.hull = boxOutline(b));
+  const n0 = walls.length; walls = walls.filter(w => !all.some(c => hit(w, c)));   // 道にかぶる壁は立てない
+  const occ = walls.concat(solids, pillars);
+  all.forEach(c => { c.cover = c.probes.filter(pt => occ.some(o => o.owner !== c && o.d > c.d && inConvex(pt, o.hull, .04))).length / c.probes.length;
+    c.hidden = c.cover >= .3; c.touched = c.cover > 0 && !c.hidden; if (c.hidden) hid++; if (c.touched) touch++; });
+  // スタートから、繋がっている所まで歩く道
+  const next = new Map(links.map(L => [L.k, L])), pts = [ctr(cells[0])], visited = new Set([0]); let i = 0;
+  while (next.has(i)) { const { mv, A, B, m } = next.get(i);
+    if (mv.kind === 'H') { const k = mv.sg > 0 ? .4 : .6, ex = A.x+.5+mv.dx*k, ey = A.y+.5+mv.dy*k; pts.push([ex, ey, A.z+FLOOR], [ex, ey, B.z+FLOOR]); }
+    else if (mv.kind === 'J') pts.push([(A.x+B.x)/2+.5, (A.y+B.y)/2+.5, A.z+FLOOR+.5]);
+    else if (mv.kind === 'F') pts.push([B.x+.5, B.y+.5, A.z+FLOOR]);
+    pts.push(ctr(B)); i = m+1; if (visited.has(i)) break; visited.add(i); }
+  const usedEntry = new Set(links.map(L => L.m));
+  const stubs = [...St.cuts].flatMap(k => [St.joins.has(k) ? null : { cell:cells[k], mv:St.moves[k], exit:true }, usedEntry.has(k) ? null : { cell:cells[k+1], mv:St.moves[k], exit:false }]).filter(Boolean);
+  const others = fs.filter(f => !visited.has(f.a)).map(f => cells[f.a]);   // まだ繋がっていない断片の人物
+  return { ...Lc, all, walls, solids, pillars, ladders, frames, marks, pts, stubs, others, out, dup, hid, touch, hiddenWalls:n0-walls.length,
+    whole: i === cells.length-1 && fs.every(f => visited.has(f.a)) };
+}
+// 繋ぐ:前の断片の出口と、後の断片の入口。動かせる方を平行移動で寄せる。歩行は限界まで伸びる
+function connect(fa, fb) {
+  const Lc = listCells(), { fs } = Lc; if (fa === fb) return '同じ断片は繋げない';
+  const k = fs[fa].b, m = fs[fb].a-1;
+  if (k >= St.moves.length) return '前の断片に出口がない(ゴールの断片)';
+  if (m < 0) return '後の断片に入口がない(スタートの断片)';
+  if (St.joins.has(k)) return '前の断片の出口は、もう繋がっている';
+  if ([...St.joins.values()].some(j => j.m === m)) return '後の断片の入口は、もう繋がっている';
+  const mk = St.moves[k], mm = St.moves[m];
+  if (!sameMove(mk, mm)) return `繋がらない:出口は「${moveName(mk)}」、入口は「${moveName(mm)}」`;
+  if (Lc.find(fa) === Lc.find(fb)) return '繋がらない:もう同じかたまりの中にある';
+  const fA = Lc.fixed(fa), fB = Lc.fixed(fb), A = St.pos[k], B = St.pos[m+1], [ux, uy] = mk.dir ? DIRS[mk.dir] : [0, 0];
+  const tryE = e => { const pos = St.pos.map(p => ({ ...p })), tag = new Set();
+    const want = { x:A.x+mk.dx+ux*e, y:A.y+mk.dy+uy*e, z:A.z+mk.dz };   // 後の断片の入口のマスが来るべき場所
+    if (fA && fB) { if (want.x !== B.x || want.y !== B.y || want.z !== B.z) return null; }
+    else { const sh = { x:want.x-B.x, y:want.y-B.y, z:want.z-B.z }, sg = fB ? -1 : 1, root = Lc.find(fB ? fa : fb);
+      fs.forEach((f, i) => { if (Lc.find(i) !== root) return; tag.add(i); for (let c = f.a; c <= f.b; c++) { pos[c].x += sg*sh.x; pos[c].y += sg*sh.y; pos[c].z += sg*sh.z; } }); }
+    const joins = new Map(St.joins); joins.set(k, { m, extra:e });
+    const L2 = listCells(pos, joins), all = L2.cells.concat(L2.corr), cnt = new Map();
+    all.forEach(c => { const kk = canon(c).join(); cnt.set(kk, (cnt.get(kk)||0)+1); });
+    const bad = all.some(c => (c.corridor ? (c.link.k === k || tag.has(c.frag)) : tag.has(c.frag)) && (!inBox(canon(c)) || cnt.get(canon(c).join()) > 1));
+    return bad ? null : { pos, joins }; };
+  const maxE = mk.kind === 'W' ? N+D+H : 0; let best = null;
+  if (fA && fB) { for (let e = 0; e <= maxE && !best; e++) best = tryE(e) && { ...tryE(e), e };
+    if (!best) return '繋がらない:場所が合わない(スタート側とゴール側は、どちらも動かせない)'; }
+  else { for (let e = 0; e <= maxE; e++) { const r = tryE(e); if (!r) break; best = { ...r, e }; }
+    if (!best) return '収まらない:箱庭からはみ出すか、ほかの道に重なる'; }
+  St.hist.push({ pos:St.pos, joins:St.joins }); St.pos = best.pos; St.joins = best.joins;
+  return `繋がった:${moveName(mk)}` + (best.e ? `(通路が ${best.e} マス伸びた)` : '') + (fA && fB ? '' : fB ? '。前の側が動いた' : '。後の側が動いた');
+}
+function toggleCut(k) { if (k < 0 || k >= St.moves.length) return;
+  if (St.cuts.has(k)) { St.cuts.delete(k); St.pos = St.cells.map(c => ({ x:c.x, y:c.y, z:c.z })); } else St.cuts.add(k);
+  St.joins = new Map(); St.hist = []; sel = []; }
+function moveGroup(f, dx, dy, base = St.pos) { const Lc = listCells(); if (Lc.fixed(f)) return false;
+  St.pos = base.map((p, i) => Lc.find(Lc.fragOf[i]) === Lc.find(f) ? { x:p.x+dx, y:p.y+dy, z:p.z } : p); return true; }
+window.__org = () => [org[0], org[1], s];
+window.__t = { parse, connect, toggleCut, moveGroup, frags, derive, get St(){ return St; } };
 
 // ---- 描画 ----
 const cv = document.getElementById('c'), g = cv.getContext('2d');
-let s = 20, R = build(''), t0 = performance.now();
+let s = 20, org = [0, 0], W, t0 = performance.now(), mode = 'build';
 const P = (x,y,z)=>{ const [a,b]=proj(x,y,z); return [a*s, b*s]; };
 function poly(pts, fill, stroke, lw){ g.beginPath(); pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.closePath(); if(fill){g.fillStyle=fill;g.fill();} if(stroke){g.strokeStyle=stroke;g.lineWidth=lw||1;g.stroke();} }
-function line(a, b, w, dash){ g.strokeStyle=C.ink; g.lineWidth=w; g.setLineDash(dash?[s*.14,s*.12]:[]); g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); g.setLineDash([]); }
+function line(a, b, w, dash, col){ g.strokeStyle=col||C.ink; g.lineWidth=w; g.setLineDash(dash?[s*.14,s*.12]:[]); g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); g.setLineDash([]); }
 function box(b, top, left, right){   // 見える3面(上、左手前、右手前)
-  const p=(x,y,z)=>P(x,y,z);
-  poly([p(b.x0,b.y0,b.z1),p(b.x1,b.y0,b.z1),p(b.x1,b.y1,b.z1),p(b.x0,b.y1,b.z1)], top, top, .5);
-  poly([p(b.x0,b.y1,b.z1),p(b.x1,b.y1,b.z1),p(b.x1,b.y1,b.z0),p(b.x0,b.y1,b.z0)], left, left, .5);
-  poly([p(b.x1,b.y0,b.z1),p(b.x1,b.y1,b.z1),p(b.x1,b.y1,b.z0),p(b.x1,b.y0,b.z0)], right, right, .5);
+  poly([P(b.x0,b.y0,b.z1),P(b.x1,b.y0,b.z1),P(b.x1,b.y1,b.z1),P(b.x0,b.y1,b.z1)], top, top, .5);
+  poly([P(b.x0,b.y1,b.z1),P(b.x1,b.y1,b.z1),P(b.x1,b.y1,b.z0),P(b.x0,b.y1,b.z0)], left, left, .5);
+  poly([P(b.x1,b.y0,b.z1),P(b.x1,b.y1,b.z1),P(b.x1,b.y1,b.z0),P(b.x1,b.y0,b.z0)], right, right, .5);
 }
-// 境目の面の上の点:u は辺に沿った位置(0〜1)
-const onEdge = (cell, alongX) => (u, z) => alongX ? [cell.x+u, cell.y, z] : [cell.x, cell.y+u, z];
-function ladder(l){
-  const near = l.hi.x+l.hi.y > l.lo.x+l.lo.y ? l.hi : l.lo, f = onEdge(near, l.dy !== 0), w = Math.max(1, s*.05);
-  line(f(.3,l.z0), f(.3,l.z1+.3), w); line(f(.7,l.z0), f(.7,l.z1+.3), w);
-  for (let z = l.z0+.2; z < l.z1+.2; z += .22) line(f(.3,z), f(.7,z), w);
+const onEdge = (cell, alongX) => (u, z) => alongX ? [cell.x+u, cell.y, z] : [cell.x, cell.y+u, z];   // 奥の辺の面の上の点
+function ladderPart(l, a, b){ const f = onEdge(l.lo, l.alongX), w = Math.max(1, s*.05);
+  line(f(.3,a), f(.3,b), w); line(f(.7,a), f(.7,b), w);
+  for (let z = l.z0+.2; z < l.z1+.25; z += .22) if (z >= a && z < b) line(f(.3,z), f(.7,z), w); }
+function frame(fr){ const f = onEdge(fr.near, fr.alongX), z0 = fr.near.z+FLOOR, z1 = fr.near.z+.95, w = Math.max(2, s*.1);
+  line(f(.18,z0), f(.18,z1), w); line(f(.82,z0), f(.82,z1), w); line(f(.18,z1), f(.82,z1), w); }
+function stub(st){   // 切れ目の印:出口は赤い矢印(外向き)、入口は青い矢印(内向き)
+  const c = st.cell, z = c.z+FLOOR+.01, col = st.exit ? C.exit : C.entry, d = st.mv.dir ? DIRS[st.mv.dir] : null; let a, b;
+  if (!d) { const up = st.mv.sg > 0; a = [c.x+.5, c.y+.5, z+(up ? .1 : .7)]; b = [c.x+.5, c.y+.5, z+(up ? .7 : .1)]; }   // 昇降機:上か下か
+  else if (st.exit) { a = [c.x+.5, c.y+.5, z]; b = [c.x+.5+d[0]*.48, c.y+.5+d[1]*.48, z]; }
+  else { a = [c.x+.5-d[0]*.48, c.y+.5-d[1]*.48, z]; b = [c.x+.5, c.y+.5, z]; }
+  line(a, b, Math.max(2, s*.09), false, col);
+  const pa = P(...a), pb = P(...b), ang = Math.atan2(pb[1]-pa[1], pb[0]-pa[0]), h = s*.22;
+  poly([pb, [pb[0]-h*Math.cos(ang-.5), pb[1]-h*Math.sin(ang-.5)], [pb[0]-h*Math.cos(ang+.5), pb[1]-h*Math.sin(ang+.5)]], col);
+  if (MARK[st.mv.kind]) { g.fillStyle = col; g.font = `bold ${Math.max(9, s*.38)}px system-ui`; g.textAlign = 'center'; g.fillText(MARK[st.mv.kind], pa[0], pa[1]-s*.12); }
 }
-function frame(fr){
-  const f = onEdge(fr.near, fr.alongX), z0 = fr.near.z+FLOOR, z1 = fr.near.z+.95, w = Math.max(2, s*.1);
-  line(f(.18,z0), f(.18,z1), w); line(f(.82,z0), f(.82,z1), w); line(f(.18,z1), f(.82,z1), w);
-}
-function piece(x,y,z,dir){
+function piece(x,y,z,dir,col){
   const [cx,cy]=P(x,y,z);
   g.fillStyle='rgba(43,42,39,.18)'; g.beginPath(); g.ellipse(cx,cy,s*.26,s*.13,0,0,7); g.fill();
-  g.fillStyle=C.hero; g.beginPath(); g.roundRect(cx-s*.17,cy-s*.56,s*.34,s*.48,s*.14); g.fill();
+  g.fillStyle=col; g.beginPath(); g.roundRect(cx-s*.17,cy-s*.56,s*.34,s*.48,s*.14); g.fill();
   g.beginPath(); g.arc(cx+dir*s*.04,cy-s*.78,s*.18,0,7); g.fill();
   g.fillStyle=C.ink; g.beginPath(); g.arc(cx+dir*s*.14,cy-s*.78,s*.045,0,7); g.fill();
-  g.fillStyle=C.hero; for(const k of[-1,1]){ g.beginPath(); g.arc(cx+k*s*.26+dir*s*.04,cy-s*.32,s*.07,0,7); g.fill(); }
+  g.fillStyle=col; for(const k of[-1,1]){ g.beginPath(); g.arc(cx+k*s*.26+dir*s*.04,cy-s*.32,s*.07,0,7); g.fill(); }
 }
 let lastDir = 1;
 function walker(now){
-  const pts=R.pts, lens=[]; let total=0;
+  const pts=W.pts, lens=[]; let total=0;
   for(let i=1;i<pts.length;i++){ const d=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1],pts[i][2]-pts[i-1][2]); lens.push(d); total+=d; }
   if(!total) return { pos:pts[0], dir:1 };
   const speed=4, wait=1.2; let d=((now-t0)/1000*speed)%(total+wait*speed);
   if (window.__freeze!=null) d=window.__freeze*total;
   if(d>=total) return { pos:pts[pts.length-1], dir:lastDir };
   for(let i=0;i<lens.length;i++){ if(d<=lens[i]){ const k=lens[i]?d/lens[i]:0, a=pts[i], b=pts[i+1];
-      const pos=[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k];
-      const sx=(b[0]-a[0])-(b[1]-a[1]); if (Math.abs(sx) > 1e-6) lastDir = sx<0?-1:1; return { pos, dir:lastDir, seg:i }; } d-=lens[i]; }
+      const sx=(b[0]-a[0])-(b[1]-a[1]); if (Math.abs(sx) > 1e-6) lastDir = sx<0?-1:1;
+      return { pos:[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k], dir:lastDir }; } d-=lens[i]; }
   return { pos:pts[pts.length-1], dir:lastDir };
 }
 function draw(now){
-  const dpr=devicePixelRatio||1, W=cv.clientWidth, Hh=cv.clientHeight;
-  if(cv.width!==W*dpr||cv.height!==Hh*dpr){cv.width=W*dpr;cv.height=Hh*dpr;}
-  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle=C.bg; g.fillRect(0,0,W,Hh);
-  const pad=8; s=Math.min((W-pad*2)/((N+D)*K),(Hh-pad*2)/((N+D)*.5+H));
-  g.save(); g.translate(W/2+(D-N)*K*s/2, pad+H*s+((Hh-pad*2)-((N+D)*.5+H)*s)/2);
+  const dpr=devicePixelRatio||1, Wd=cv.clientWidth, Hh=cv.clientHeight;
+  if(cv.width!==Wd*dpr||cv.height!==Hh*dpr){cv.width=Wd*dpr;cv.height=Hh*dpr;}
+  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle=C.bg; g.fillRect(0,0,Wd,Hh);
+  const pad=8; s=Math.min((Wd-pad*2)/((N+D)*K),(Hh-pad*2)/((N+D)*.5+H));
+  org=[Wd/2+(D-N)*K*s/2, pad+H*s+((Hh-pad*2)-((N+D)*.5+H)*s)/2];
+  g.save(); g.translate(...org);
   const hex=[[0,0,H],[N,0,H],[N,0,0],[N,D,0],[0,D,0],[0,D,H]].map(p=>P(...p));
   poly(hex,'#efeadf',null);
   g.fillStyle=C.grid; for(let i=-H;i<=N;i++)for(let j=-H;j<=D;j++){const pt=P(i,j,0); if(inConvex(pt,hex)){g.beginPath();g.arc(pt[0],pt[1],Math.max(1,s*.04),0,7);g.fill();}}
-  // 奥から順に描く。同じマスの中は 柱 → 梯子 → 床(階段) → 扉の枠 → 壁 → 人物
-  const w=walker(now), items=[], depth=(x,y,z)=>x+y+z, dc=c=>depth(c.x,c.y,c.z);
-  const tint=(c,i)=> c.out||c.dup||c.hidden?C.bad: c.touched?C.warn: i===0?C.start: (i===R.cells.length-1&&R.reached)?C.goal: C.top;
-  R.pillars.forEach(pl=>items.push({k:dc(pl.hi)-.4, f:()=>box({x0:pl.x,x1:pl.x+1,y0:pl.y,y1:pl.y+1,z0:pl.z0,z1:pl.z1},C.pillar,C.pillar,C.pillarD)}));
-  const lk = l => dc(l.hi)-.35;
-  R.ladders.forEach(l=>{ if(l.visible) items.push({k:lk(l), f:()=>ladder(l)}); });
-  R.cells.forEach((c,i)=>{ if(!c.stair) items.push({k:dc(c), f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR},tint(c,i),C.side,C.sideD)}); });
-  R.solids.forEach(b=>{ const c=R.cells[b.cell]; items.push({k:dc(c)-(c.stair.sg<0?0:.5)+b.off, f:()=>box(b,tint(c,b.cell),C.side,C.sideD)}); });
-  R.frames.forEach(fr=>items.push({k:dc(fr.near)+.05, f:()=>frame(fr)}));
-  R.walls.forEach(wl=>items.push({k:dc(R.cells[wl.cell])+.1, f:()=>box(wl,C.cap,C.wall,C.wallD)}));
-  // 人物:足元にかかるマスのうち、手前の方に合わせる。梯子を登っている間は、その梯子のすぐ後
-  const wz=Math.round(w.pos[2]-FLOOR); let wk=-1e9;
-  for(const dx of[-.2,.2])for(const dy of[-.2,.2]) wk=Math.max(wk, depth(Math.floor(w.pos[0]+dx),Math.floor(w.pos[1]+dy),wz));
-  const onL = R.ladders.find(l=>l.seg===w.seg);
-  items.push({k: onL ? lk(onL)+.01 : wk+.2, f:()=>piece(w.pos[0],w.pos[1],w.pos[2],w.dir)});
+  // 描く順:マスごと(x+y+z の小さい方が奥)。同じマスの中は 床・階段 → 扉の枠・切れ目の印 → 壁 → 梯子 → 人物。
+  // 柱・階段・梯子は、マスの高さごとに切り分けてあるので、この順だけで前後が合う。
+  const items=[], last=St.cells.length-1;
+  const tint=c=> c.out||c.dup||c.hidden?C.bad: c.touched?C.warn: sel[0]===c.frag?C.selA: sel[1]===c.frag?C.selB: c.idx===0?C.start: (c.idx===last&&W.whole)?C.goal: c.frag%2?C.top2:C.top;
+  W.pillars.forEach(b=>items.push({k:b.d, f:()=>box(b,C.pillar,C.pillar,C.pillarD)}));
+  W.all.forEach(c=>{ if(!c.stair) items.push({k:c.d, f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR},tint(c),C.side,C.sideD)}); });
+  W.solids.forEach(b=>items.push({k:b.d+b.sub, f:()=>box(b,tint(b.owner),C.side,C.sideD)}));
+  W.frames.forEach(fr=>items.push({k:sum(fr.near)+.07, f:()=>frame(fr)}));
+  W.stubs.forEach(st=>items.push({k:sum(st.cell)+.06, f:()=>stub(st)}));
+  W.walls.forEach(wl=>items.push({k:wl.d+.1, f:()=>box(wl,C.cap,C.side,C.sideD)}));
+  W.ladders.forEach(l=>{ for(let zc=l.lo.z; zc<=Math.ceil(l.z1); zc++){ const a=Math.max(l.z0,zc), b=Math.min(l.z1+.3,zc+1); if(b>a) items.push({k:l.lo.x+l.lo.y+zc+.12, f:()=>ladderPart(l,a,b)}); } });
+  W.others.forEach(c=>items.push({k:c.d+.2, f:()=>piece(c.x+.5,c.y+.5,c.z+FLOOR,1,C.other)}));
+  const w=walker(now), lvl=Math.floor(w.pos[2]-FLOOR+1e-6); let wk=-1e9;
+  for(const dx of[-.2,.2])for(const dy of[-.2,.2]) wk=Math.max(wk, Math.floor(w.pos[0]+dx)+Math.floor(w.pos[1]+dy)+lvl);
+  items.push({k:wk+.2, f:()=>piece(w.pos[0],w.pos[1],w.pos[2],w.dir,C.hero)});
   items.sort((a,b)=>a.k-b.k).forEach(it=>it.f());
-  R.marks.forEach(m=>line(m.a, m.b, Math.max(1,s*.05), m.dash));   // 落ちる・跳ぶ・昇降機の線(重なってよい)
+  W.marks.forEach(m=>line(m.a, m.b, Math.max(1,s*.05), m.dash));   // 落ちる・跳ぶ・昇降機の線(重なってよい)
   const gp=(a,b)=>P(a,b,H-1+FLOOR); poly([gp(0,0),gp(1,0),gp(1,1),gp(0,1)],null,'#3c8a45',2);
   poly(hex,null,C.ink,2);
   g.fillStyle=C.ink; g.font='11px system-ui'; g.textAlign='center';
@@ -249,37 +290,70 @@ function draw(now){
   if(!window.__still) requestAnimationFrame(draw);
 }
 // ---- 操作 ----
-const $ = id => document.getElementById(id);
-const inp=$('route'), st=$('status'), pr=$('presets'), wb=$('walls'), parts=$('parts');
+const $ = id => document.getElementById(id), svg = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const tri = (x, y, up) => `<path fill="currentColor" stroke="none" d="M${x-4} ${y+(up?3:-3)}L${x} ${y+(up?-4:4)}L${x+4} ${y+(up?3:-3)}z"/>`;
+const stairs = '<path d="M3 21h5v-5h5v-5h5V6h3"/>', lad = '<path d="M5 3v18M13 3v18M5 7h8M5 12h8M5 17h8"/>', car = '<rect x="5" y="4" width="10" height="16" rx="1"/>';
+const PARTS = [['', '歩く', '<ellipse cx="8" cy="15" rx="2.6" ry="4.2" transform="rotate(-20 8 15)"/><ellipse cx="16" cy="8" rx="2.6" ry="4.2" transform="rotate(-20 16 8)"/>'],
+  ['S', '階段を上る', stairs + tri(6, 6, true)], ['s', '階段を下りる', stairs + tri(6, 6, false)],
+  ['H', '梯子を上る', lad + tri(19, 12, true)], ['h', '梯子を下りる', lad + tri(19, 12, false)],
+  ['D', '扉', '<path d="M6 21V4h12v17"/><circle cx="14.5" cy="13" r="1" fill="currentColor"/>'],
+  ['J', '跳ぶ', '<path stroke-dasharray="3 3" d="M3 18Q12 -2 21 18"/><path d="M3 21h4M17 21h4"/>'],
+  ['F', '落ちる', '<path d="M3 6h9"/><path stroke-dasharray="3 3" d="M16 4v11"/>' + tri(16, 18, false) + '<path d="M12 22h8"/>']];
+const ACTS = [['EU', '昇降機で上る', car + tri(20, 12, true)], ['ED', '昇降機で下りる', car + tri(20, 12, false)]];
+const arrow = r => svg(`<g transform="rotate(${r} 12 12)"><path d="M5 12h14M13 6l6 6-6 6"/></g>`);
+const inp=$('route'), st=$('status'), pr=$('presets'), wb=$('walls'), parts=$('parts'), dirs=$('dirs');
 let part = '', count = 1;
-function run(text){
-  inp.value=text; R=build(text, wb.checked); t0=performance.now();
-  [...pr.children].forEach(b=>b.classList.toggle('on',b.dataset.r===text));
-  const L=[];
-  L.push(R.reached?'<span class="ok">ゴールに着く</span>':`<span class="ng">ゴールに着かない</span>(あと 左上へ${R.end[0]-GOAL[0]}・右上へ${R.end[1]-GOAL[1]})`);
-  L.push(R.out?`<span class="ng">箱庭からはみ出す:${R.out}マス</span>`:'箱庭に収まる');
-  L.push(R.dup?`<span class="ng">歩く場所が画面上で重なる:${R.dup}か所</span>`:'歩く場所は重ならない');
-  L.push(R.hid?`<span class="ng">人物が隠れる(3割以上):${R.hid}マス</span>`:'人物は隠れない');
-  if(R.touch) L.push(`人物に少しかかる:${R.touch}マス`);
-  if(R.zig) L.push(`<span class="ng">ジグザグがある:${R.zig}か所(使わない)</span>`);
-  R.errs.forEach(e=>L.push(`<span class="ng">${e}</span>`));
-  st.innerHTML=L.join(' / ')+`\n箱庭 ${N}×${D}×${H}/マス ${R.cells.length}/立てなかった壁 ${R.hiddenWalls}`;
+function refresh(){
+  W = derive(wb.checked);
+  [...pr.children].forEach(b=>b.classList.toggle('on',b.dataset.r===St.text));
+  const L=[], bad=[];
+  if(!St.reached) bad.push(`ゴールに着かない(あと ↖${St.end[0]-GOAL[0]}・↗${St.end[1]-GOAL[1]})`);
+  if(W.out) bad.push(`はみ出す ${W.out}マス`); if(W.dup) bad.push(`画面上で重なる ${W.dup}か所`); if(W.hid) bad.push(`人物が隠れる ${W.hid}マス`);
+  if(St.zig) bad.push(`ジグザグ ${St.zig}か所`); if(St.land) bad.push(`階段のあとに踊り場がない ${St.land}か所`); St.errs.forEach(e=>bad.push(e));
+  L.push(bad.length ? `<span class="ng">${bad.join(' / ')}</span>` : '<span class="ok">決まりは全部OK</span>' + (W.touch ? `(人物に少しかかる ${W.touch}マス)` : ''));
+  const nf = W.fs.length;
+  if(mode==='cut') L.push(`マスをタップ:そのマスの先で切る・戻す。断片 ${nf}`);
+  if(mode==='place') L.push('断片をドラッグして置く(スタートとゴールの断片は動かない)');
+  if(mode==='join') L.push((W.whole && nf>1 ? '<span class="ok">ひとつなぎ!</span> ' : '') + `前(黄)→ 後(青)の順に断片をタップして「繋げる」。断片 ${nf}/繋いだ ${St.joins.size}`);
+  if(note) L.push(note);
+  st.innerHTML=L.join('\n');
 }
+function run(text){ inp.value=text; reset(text); t0=performance.now(); refresh(); }
 const toks = () => inp.value.trim().split(/\s+/).filter(Boolean);
 function push(tok){
   const t = toks(), last = t[t.length-1], a = tok.match(/^([RLrl])(\d+)$/), b = last && last.match(/^([RLrl])(\d+)$/);
   if (a && b && a[1] === b[1]) t[t.length-1] = a[1] + (+a[2] + +b[2]); else t.push(tok);   // 同じ向きに歩くなら、まとめる
   run(t.join(' '));
 }
-PRESETS.forEach(([name,r])=>{const b=document.createElement('button');b.textContent=name;b.dataset.r=r;b.onclick=()=>run(r);pr.appendChild(b);});
-PARTS.forEach(([k,name])=>{const b=document.createElement('button');b.textContent=name;b.classList.toggle('on',k===part);
-  b.onclick=()=>{part=k;[...parts.children].forEach(x=>x.classList.toggle('on',x===b));};parts.appendChild(b);});
-document.querySelectorAll('#dirs button[data-d]').forEach(b=>b.onclick=()=>push(part + b.dataset.d + (part==='D' ? '' : count)));
-document.querySelectorAll('#acts button[data-t]').forEach(b=>b.onclick=()=>push(b.dataset.t + count));
-const setN = n => { count = Math.max(1, Math.min(14, n)); $('n').textContent = count; };
-$('minus').onclick=()=>setN(count-1); $('plus').onclick=()=>setN(count+1);
-$('undo').onclick=()=>run(toks().slice(0,-1).join(' ')); $('clear').onclick=()=>run('');
-$('go').onclick=()=>run(inp.value); wb.onchange=()=>run(inp.value);
+const btn = (parent, html, title, fn) => { const b=document.createElement('button'); b.innerHTML=html; b.title=title; b.onclick=()=>fn(b); parent.appendChild(b); return b; };
+[['build','作る'],['cut','切る'],['place','置く'],['join','繋ぐ']].forEach(([m,name])=>btn($('modes'),name,name,()=>setMode(m)).dataset.m=m);
+function setMode(m){ mode=m; sel=[]; note='';
+  document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  document.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==m); refresh(); }
+PRESETS.forEach(([name,r])=>btn(pr,name,r,()=>run(r)).dataset.r=r);
+PARTS.forEach(([k,name,d])=>btn(parts,svg(d),name,b=>{part=k;[...parts.children].forEach(x=>x.classList.toggle('on',x===b));}).classList.toggle('on',k===part));
+[['L',-135],['R',-45],['l',135],['r',45]].forEach(([d,r])=>btn(dirs,arrow(r),d,()=>push(part + d + (part==='D' ? '' : count))));
+btn(dirs,'−','減らす',()=>setN(count-1)); const nEl=document.createElement('span'); nEl.id='n'; nEl.textContent='1'; dirs.appendChild(nEl); btn(dirs,'＋','増やす',()=>setN(count+1));
+ACTS.forEach(([t,name,d])=>btn(dirs,svg(d),name,()=>push(t+count)));
+btn(inp.parentElement,svg('<path d="M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-3"/>'),'1つ戻す',()=>run(toks().slice(0,-1).join(' ')));
+btn(inp.parentElement,svg('<path d="M6 6l12 12M18 6L6 18"/>'),'消す',()=>run(''));
+const setN = n => { count = Math.max(1, Math.min(14, n)); nEl.textContent = count; };
+$('go').onclick=()=>run(inp.value); wb.onchange=refresh;
 inp.addEventListener('keydown',e=>{if(e.key==='Enter')run(inp.value);});
-run(q.get('route') ?? PRESETS[0][1]); requestAnimationFrame(draw);
+$('join').onclick=()=>{ note = sel.length<2 ? '断片を2つ選ぶ(前 → 後)' : connect(sel[0], sel[1]); if(note.startsWith('繋がった')) sel=[]; t0=performance.now(); refresh(); };
+$('rewind').onclick=()=>{ const h=St.hist.pop(); if(h){ St.pos=h.pos; St.joins=h.joins; note='巻き戻した'; } else note='巻き戻す所がない'; sel=[]; refresh(); };
+$('unplace').onclick=()=>{ St.pos=St.cells.map(c=>({x:c.x,y:c.y,z:c.z})); St.joins=new Map(); St.hist=[]; note='元の場所に戻した(繋ぎも外した)'; refresh(); };
+// タップしたマス(手前のものを優先)
+function pick(ev){ const r=cv.getBoundingClientRect(), pt=[ev.clientX-r.left-org[0], ev.clientY-r.top-org[1]]; let best=null;
+  W.cells.forEach(c=>{ const z=c.z+FLOOR; if(inConvex(pt,[P(c.x,c.y,z),P(c.x+1,c.y,z),P(c.x+1,c.y+1,z),P(c.x,c.y+1,z)]) && (!best||c.d>best.d)) best=c; }); return best; }
+let drag=null;
+cv.addEventListener('pointerdown',ev=>{ const c=pick(ev); if(!c) return;
+  if(mode==='cut'){ toggleCut(c.idx); note=''; refresh(); }
+  else if(mode==='join'){ sel = sel.length>=2 ? [c.frag] : sel.includes(c.frag) ? sel : sel.concat(c.frag); note=''; refresh(); }
+  else if(mode==='place'){ if(W.fixed(c.frag)){ note='スタートとゴールに繋がった断片は動かせない'; refresh(); return; }
+    drag={ f:c.frag, x:ev.clientX, y:ev.clientY, base:St.pos }; cv.setPointerCapture(ev.pointerId); } });
+cv.addEventListener('pointermove',ev=>{ if(!drag) return; const sx=(ev.clientX-drag.x)/(K*s), sy=2*(ev.clientY-drag.y)/s;
+  moveGroup(drag.f, Math.round((sx+sy)/2), Math.round((sy-sx)/2), drag.base); note=''; refresh(); });
+cv.addEventListener('pointerup',()=>{ drag=null; });
+run(q.get('route') ?? PRESETS[0][1]); setMode('build'); requestAnimationFrame(draw);
 </script></body></html>
