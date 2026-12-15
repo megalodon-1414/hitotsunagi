@@ -32,6 +32,7 @@ label{white-space:nowrap}
   <div class="row" data-mode="join"><button id="join" style="flex:1;font-weight:bold">繋げる</button><button id="rewind">巻き戻し</button><button id="verify">確かめる</button></div>
   <div class="row" data-mode="cut"><button id="auto" style="flex:1">自動で切る</button><span>要の前後</span><button id="mminus">−</button><span id="mval" style="font-weight:bold">1</span><button id="mplus">＋</button><button id="uncut">戻す</button></div>
   <div class="row" data-mode="place"><button id="scatter" style="flex:1">バラす</button><button id="unplace">元の場所に戻す</button></div>
+  <div class="row" data-mode="place"><span>触った断片のレイヤー</span><button id="lyminus">奥へ</button><button id="lyplus">手前へ</button></div>
   <div class="row" data-mode="obst"><button id="noobst">建物を全部消す</button></div>
   <div id="status"></div>
 </div>
@@ -45,6 +46,7 @@ label{white-space:nowrap}
 // ・落ちる・跳ぶ・昇降機の途中は、マスではない。ほかの道に重なってよい(0022、0024)
 // ・歩行の通路は、繋ぐたびに全体で釣り合いを取り直す。一直線に複数あれば均等(0026)
 // ・止まる相手は、箱庭の端、ほかの道、最初から箱庭にある建物(0027)
+// ・重なり:カットの空間どうしは重ならない。通路は、ほかのレイヤーとなら重なってよい。同じレイヤーの通路どうしは繋がってよい(0029)
 // ・ステージを作る段階:道筋 → 建物 → 要を自動で選んで切る → レイヤー → 初期配置 → 確かめる(0028)
 const q = new URLSearchParams(location.search);
 const [N, D, H] = (q.get('box') || '8x8x8').split('x').map(Number);   // 横, 奥, 高さ
@@ -107,11 +109,17 @@ function parse(text) {
 const sameMove = (a, b) => a.kind === b.kind && a.dir === b.dir && (a.sg||0) === (b.sg||0) && (a.n||0) === (b.n||0);
 const moveName = m => NAME[m.kind] + (m.dir ? ({ R:'↗', L:'↖', r:'↘', l:'↙' })[m.dir] : '') + (m.sg ? (m.sg > 0 ? '上' : '下') : '') + (m.n ? m.n : '');
 
+// 重なりの決まり(0029):
+// ・カットの空間(断片のマス)どうしは、レイヤーが違っても重ならない。
+// ・伸びた通路は、レイヤーが違うものとは重なってよい。
+// ・同じレイヤーなら、通路どうしは重なってよい(繋がる)。通路とカットの空間は重ならない。
+const clash = (a, b) => (!a.corridor && !b.corridor) || (a.ly === b.ly && !(a.corridor && b.corridor));
 // ---- 状態:道筋、切れ目、断片の置き場所、繋ぎ、建物 ----
 // 断片の場所と通路の長さは、覚えておかない。置き場所(off)と繋ぎ(joins)から、毎回、全体で計算し直す。
 let St, sel = [], note = '', obst = new Set();   // obst:最初から箱庭にある建物(見た目の場所 "a,b")
 const zero = () => ({ x:0, y:0, z:0 });
-function reset(text) { const pr = parse(text); St = { text, ...pr, cuts:new Set(), joins:new Map(), off:[zero()], hist:[] }; sel = []; note = ''; }
+function reset(text) { const pr = parse(text); St = { text, ...pr, cuts:new Set(), joins:new Map(), off:[zero()], ly:[0], hist:[] }; sel = []; note = ''; }
+const defaultLayers = () => frags().map((_, i) => i);   // 初めは断片ごとに別のレイヤー(スタートの断片が 0)
 function frags() { const fs = []; let a = 0; for (let i = 0; i < St.moves.length; i++) if (St.cuts.has(i)) { fs.push({ a, b:i }); a = i+1; } fs.push({ a, b:St.cells.length-1 }); return fs; }
 // 配置:繋がった断片のかたまりごとに、歩行の通路を「限界まで」伸ばす。
 // ・スタートのかたまりはスタートから、ゴールのかたまりはゴールから、逆向きに組む。どちらでもないかたまりは、置いた場所から。
@@ -132,7 +140,7 @@ function layout(joins = St.joins) {
       rel.push({ x:A.x+p.x+j.mv.dx+ux*g.e[i]-B.x, y:A.y+p.y+j.mv.dy+uy*g.e[i]-B.y, z:A.z+p.z+j.mv.dz-B.z }); });
     const n = g.fr.length-1, o = St.off[g.fr[0]], nd = g.nudge || zero(), base = g.hasS ? zero() : g.hasG ? { x:-rel[n].x, y:-rel[n].y, z:-rel[n].z } : { x:o.x+nd.x, y:o.y+nd.y, z:o.z };
     g.fr.forEach((f, i) => shift[f] = { x:base.x+rel[i].x, y:base.y+rel[i].y, z:base.z+rel[i].z }); g.gap = rel[n]; };
-  const lyOf = f => { const g = groups[gOf[f]]; return g.fixed ? 0 : 1+g.fr[0]; };   // レイヤー:スタート・ゴールのかたまりが奥(0)。ほかは断片ごとに手前へ
+  const lyOf = f => { const g = groups[gOf[f]]; return g.fixed ? 0 : (St.ly[g.fr[0]] ?? 1+g.fr[0]); };   // レイヤー:スタート・ゴールのかたまりは 0。ほかは、かたまりの先頭の断片のレイヤー
   const build = () => { const cells = St.cells.map((c, i) => { const sh = shift[fragOf[i]]; return { x:c.x+sh.x, y:c.y+sh.y, z:c.z+sh.z, stair:c.stair, idx:i, frag:fragOf[i], g:gOf[fragOf[i]], ly:lyOf(fragOf[i]), open:new Set() }; }), corr = [], links = [];
     St.moves.forEach((mv, k) => { let m = k, extra = 0;
       if (St.cuts.has(k)) { if (!joins.has(k)) return; m = joins.get(k); const g = groups[gOf[fragOf[k]]]; extra = g.e[g.js.findIndex(j => j.k === k)]; }
@@ -140,9 +148,9 @@ function layout(joins = St.joins) {
       if (mv.dir) { L.A.open.add(mv.dir); L.B.open.add(OPP[mv.dir]); }
       if (mv.kind === 'W') for (let e = 1; e <= extra; e++) corr.push({ x:L.A.x+mv.dx*e, y:L.A.y+mv.dy*e, z:L.A.z, corridor:true, frag:L.A.frag, g:L.A.g, ly:L.A.ly, link:L, open:new Set([mv.dir, OPP[mv.dir]]) }); });
     return { cells, corr, links }; };
-  const ok = gi => { const { cells, corr } = build(), all = cells.concat(corr), cnt = new Map(), key = c => canon(c).join(',');
-    all.forEach(c => cnt.set(key(c), (cnt.get(key(c))||0)+1));
-    return !all.some(c => c.g === gi && (!inBox(canon(c)) || blocked.has(key(c)) || cnt.get(key(c)) > 1)); };
+  const ok = gi => { const { cells, corr } = build(), all = cells.concat(corr), at = new Map(), key = c => canon(c).join(',');
+    all.forEach(c => { const k = key(c); if (!at.has(k)) at.set(k, []); at.get(k).push(c); });
+    return !all.some(c => c.g === gi && (!inBox(canon(c)) || blocked.has(key(c)) || at.get(key(c)).some(d => d !== c && clash(c, d)))); };
   groups.forEach(place);
   const rank = g => g.hasS ? 0 : g.hasG ? 1 : 2;
   for (const gi of [...groups.keys()].sort((a, b) => rank(groups[a]) - rank(groups[b]))) { const g = groups[gi]; if (!g.js.length) continue;
@@ -179,10 +187,10 @@ function derive(withWalls = true) {
     else if (mv.kind === 'E') { const lo = Math.min(A.z, B.z)+FLOOR, hi = Math.max(A.z, B.z)+1;
       for (const [u, v] of [[.12,.88],[.88,.12]]) marks.push({ a:[B.x+u, B.y+v, lo], b:[B.x+u, B.y+v, hi] }); } }
   // 壁:奥の2辺。道が続く辺、階段のマスには立てない
-  const key = (x, y, z) => `${x},${y},${z}`, set = new Set(all.map(c => key(c.x, c.y, c.z)));
+  const key = (x, y, z, ly) => `${x},${y},${z},${ly}`, set = new Set(all.map(c => key(c.x, c.y, c.z, c.ly)));
   let walls = [];
   if (withWalls) all.forEach(c => { if (c.stair) return; const z0 = c.z+FLOOR, z1 = c.z+1;
-    const left = !c.open.has('L') && !set.has(key(c.x-1, c.y, c.z)), right = !c.open.has('R') && !set.has(key(c.x, c.y-1, c.z));
+    const left = !c.open.has('L') && !set.has(key(c.x-1, c.y, c.z, c.ly)), right = !c.open.has('R') && !set.has(key(c.x, c.y-1, c.z, c.ly));
     if (right) walls.push({ x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+WALL, z0, z1, owner:c, d:sum(c) });
     if (left)  walls.push({ x0:c.x, x1:c.x+WALL, y0:c.y+(right?WALL:0), y1:c.y+1, z0, z1, owner:c, d:sum(c) }); });
   // 階段のマス:STEPS 段。下は詰まっている。描く順のために、マスの高さごとに切り分ける
@@ -192,9 +200,12 @@ function derive(withWalls = true) {
       if (zb < c.z) solids.push({ ...b, z0:zb, z1:Math.min(top, c.z), owner:c, d:c.x+c.y+c.z-1, sub:lo*.05 });
       if (top > c.z) solids.push({ ...b, z0:Math.max(zb, c.z), z1:top, owner:c, d:sum(c), sub:lo*.05 }); } });
   // 確かめる:はみ出し、画面上の重なり、隠れ
-  const seen = new Map(); let out = 0, dup = 0, hid = 0, touch = 0, blk = 0;
+  const at = new Map(); let out = 0, dup = 0, hid = 0, touch = 0, blk = 0;
+  all.forEach(c => { const k = canon(c).join(','); if (!at.has(k)) at.set(k, []); at.get(k).push(c); });
   all.forEach(c => { const k = canon(c); c.out = !inBox(k); if (c.out) out++; if (Lc.blocked.has(k.join(','))) { c.dup = true; blk++; }
-    const kk = k.join(','); if (seen.has(kk)) { c.dup = seen.get(kk).dup = true; dup++; } else seen.set(kk, c);
+    const here = at.get(k.join(',')).filter(d => d !== c);
+    if (here.some(d => clash(c, d))) { if (!c.dup) dup++; c.dup = true; }
+    c.over = c.corridor && here.length > 0;   // ほかのレイヤーに重なっている通路(薄く描く)
     const [cx, cy] = proj(...ctr(c)); c.probes = []; c.d = sum(c);
     for (const u of [-.14, 0, .14]) for (const v of [.05, .25, .45, .65, .85]) c.probes.push([cx+u, cy-v]); });
   const front = (o, c) => o.owner !== c && (o.owner.ly > c.ly || (o.owner.ly === c.ly && o.d > c.d));   // 手前のレイヤーの物は、いつも手前
@@ -214,10 +225,10 @@ function derive(withWalls = true) {
   const usedEntry = new Set(links.map(L => L.m));
   const stubs = [...St.cuts].flatMap(k => [St.joins.has(k) ? null : { cell:cells[k], mv:St.moves[k], exit:true }, usedEntry.has(k) ? null : { cell:cells[k+1], mv:St.moves[k], exit:false }]).filter(Boolean);
   // まだ繋いでいない出口・入口から伸びる道(見た目だけ。箱庭の端、建物、ほかのマスの手前まで)
-  const ghosts = [], taken = new Set(all.map(c => canon(c).join(',')));
+  const ghosts = [], gat = new Map(); all.forEach(c => { const k = canon(c).join(','); if (!gat.has(k)) gat.set(k, []); gat.get(k).push(c); });
   for (const sb of stubs) { if (sb.mv.kind !== 'W') continue; const [dx, dy] = DIRS[sb.mv.dir], sg = sb.exit ? 1 : -1;
-    for (let e = 1; e <= N+D+H; e++) { const gc = { x:sb.cell.x+sg*dx*e, y:sb.cell.y+sg*dy*e, z:sb.cell.z, ly:sb.cell.ly }, kk = canon(gc).join(',');
-      if (!inBox(canon(gc)) || Lc.blocked.has(kk) || taken.has(kk)) break; taken.add(kk); ghosts.push(gc); } }
+    for (let e = 1; e <= N+D+H; e++) { const gc = { x:sb.cell.x+sg*dx*e, y:sb.cell.y+sg*dy*e, z:sb.cell.z, ly:sb.cell.ly, corridor:true, src:sb }, kk = canon(gc).join(',');
+      if (!inBox(canon(gc)) || Lc.blocked.has(kk) || (gat.get(kk)||[]).some(d => clash(gc, d))) break; ghosts.push(gc); } }
   const others = fs.filter(f => !visited.has(f.a)).map(f => cells[f.a]);   // まだ繋がっていない断片の人物
   return { ...Lc, all, walls, solids, pillars, ladders, frames, marks, pts, stubs, ghosts, others, out, dup, hid, touch, blk, hiddenWalls:n0-walls.length,
     whole: i === cells.length-1 && fs.every(f => visited.has(f.a)), same: cells.every((c, n) => c.x === St.cells[n].x && c.y === St.cells[n].y && c.z === St.cells[n].z) };
@@ -242,7 +253,7 @@ function connect(fa, fb) {
 }
 function toggleCut(k) { if (k < 0 || k >= St.moves.length) return;
   if (St.cuts.has(k)) St.cuts.delete(k); else St.cuts.add(k);
-  St.off = frags().map(zero); St.joins = new Map(); St.hist = []; sel = []; }
+  St.off = frags().map(zero); St.ly = defaultLayers(); St.joins = new Map(); St.hist = []; sel = []; }
 function moveGroup(f, dx, dy, base = St.off) { const Ly = layout(), g = Ly.groups[Ly.gOf[f]]; if (g.fixed) return false;
   St.off = base.map((o, i) => i === g.fr[0] ? { x:o.x+dx, y:o.y+dy, z:o.z } : o); return true; }
 // 自動で切る:道筋の「要」(スタート、ゴール、角、歩行でない部品)と、その前後 m マスだけを断片に残す。
@@ -255,7 +266,7 @@ function autoCut(m) {
   pr.cells.forEach((c, i) => { if (!keep[i]) return;
     if (prev >= 0) { if (i === prev+1) moves.push(pr.moves[prev]); else { const o = pr.moves[prev]; cuts.add(moves.length); moves.push({ kind:'W', dir:o.dir, dx:o.dx, dy:o.dy, dz:0, dropped:i-prev-1 }); } }
     cells.push(c); prev = i; });
-  St = { ...St, cells, moves, cuts, joins:new Map(), hist:[] }; St.off = frags().map(zero); sel = [];
+  St = { ...St, cells, moves, cuts, joins:new Map(), hist:[] }; St.off = frags().map(zero); St.ly = defaultLayers(); sel = [];
   return `自動で切った:要は ${key.size} マス、断片 ${frags().length}、切り落とした道 ${n-cells.length} マス`;
 }
 // バラす:スタートとゴール以外の断片を、重ならない場所へ動かす(初期配置の案。手で直せる)
@@ -291,9 +302,13 @@ function verify() {
   return (good === orders.length ? `<span class="ok">設計に戻る:${orders.length} 通りの順、全部</span>` : `<span class="ng">設計に戻らない順がある:${orders.length-good}/${orders.length} 通り</span>\n${bad}`)
     + (n > 5 ? '(順は無作為に選んだ)' : '') + `\n設計とは違う相手と繋げられる組:${alt}`;
 }
+function setLayer(f, ly) { const Ly = layout(), g = Ly.groups[Ly.gOf[f]]; if (g.fixed) return 'スタートとゴールのかたまりは、レイヤー 0 のまま';
+  const prev = St.ly[g.fr[0]]; St.ly[g.fr[0]] = Math.max(0, Math.min(frags().length, ly));
+  if (layout().groups.some(h => h.fail)) { St.ly[g.fr[0]] = prev; return 'そのレイヤーでは、カットの空間か通路が重なる'; }
+  return `断片 ${g.fr[0]+1} のかたまり:レイヤー ${St.ly[g.fr[0]]}`; }
 function toggleObst(a, b) { const k = a+','+b; if (!inBox([a, b])) return false; if (obst.has(k)) obst.delete(k); else obst.add(k); return true; }
 window.__org = () => [org[0], org[1], s];
-window.__t = { parse, connect, toggleCut, moveGroup, toggleObst, autoCut, scatter, verify, frags, derive, layout, obst, get St(){ return St; }, get W(){ return W; } };
+window.__t = { parse, connect, toggleCut, moveGroup, toggleObst, autoCut, scatter, verify, setLayer, clash, frags, derive, layout, obst, get St(){ return St; }, get W(){ return W; } };
 
 // ---- 描画 ----
 const cv = document.getElementById('c'), g = cv.getContext('2d');
@@ -359,8 +374,9 @@ function draw(now){
   const tint=c=> c.out||c.dup||c.hidden?C.bad: c.touched?C.warn: sel[0]===c.frag?C.selA: sel[1]===c.frag?C.selB: c.idx===0?C.start: (c.idx===last&&W.whole)?C.goal: c.frag%2?C.top2:C.top;
   for(const o of obst){ const [a,b]=o.split(',').map(Number); items.push({k:a+b-.3, f:()=>box({x0:a,x1:a+1,y0:b,y1:b+1,z0:0,z1:1},C.bld,C.bldL,C.bldD)}); }
   W.pillars.forEach(b=>items.push({k:b.owner.ly*1e3+b.d, f:()=>box(b,C.pillar,C.pillar,C.pillarD)}));
-  W.ghosts.forEach(c=>items.push({k:c.ly*1e3+sum(c)-.01, f:()=>{ g.globalAlpha=.4; box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR},C.top,C.side,C.sideD); g.globalAlpha=1; }}));
-  W.all.forEach(c=>{ if(!c.stair) items.push({k:c.ly*1e3+c.d, f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR},tint(c),C.side,C.sideD)}); });
+  // 伸びる道と、ほかのレイヤーに重なる通路は、いちばん下に描く(カットの空間を隠さない)
+  W.ghosts.forEach(c=>items.push({k:-1e5+sum(c), f:()=>{ g.globalAlpha=.4; box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR},C.top,C.side,C.sideD); g.globalAlpha=1; }}));
+  W.all.forEach(c=>{ if(!c.stair) items.push({k:(c.over?-1e5:c.ly*1e3)+c.d, f:()=>{ if(c.over) g.globalAlpha=.5; box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR},tint(c),C.side,C.sideD); g.globalAlpha=1; }}); });
   W.solids.forEach(b=>items.push({k:b.owner.ly*1e3+b.d+b.sub, f:()=>box(b,tint(b.owner),C.side,C.sideD)}));
   W.frames.forEach(fr=>items.push({k:fr.near.ly*1e3+sum(fr.near)+.07, f:()=>frame(fr)}));
   W.stubs.forEach(st=>items.push({k:st.cell.ly*1e3+sum(st.cell)+.06, f:()=>stub(st)}));
@@ -373,7 +389,8 @@ function draw(now){
   items.sort((a,b)=>a.k-b.k).forEach(it=>it.f());
   W.marks.forEach(m=>line(m.a, m.b, Math.max(1,s*.05), m.dash));   // 落ちる・跳ぶ・昇降機の線(重なってよい)
   if(mode!=='build'&&mode!=='obst'&&W.fs.length>1){ g.font=`bold ${Math.max(10,s*.42)}px system-ui`; g.textAlign='center';   // 断片の番号
-    W.fs.forEach((f,i)=>{ const c=W.cells[f.a], pt=P(c.x+.5,c.y+.5,c.z+FLOOR); g.fillStyle='#fff'; g.beginPath(); g.arc(pt[0],pt[1]-s*1.25,s*.3,0,7); g.fill(); g.fillStyle=C.ink; g.fillText(i+1,pt[0],pt[1]-s*1.1); }); }
+    W.fs.forEach((f,i)=>{ const c=W.cells[f.a], pt=P(c.x+.5,c.y+.5,c.z+FLOOR); g.fillStyle='#fff'; g.beginPath(); g.arc(pt[0],pt[1]-s*1.25,s*.3,0,7); g.fill(); g.fillStyle=C.ink; g.fillText(i+1,pt[0],pt[1]-s*1.1);
+      if(mode==='place'){ g.font=`${Math.max(9,s*.32)}px system-ui`; g.fillText('L'+c.ly,pt[0]+s*.62,pt[1]-s*1.1); g.font=`bold ${Math.max(10,s*.42)}px system-ui`; } }); }
   const gp=(a,b)=>P(a,b,H-1+FLOOR); poly([gp(0,0),gp(1,0),gp(1,1),gp(0,1)],null,'#3c8a45',2);
   poly(hex,null,C.ink,2);
   g.fillStyle=C.ink; g.font='11px system-ui'; g.textAlign='center';
@@ -406,7 +423,7 @@ function refresh(){
   const nf = W.fs.length;
   if(mode==='obst') L.push(`箱庭をタップ:建物を置く・消す(伸びる道は、建物の手前で止まる)。建物 ${obst.size}`);
   if(mode==='cut') L.push(`「自動で切る」か、マスをタップ(そのマスの先で切る・戻す)。断片 ${nf}`);
-  if(mode==='place') L.push('断片をドラッグして置く(スタートとゴールの断片は動かない)');
+  if(mode==='place') L.push('断片をドラッグして置く(スタートとゴールの断片は動かない)。L の数字はレイヤー。カットの空間どうしは重ならない。通路は、ほかのレイヤーとなら重なってよい');
   if(mode==='join') L.push((W.whole && nf>1 ? '<span class="ok">ひとつなぎ!</span> ' : '') + `前(黄)→ 後(青)の順に断片をタップして「繋げる」。断片 ${nf}/繋いだ ${St.joins.size}`);
   if(note) L.push(note);
   st.innerHTML=L.join('\n');
@@ -439,6 +456,9 @@ let margin=1; const setM=n=>{ margin=Math.max(0,Math.min(4,n)); $('mval').textCo
 $('mminus').onclick=()=>setM(margin-1); $('mplus').onclick=()=>setM(margin+1);
 $('auto').onclick=()=>{ note=autoCut(margin); refresh(); }; $('uncut').onclick=()=>{ const t=St.text; reset(t); note='切る前に戻した'; refresh(); };
 $('scatter').onclick=()=>{ note=scatter(); refresh(); }; $('verify').onclick=()=>{ note='確かめている…'; refresh(); setTimeout(()=>{ note=verify(); refresh(); },30); };
+let lastFrag=null;
+$('lyminus').onclick=()=>{ if(lastFrag==null){ note='先に断片に触る'; } else { const Ly=layout(); note=setLayer(lastFrag,(St.ly[Ly.groups[Ly.gOf[lastFrag]].fr[0]]??1)-1); } refresh(); };
+$('lyplus').onclick=()=>{ if(lastFrag==null){ note='先に断片に触る'; } else { const Ly=layout(); note=setLayer(lastFrag,(St.ly[Ly.groups[Ly.gOf[lastFrag]].fr[0]]??1)+1); } refresh(); };
 $('noobst').onclick=()=>{ obst.clear(); note=''; refresh(); };
 $('unplace').onclick=()=>{ St.off=frags().map(zero); St.joins=new Map(); St.hist=[]; note='元の場所に戻した(繋ぎも外した)'; refresh(); };
 // タップしたマス(手前のものを優先)
@@ -451,7 +471,7 @@ cv.addEventListener('pointerdown',ev=>{
   const c=pick(ev); if(!c) return;
   if(mode==='cut'){ toggleCut(c.idx); note=''; refresh(); }
   else if(mode==='join'){ sel = sel.length>=2 ? [c.frag] : sel.includes(c.frag) ? sel : sel.concat(c.frag); note=''; refresh(); }
-  else if(mode==='place'){ if(W.fixed(c.frag)){ note='スタートとゴールに繋がった断片は動かせない'; refresh(); return; }
+  else if(mode==='place'){ lastFrag=c.frag; if(W.fixed(c.frag)){ note='スタートとゴールに繋がった断片は動かせない'; refresh(); return; }
     drag={ f:c.frag, x:ev.clientX, y:ev.clientY, base:St.off }; cv.setPointerCapture(ev.pointerId); } });
 cv.addEventListener('pointermove',ev=>{ if(!drag) return; const sx=(ev.clientX-drag.x)/(K*s), sy=2*(ev.clientY-drag.y)/s;
   moveGroup(drag.f, Math.round((sx+sy)/2), Math.round((sy-sx)/2), drag.base); note=''; refresh(); });
