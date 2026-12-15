@@ -130,6 +130,9 @@ function drawCam(S, A, now){
   const wallList = Object.keys(WD).filter(k=>S.walls[k]);   // カメラが付いている奥の2枚も描く
   const drawWall = k => face(WD[k].inner, WD[k].col, 'rgba(0,0,0,.25)');   // 上の面は天井に隠れるので描かない
   face([[o.x,o.y,zt],[o.x+1,o.y,zt],[o.x+1,o.y+1,zt],[o.x,o.y+1,zt]], '#b3aa98', 'rgba(0,0,0,.25)');   // 天井(箱庭では描かない)
+  // カメラから遠い壁から順に描く(箱庭とは逆に、カメラの付いている奥の壁がいちばん手前になる)
+  const far = k => { const v = WD[k].inner.map(toC); return v.reduce((t, p) => t + p[2], 0) / v.length; };
+  wallList.sort((a, b) => far(b) - far(a));
   const behind = wallList.filter(k=>!A || !WD[k].out(A)), front = wallList.filter(k=>A && WD[k].out(A));
   behind.forEach(drawWall);
   if(A){
