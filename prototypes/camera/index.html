@@ -9,6 +9,8 @@ html,body{margin:0;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","N
 #cam{display:block;width:min(92vw,42dvh);aspect-ratio:1/1;border:3px solid #2b2a27;border-radius:6px;background:#1b1d1f}
 #ui{padding:6px 10px 14px}
 .row{display:flex;gap:5px;margin-bottom:5px;align-items:center;flex-wrap:wrap}
+.scroll{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding-bottom:2px}
+.scroll button{flex:none}
 button{font:inherit;padding:6px 10px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;color:#2b2a27;min-height:34px}
 button.on{background:#2b2a27;color:#e9e4d8}
 .arrow{font-size:17px;padding:3px 11px}
@@ -18,8 +20,9 @@ input[type=range]{flex:1;min-width:120px}
 <canvas id="box"></canvas>
 <div id="wrap"><canvas id="cam"></canvas></div>
 <div id="ui">
+  <div class="row scroll" id="act"></div>
   <div class="row"><span>形</span><span id="motif"></span></div>
-  <div class="row"><span>入る向き</span><span id="din"></span><span style="margin-left:8px">出る向き</span><span id="dout"></span></div>
+  <div class="row"><span>入る向き</span><span id="din"></span><span id="doutl" style="margin-left:8px">出る向き</span><span id="dout"></span></div>
   <div class="row"><span id="fovl">画角</span><input type="range" id="fov" min="40" max="130" step="1"></div>
   <div class="row"><span>映像</span><span id="pmode"></span><span style="margin-left:8px">人物</span><span id="psz"></span></div>
   <div class="row"><span>箱庭</span><span id="size"></span></div>
@@ -29,101 +32,154 @@ input[type=range]{flex:1;min-width:120px}
 // 監視カメラの試し(見た目は仮)。1マスのカメラ空間に、見える形でカメラを置き、その映像を下に出す。
 // ・カメラは、マスの六角形の上の頂点の付近(奥の2辺が出会う角)、壁の内側。そこから空間の中を撮る(docs/decisions/0031、0032)
 // ・箱庭では手前の壁と天井を描かない。映像には映る
-// ・入口と出口の壁には、形(四角・丸・ひし形)の出入口が開く。同じアクションのカメラ空間を見分けるため(0034)
-// ・「曲がる」の部屋は、角の外側の壁の繋がり方も形ごとに変える(四角=そのまま、丸=丸める、ひし形=小さい壁が1枚入る)
+// ・入口と出口の壁には、形(四角・丸・ひし形)の出入口が開く(0034)。出入口の壁は真ん中で2つに分け、人物の前と後に分けて描く
+// ・描画は 2D(計算した点を結んで塗る)。3D の部品は使わない(0035)
 const q = new URLSearchParams(location.search);
-let ps = +(q.get('ps') || .6), mode = q.get('cam') || 'persp', motif = q.get('motif') || 'sq', fov = +(q.get('fov') || 100);
+let ps = +(q.get('ps') || .6), mode = q.get('cam') || 'persp', motif = q.get('motif') || 'sq', fov = +(q.get('fov') || 100), act = q.get('act') || 'move';
 let N = +(q.get('box') || 8), din = q.get('in') || 'R', dout = q.get('out') || 'L';
 const FLOOR = 0.16, WALL = 0.12, K = Math.sqrt(3)/2;
-const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756', cap:'#fbf8f0', hero:'#e8702a', cam:'#2b2a27' };
+const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756', cap:'#fbf8f0', hero:'#e8702a', cam:'#2b2a27', jamb:'#7a4c40' };
 const WCOL = { R:'#a9705f', L:'#8f5c4d', r:'#c7826f', l:'#b87563', c:'#9c6655' };   // 映像の壁の色(辺ごと)
 const DIRS = { R:[0,-1], L:[-1,0], r:[1,0], l:[0,1] }, OPP = { R:'l', L:'r', r:'L', l:'R' }, ARW = { R:'↗', L:'↖', r:'↘', l:'↙' };
+const ACTS = [['move','歩く・曲がる'],['stairs','階段'],['ladder','梯子'],['fall','落ちる'],['land','着地'],['jump','跳ぶ'],['jland','跳んで着地'],['elin','昇降機に入る'],['elup','昇降機の中(上へ)'],['eldn','昇降機の中(下へ)'],['elout','昇降機から出る']];
 const sub = (a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], dot = (a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross = (a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]], norm = a=>{const l=Math.hypot(...a);return a.map(v=>v/l);};
+const hex2 = h => [1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix = (a, b, t) => { const A=hex2(a), B=hex2(b); return 'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'; };
 
 // ---- 出入口の形:[横(中心から), 高さ(床から)]。どれも左右対称で、高さ・床の幅・いちばん広い幅が同じ ----
 const DOOR = { h:.70, bottom:.40, wide:.60 };
 function doorShape(m) {
   const { h, bottom:b, wide:w } = DOOR, r = w/2;
-  if (m === 'sq') return [[-b/2,0],[-w/2,h],[w/2,h],[b/2,0]];                       // 四角:長方形の下をすぼめた形
-  if (m === 'dia') return [[-b/2,0],[-w/2,h-r],[0,h],[w/2,h-r],[b/2,0]];           // ひし形:下の頂点を床まで伸ばした形
-  const cy = h-r, d = Math.hypot(b/2, cy), tl = Math.atan2(-cy, -b/2) - Math.acos(r/d) + 2*Math.PI, tr = Math.PI - tl, pts = [[-b/2,0]];   // 左の接点から、上を通って、右の接点へ   // 丸:下を床まで伸ばした形(円に接する線)
+  if (m === 'sq') return [[-b/2,0],[-w/2,h],[w/2,h],[b/2,0]];
+  if (m === 'dia') return [[-b/2,0],[-w/2,h-r],[0,h],[w/2,h-r],[b/2,0]];
+  const cy = h-r, d = Math.hypot(b/2, cy), tl = Math.atan2(-cy, -b/2) - Math.acos(r/d) + 2*Math.PI, tr = Math.PI - tl, pts = [[-b/2,0]];
   for (let i = 0; i <= 18; i++) { const t = tl + (tr-tl)*i/18; pts.push([r*Math.cos(t), cy + r*Math.sin(t)]); }
   return pts.concat([[b/2,0]]);
 }
+// 出入口の形を、真ん中の線で左と右に分ける
+function splitShape(shape) { const L = [], R = [];
+  shape.forEach((p, i) => { const nx = shape[i+1];
+    if (Math.abs(p[0]) < 1e-9) { L.push(p); R.push(p); } else (p[0] < 0 ? L : R).push(p);
+    if (nx && p[0] < -1e-9 && nx[0] > 1e-9) { const t = -p[0]/(nx[0]-p[0]), m = [0, p[1]+(nx[1]-p[1])*t]; L.push(m); R.push(m); } });
+  return [L, R]; }
 // ---- 場面(画面なしで決まるもの) ----
-// 壁は厚みのある立体。上から見た内側の線(I)と外側の線(O)を、角ごと・壁ごとに持つ。床は、外側の線と同じ形。
-const CORNER = { dia:.16, circ:.22, steps:16 };   // 角の外側の大きさ:ひし形の小さい壁、丸の半径
+const CORNER = { dia:.16, circ:.22, steps:16 }, STEPS = 4;
 function scene() {
-  const o = { x:Math.floor(N/2), y:Math.floor(N/2), z:1 }, zf = o.z+FLOOR, zt = o.z+1, [ix,iy] = DIRS[din], [ex,ey] = DIRS[dout], W = WALL;
-  const cells = [{ x:o.x-ix, y:o.y-iy }, { x:o.x+ex, y:o.y+ey }];
-  const open = new Set([OPP[din], dout]);   // 出入口のある辺
-  const x0 = o.x+W, x1 = o.x+1-W, y0 = o.y+W, y1 = o.y+1-W, mid = [o.x+.5, o.y+.5];
+  const o = { x:Math.floor(N/2), y:Math.floor(N/2), z:1 }, W = WALL, d = DIRS[din], e = act === 'move' ? DIRS[dout] : d;
+  const tall = act === 'stairs', zf = o.z+FLOOR, zt = o.z+(tall?2:1), mid = [o.x+.5, o.y+.5], md = k => [mid[0]+d[0]*k, mid[1]+d[1]*k];
+  // 出入口のある辺と、敷居の高さ
+  const doors = {}, IN = OPP[din];
+  if (act === 'move') { doors[IN] = 0; doors[dout] = 0; }
+  else if (act === 'stairs') { doors[IN] = 0; doors[din] = 1; }
+  else if (['ladder','fall','elin'].includes(act)) doors[IN] = 0;
+  else if (['land','elout'].includes(act)) doors[din] = 0;
+  else if (act === 'jump' || act === 'jland') { doors[IN] = 0; doors[din] = 0; }
+  const x0 = o.x+W, x1 = o.x+1-W, y0 = o.y+W, y1 = o.y+1-W;
   const cs = [{ p:[x0,y0], s:['L','R'] }, { p:[x1,y0], s:['R','r'] }, { p:[x1,y1], s:['r','l'] }, { p:[x0,y1], s:['l','L'] }];
-  const outer = din !== dout ? cs.findIndex(c => c.s.every(k => !open.has(k))) : -1;   // 「曲がる」の、角の外側
+  const outer = act === 'move' && din !== dout ? cs.findIndex(c => c.s.every(k => !(k in doors))) : -1;   // 「曲がる」の、角の外側
   const u = v => { const l = Math.hypot(v[0], v[1]); return [v[0]/l, v[1]/l]; };
   const cg = cs.map((c, i) => { const pv = cs[(i+3)%4].p, nx = cs[(i+1)%4].p, dp = u([pv[0]-c.p[0], pv[1]-c.p[1]]), dn = u([nx[0]-c.p[0], nx[1]-c.p[1]]);
-    const at = (a, b) => [c.p[0]+dp[0]*a+dn[0]*b, c.p[1]+dp[1]*a+dn[1]*b];   // a:前の壁に沿って、b:次の壁に沿って
+    const at = (a, b) => [c.p[0]+dp[0]*a+dn[0]*b, c.p[1]+dp[1]*a+dn[1]*b];
     const base = { s:c.s, ext0:at(0,-W), ext1:at(-W,0), oc:at(-W,-W) };
     if (i !== outer || motif === 'sq') return { ...base, I:[at(0,0)], O:[at(-W,-W)], h:0, plain:true };
-    if (motif === 'dia') { const ch = CORNER.dia, k = ch-.414*W, q1 = at(k,-W), q2 = at(-W,k);   // 小さい壁が1枚(真ん中で2つに分けておく)
+    if (motif === 'dia') { const ch = CORNER.dia, k = ch-.414*W, q1 = at(k,-W), q2 = at(-W,k);
       return { ...base, I:[at(ch,0), at(ch/2,ch/2), at(0,ch)], O:[q1, [(q1[0]+q2[0])/2, (q1[1]+q2[1])/2], q2], h:1 }; }
-    const rr = CORNER.circ, n = CORNER.steps, I = [], O = [];                                       // 丸める
+    const rr = CORNER.circ, n = CORNER.steps, I = [], O = [];
     for (let k = 0; k <= n; k++) { const t = Math.PI/2*k/n; I.push(at(rr-rr*Math.sin(t), rr-rr*Math.cos(t))); O.push(at(rr-(rr+W)*Math.sin(t), rr-(rr+W)*Math.cos(t))); }
     return { ...base, I, O, h:n/2 }; });
-  const shape = doorShape(motif), NRM = { R:[0,1], L:[1,0], r:[-1,0], l:[0,-1] };
-  const walls = cg.map((A, i) => { const B = cg[(i+1)%4], side = A.s[1], a = A.I[A.I.length-1], b = B.I[0], n = NRM[side], d = u([b[0]-a[0], b[1]-a[1]]);
+  const shape = doorShape(motif), [shL, shR] = splitShape(shape), NRM = { R:[0,1], L:[1,0], r:[-1,0], l:[0,-1] };
+  const walls = cg.map((A, i) => { const B = cg[(i+1)%4], side = A.s[1], a = A.I[A.I.length-1], b = B.I[0], n = NRM[side], dv = u([b[0]-a[0], b[1]-a[1]]);
     const wl = { side, n, a, b, qa:A.O[A.O.length-1], qb:B.O[0], from:A, to:B };
-    if (open.has(side)) { const cx = side==='R'||side==='l' ? mid[0] : a[0], cy = side==='R'||side==='l' ? a[1] : mid[1];
-      wl.hole = shape.map(([h,v]) => [cx+d[0]*h, cy+d[1]*h, zf+v]); wl.holeO = wl.hole.map(q => [q[0]-n[0]*W, q[1]-n[1]*W, q[2]]); }
+    if (side in doors) { const c = side==='R'||side==='l' ? [mid[0], a[1]] : [a[0], mid[1]], sill = zf+doors[side];
+      // 壁の上の点:u は出入口の中心からの横の位置、z は高さ。ua〜ub の範囲で半分を作る(箱庭では、壁を伸ばした分まで含める)
+      wl.halves = (ua, ub) => { const to3 = (h, z) => [c[0]+dv[0]*h, c[1]+dv[1]*h, z], out = q => [q[0]-n[0]*W, q[1]-n[1]*W, q[2]];
+        const hL = shL.map(([h,v]) => to3(h, sill+v)), hR = shR.map(([h,v]) => to3(h, sill+v)), notch = doors[side] ? [to3(0,zf), to3(0,sill)] : [];
+        return [{ ring:[to3(ua,zf), ...notch, ...hL, to3(0,zt), to3(ua,zt)], hole:hL, cen:to3(ua/2,(zf+zt)/2) },
+                { ring:[...hR, ...notch.slice().reverse(), to3(ub,zf), to3(ub,zt), to3(0,zt)], hole:hR, cen:to3(ub/2,(zf+zt)/2) }]
+          .map(h => ({ ...h, jamb:h.hole.concat(h.hole.map(out).reverse()) })); };
+      wl.ua = (a[0]-c[0])*dv[0]+(a[1]-c[1])*dv[1]; wl.ub = (b[0]-c[0])*dv[0]+(b[1]-c[1])*dv[1]; wl.c = c; wl.dv = dv; }
     return wl; });
-  const inner = cg.flatMap(c => c.I), outerRing = cg.flatMap(c => c.O);
-  const pos = [o.x+.24, o.y+.24, zf+.82], tgt = [o.x+.62, o.y+.62, zf+.28];
+  const inner = cg.flatMap(c => c.I); let floor = cg.flatMap(c => c.O);
+  if (act === 'fall') { const keep = p => (p[0]-mid[0])*d[0]+(p[1]-mid[1])*d[1] <= 0, out = [];   // 床は、入口の側の半分だけ
+    floor.forEach((a, i) => { const b = floor[(i+1)%floor.length], ka = keep(a), kb = keep(b); if (ka) out.push(a);
+      if (ka !== kb) { const fa = (a[0]-mid[0])*d[0]+(a[1]-mid[1])*d[1], fb = (b[0]-mid[0])*d[0]+(b[1]-mid[1])*d[1], t = fa/(fa-fb); out.push([a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t]); } }); floor = out; }
+  const pd = [-d[1], d[0]], rect = (c, hw, hl) => [[-hl,-hw],[hl,-hw],[hl,hw],[-hl,hw]].map(([l,w]) => [c[0]+d[0]*l+pd[0]*w, c[1]+d[1]*l+pd[1]*w]);
+  const hatch = act === 'ladder' ? rect(md(.17), .22, .21) : act === 'land' ? rect(mid, .25, .25) : null;   // 天井の穴
+  const steps = [];   // 階段:進む向きに STEPS 段。出口の敷居は1マス上
+  if (act === 'stairs') for (let j = 0; j < STEPS; j++) { const a = md(-.38+.76*j/STEPS), b = md(-.38+.76*(j+1)/STEPS);
+    steps.push({ x0:Math.min(a[0],b[0])-Math.abs(pd[0])*.38, x1:Math.max(a[0],b[0])+Math.abs(pd[0])*.38, y0:Math.min(a[1],b[1])-Math.abs(pd[1])*.38, y1:Math.max(a[1],b[1])+Math.abs(pd[1])*.38, z0:zf, z1:zf+(j+1)/STEPS }); }
+  const ladder = act === 'ladder' ? { c:md(.37), pd, z0:zf, z1:zt+.35 } : null;
+  // 隣のマス(道の続き)
+  const nb = (k, z=0) => ({ x:o.x+d[0]*k, y:o.y+d[1]*k, z:o.z+z });
+  const cells = act === 'move' ? [nb(-1), { x:o.x+e[0], y:o.y+e[1], z:o.z }] : act === 'stairs' ? [nb(-1), nb(1,1)] : ['ladder','fall','elin'].includes(act) ? [nb(-1)]
+    : ['land','elout'].includes(act) ? [nb(1)] : act === 'jump' ? [nb(-1), nb(2)] : act === 'jland' ? [nb(-2), nb(1)] : [];
+  // 人物の道:[x, y, 高さ(床から)] と、速さ。air は宙にいる区間
+  const P3 = (k, z=0) => [...md(k), z], kf = [];
+  const go = (p, speed=1.1, air=false, face=null) => kf.push({ p, speed, air, face });
+  if (act === 'stairs') { go(P3(-1.7)); go(P3(-.42)); for (let j = 0; j < STEPS; j++) go(P3(-.38+.76*(j+.5)/STEPS, (j+1)/STEPS), .8); go(P3(.42,1), .8); go(P3(1.7,1)); }
+  else if (act === 'ladder') { go(P3(-1.7)); go(P3(.17)); go(P3(.17,1.5), .7, true); }
+  else if (act === 'fall') { go(P3(-1.7)); go(P3(-.08)); go(P3(.22), 1.1, true); go(P3(.22,-1.7), 3, true); }
+  else if (act === 'land') { go(P3(0,1.7), 1, true); go(P3(0,0), 3, true); go(P3(0,0), .01, false); go(P3(1.7)); }
+  else if (act === 'jump') { go(P3(-1.7)); go(P3(-.1), 1.5); go(P3(.5,.1), 1.8, true); go(P3(1.2,0), 1.8, true); go(P3(1.5,-.5), 2.4, true); }
+  else if (act === 'jland') { go(P3(-1.3,.05), 1, true); go(P3(-.7,.1), 1.8, true); go(P3(0,0), 1.8, true); go(P3(1.7)); }
+  else if (act === 'elin') { go(P3(-1.7)); go(P3(0)); go(P3(0), .015, false, [-d[0],-d[1]]); }
+  else if (act === 'elup' || act === 'eldn') { go(P3(0), 1, false, [-d[0],-d[1]]); go(P3(0), .004, false, [-d[0],-d[1]]); }
+  else if (act === 'elout') { go(P3(0), 1, false, d); go(P3(0), .02, false, d); go(P3(1.7)); }
+  const pos = [o.x+.24, o.y+.24, zt-.02-.16], tgt = [o.x+.62, o.y+.62, zf+.28+(tall?.35:0)];
   // この場面の座標は左手系(画面で x は右下、y は左下、z は上)。カメラの「右」は、上 × 前 で求める
   const f = norm(sub(tgt,pos)), r = norm(cross([0,0,1],f)); let up = cross(r,f); if (up[2] < 0) up = up.map(v => -v);
-  const path = [[mid[0]-ix*1.7, mid[1]-iy*1.7], mid, [mid[0]+ex*1.7, mid[1]+ey*1.7]];
-  return { o, zf, zt, cells, cg, walls, inner, outerRing, cam:{ pos, f, r, u:up }, tgt, path };
+  const path = [[mid[0]-d[0]*1.7, mid[1]-d[1]*1.7], mid, [mid[0]+e[0]*1.7, mid[1]+e[1]*1.7]];
+  return { o, zf, zt, d, cells, cg, walls, inner, floor, hatch, steps, ladder, kf, cam:{ pos, f, r, u:up }, tgt, path, moving: act==='elup' ? 1 : act==='eldn' ? -1 : 0 };
 }
 const up3 = (pts, z) => pts.map(q => [q[0], q[1], z]);
 const surf = (pts, z0, z1) => up3(pts, z0).concat(up3(pts.slice().reverse(), z1));   // 線に沿って立つ面
-const jambs = wl => wl.hole.slice(0, -1).map((h, k) => [h, wl.hole[k+1], wl.holeO[k+1], wl.holeO[k]]);   // 出入口の厚みの面
-function seen(d, S) { const v = [...DIRS[d], 0]; return (dot(v,S.cam.r) > 0 ? '右' : '左') + 'へ動きながら' + (dot(v,S.cam.f) < 0 ? '近づく' : '遠ざかる'); }
+function seen(dir, S) { const v = [...DIRS[dir], 0]; return (dot(v,S.cam.r) > 0 ? '右' : '左') + 'へ動きながら' + (dot(v,S.cam.f) < 0 ? '近づく' : '遠ざかる'); }
 window.__scene = scene; window.__door = doorShape;
-// 人物の場所と向き:入る → 曲がる → 出る。出たあと少し、誰も映らない
+// 人物の場所と向き。出たあと少し、誰も映らない
 function actor(S, now) {
-  const speed = 1.1, len = 1.7, T = 2*len/speed, gap = 0.9; let t = (now/1000) % (T+gap);
-  if (window.__freeze != null) t = window.__freeze*T;
-  if (t > T) return null;
-  const d = t*speed, [a,b,c] = S.path, k = d < len ? d/len : (d-len)/len, [p0,p1] = d < len ? [a,b] : [b,c];
-  const a0 = Math.atan2(DIRS[din][1], DIRS[din][0]), a1 = Math.atan2(DIRS[dout][1], DIRS[dout][0]);
-  let da = a1-a0; while (da > Math.PI) da -= 2*Math.PI; while (da < -Math.PI) da += 2*Math.PI;
-  const w = Math.max(0, Math.min(1, (d-len+.25)/.5)), ang = a0+da*w;
-  return { x:p0[0]+(p1[0]-p0[0])*k, y:p0[1]+(p1[1]-p0[1])*k, fx:Math.cos(ang), fy:Math.sin(ang) };
+  const gap = 0.9;
+  if (act === 'move') { const speed = 1.1, len = 1.7, T = 2*len/speed; let t = (now/1000) % (T+gap);
+    if (window.__freeze != null) t = window.__freeze*T; if (t > T) return null;
+    const dd = t*speed, [a,b,c] = S.path, k = dd < len ? dd/len : (dd-len)/len, [p0,p1] = dd < len ? [a,b] : [b,c];
+    const a0 = Math.atan2(DIRS[din][1], DIRS[din][0]), a1 = Math.atan2(DIRS[dout][1], DIRS[dout][0]);
+    let da = a1-a0; while (da > Math.PI) da -= 2*Math.PI; while (da < -Math.PI) da += 2*Math.PI;
+    const w = Math.max(0, Math.min(1, (dd-len+.25)/.5)), ang = a0+da*w;
+    return { x:p0[0]+(p1[0]-p0[0])*k, y:p0[1]+(p1[1]-p0[1])*k, z:0, fx:Math.cos(ang), fy:Math.sin(ang) }; }
+  const kf = S.kf, durs = kf.slice(1).map((k, i) => Math.max(.02, Math.hypot(...sub(k.p, kf[i].p))) / k.speed), T = durs.reduce((a, b) => a+b, 0);
+  let t = (now/1000) % (T+gap); if (window.__freeze != null) t = window.__freeze*T; if (t > T) return null;
+  let face = S.d;
+  for (let i = 0; i < durs.length; i++) { const a = kf[i].p, b = kf[i+1].p, h = Math.hypot(b[0]-a[0], b[1]-a[1]);
+    if (kf[i+1].face) face = kf[i+1].face; else if (h > 1e-6) face = [(b[0]-a[0])/h, (b[1]-a[1])/h];
+    if (t <= durs[i]) { const k = t/durs[i]; return { x:a[0]+(b[0]-a[0])*k, y:a[1]+(b[1]-a[1])*k, z:a[2]+(b[2]-a[2])*k, fx:face[0], fy:face[1], air:kf[i+1].air }; } t -= durs[i]; }
+  return null;
 }
-const outside = (wl, A) => (A.x-wl.a[0])*wl.n[0] + (A.y-wl.a[1])*wl.n[1] < 0;   // 人物が、その壁の外側にいるか
+// 壁(やその半分)を、人物の前に描くか後に描くか。near は「手前ほど大きい」数を返す関数
+function after(wl, cen, A, near) { if (!A) return false;
+  const sd = (A.x-wl.a[0])*wl.n[0] + (A.y-wl.a[1])*wl.n[1] + WALL/2;   // 壁の厚みの真ん中からの距離(内側が正)
+  if (sd > .2) return false; if (sd < -.2) return true;
+  return near(cen) > near([A.x, A.y, 0]); }   // 出入口をまたいでいる間:人物より手前にある半分だけ、後に描く
 
 // ---- 箱庭(並行投影) ----
 const bx = document.getElementById('box'), g = bx.getContext('2d');
 let s = 20;
 const P = (x,y,z)=>[(x-y)*K*s, ((x+y)*.5-z)*s];
-function poly(c, pts, fill, stroke, lw){ c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); if(fill){c.fillStyle=fill;c.fill();} if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke();} }
+function poly(c, pts, fill, stroke, lw){ c.lineJoin='round'; c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); if(fill){c.fillStyle=fill;c.fill();} if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke();} }
 function rings(c, list, fill){ c.beginPath(); for(const pts of list){ pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); } c.fillStyle=fill; c.fill('evenodd'); }
-const hex2 = h => [1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-const mix = (a, b, t) => { const A=hex2(a), B=hex2(b); return 'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'; };
+function open(c, pts, col, lw){ c.lineJoin='round'; c.lineCap='round'; c.strokeStyle=col; c.lineWidth=lw; c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.stroke(); }
 function box(b, top, left, right){
   poly(g,[P(b.x0,b.y0,b.z1),P(b.x1,b.y0,b.z1),P(b.x1,b.y1,b.z1),P(b.x0,b.y1,b.z1)], top, top, .5);
   poly(g,[P(b.x0,b.y1,b.z1),P(b.x1,b.y1,b.z1),P(b.x1,b.y1,b.z0),P(b.x0,b.y1,b.z0)], left, left, .5);
   poly(g,[P(b.x1,b.y0,b.z1),P(b.x1,b.y1,b.z1),P(b.x1,b.y1,b.z0),P(b.x1,b.y0,b.z0)], right, right, .5);
 }
-function piece2d(A, z){ const [cx,cy] = P(A.x,A.y,z), s0 = s; s = s0*ps; _piece(A,cx,cy); s = s0; }
-function _piece(A, cx, cy){
+function piece2d(A, z){ const [cx,cy] = P(A.x,A.y,z+A.z), s0 = s; s = s0*ps;
   const dir = (A.fx-A.fy) >= 0 ? 1 : -1, back = A.fx+A.fy < -.1;   // 奥へ向かうときは、顔が見えない
-  g.fillStyle='rgba(43,42,39,.18)'; g.beginPath(); g.ellipse(cx,cy,s*.26,s*.13,0,0,7); g.fill();
+  if(!A.air){ g.fillStyle='rgba(43,42,39,.18)'; g.beginPath(); g.ellipse(cx,cy,s*.26,s*.13,0,0,7); g.fill(); }
   g.fillStyle=C.hero; g.beginPath(); g.roundRect(cx-s*.17,cy-s*.56,s*.34,s*.48,s*.14); g.fill();
   g.beginPath(); g.arc(cx+dir*s*.04,cy-s*.78,s*.18,0,7); g.fill();
   if(!back){ g.fillStyle=C.ink; g.beginPath(); g.arc(cx+dir*s*.14,cy-s*.78,s*.045,0,7); g.fill(); }
   g.fillStyle=C.hero; for(const k of[-1,1]){ g.beginPath(); g.arc(cx+k*s*.26+dir*s*.04,cy-s*.32,s*.07,0,7); g.fill(); }
-}
+  s = s0; }
 function drawBox(S, A){
   const dpr=devicePixelRatio||1, W=bx.clientWidth, H=bx.clientHeight;
   if(bx.width!==W*dpr||bx.height!==H*dpr){bx.width=W*dpr;bx.height=H*dpr;}
@@ -131,39 +187,42 @@ function drawBox(S, A){
   const pad=6; s=Math.min((W-pad*2)/(2*N*K),(H-pad*2)/(2*N));
   g.save(); g.translate(W/2, pad+N*s+((H-pad*2)-2*N*s)/2);
   const hex=[[0,0,N],[N,0,N],[N,0,0],[N,N,0],[0,N,0],[0,N,N]].map(p=>P(...p)); poly(g,hex,'#efeadf',null);
-  const { o, zf, zt } = S, items=[], pj = r => r.map(q=>P(...q));
+  const { o, zf, zt } = S, pj = r => r.map(q=>P(...q)), near = p => p[0]+p[1], pre=[], post=[];
   const shade = (dx, dy) => mix(C.side, C.sideD, Math.max(0, Math.min(1, dx/((dx+dy)||1))));   // 面の向きで色を決める(x を向く面が暗い)
-  S.cells.forEach(c=>items.push({k:c.x+c.y, f:()=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:o.z,z1:zf}, C.top2, C.side, C.sideD)}));
-  items.push({k:o.x+o.y, f:()=>{   // 床:壁の外側の線と同じ形。こちらを向いている縁を先に、上の面を後に
-    const R = S.outerRing, ctr=[o.x+.5,o.y+.5];
+  S.cells.slice().sort((a,b)=>a.x+a.y-b.x-b.y).forEach(c=>box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR}, C.top2, C.side, C.sideD));
+  { const R = S.floor, ctr=[o.x+.5,o.y+.5];   // 床:壁の外側の線と同じ形。こちらを向いている縁を先に、上の面を後に
     R.forEach((a,i)=>{ const b=R[(i+1)%R.length]; let n=[-(b[1]-a[1]), b[0]-a[0]]; if((a[0]-ctr[0])*n[0]+(a[1]-ctr[1])*n[1]<0) n=[-n[0],-n[1]];
       if(n[0]+n[1]>1e-6){ const col=shade(n[0],n[1]); poly(g, pj([[...a,o.z],[...b,o.z],[...b,zf],[...a,zf]]), col, col, .7); } });
-    poly(g, pj(up3(R,zf)), C.top, null); }});
-  // 壁:奥の2辺(L、R)に付くものだけを描く。角は真ん中で分け、奥の壁の側の半分だけを描く。手前の壁と天井は描かない
+    poly(g, pj(up3(R,zf)), C.top, null); }
+  // 壁:奥の2辺(L、R)に付くものだけを描く。角は真ん中で分け、奥の壁の側の半分だけ。手前の壁と天井は描かない
   const back = k => k==='L'||k==='R', pieces = [];
   S.cg.forEach((c, i) => {
     if (!c.plain) { const both = back(c.s[0])&&back(c.s[1]), rng = both ? [0,c.I.length-1] : back(c.s[0]) ? [0,c.h] : back(c.s[1]) ? [c.h,c.I.length-1] : null;
       pieces.push(rng ? { ip:c.I.slice(rng[0],rng[1]+1), op:c.O.slice(rng[0],rng[1]+1), corner:true, headOpen:rng[0]>0, tailOpen:rng[1]<c.I.length-1 } : { skip:true }); }
     const wl = S.walls[i]; if (!back(wl.side)) { pieces.push({ skip:true }); return; }
-    const A = wl.from, B = wl.to, extA = A.plain && !back(A.s[0]), extB = B.plain && !back(B.s[1]);   // 手前の壁と出会う四角い角では、マスの端まで伸ばす
-    pieces.push({ ip:[...(extA?[A.ext0]:[]), wl.a, wl.b, ...(extB?[B.ext1]:[])], op:[...(extA?[A.oc]:[]), wl.qa, wl.qb, ...(extB?[B.oc]:[])], wl, headOpen:extA, tailOpen:extB }); });
+    const Ac = wl.from, Bc = wl.to, extA = Ac.plain && !back(Ac.s[0]), extB = Bc.plain && !back(Bc.s[1]);   // 手前の壁と出会う四角い角では、マスの端まで伸ばす
+    pieces.push({ ip:[...(extA?[Ac.ext0]:[]), wl.a, wl.b, ...(extB?[Bc.ext1]:[])], op:[...(extA?[Ac.oc]:[]), wl.qa, wl.qb, ...(extB?[Bc.oc]:[])], wl, headOpen:extA, tailOpen:extB }); });
   pieces.forEach((pc, i) => { if (pc.skip) return; const prev = pieces[(i+pieces.length-1)%pieces.length], next = pieces[(i+1)%pieces.length];
-    const head = pc.headOpen || prev.skip, tail = pc.tailOpen || next.skip, m = pc.ip[Math.floor(pc.ip.length/2)];
-    items.push({k:o.x+o.y+.1+(m[0]+m[1]-o.x-o.y)*.01, f:()=>{
-      if (pc.wl && pc.wl.hole) jambs(pc.wl).forEach(j=>poly(g, pj(j), '#8a5546', '#8a5546', .7));
-      if (pc.corner) pc.ip.slice(0,-1).forEach((a,k)=>{ const b=pc.ip[k+1], n=[Math.abs(b[1]-a[1]), Math.abs(b[0]-a[0])], col=shade(n[0],n[1]); poly(g, pj(surf([a,b],zf,zt)), col, col, .7); });
-      else rings(g, [pj(surf(pc.ip,zf,zt)), pc.wl.hole && pj(pc.wl.hole)].filter(Boolean), pc.wl.side==='L'?C.sideD:C.side);
-      poly(g, pj(up3(pc.ip,zt).concat(up3(pc.op.slice().reverse(),zt))), C.cap, C.cap, .5);
-      for (const [on, i0, i1] of [[head,0,1],[tail,pc.ip.length-1,pc.ip.length-2]]) { if (!on) continue;   // 壁の端の面
-        const d=[pc.ip[i0][0]-pc.ip[i1][0], pc.ip[i0][1]-pc.ip[i1][1]]; if (d[0]+d[1] <= 1e-6) continue; const col=shade(Math.max(d[0],0), Math.max(d[1],0));
-        poly(g, pj([[...pc.ip[i0],zf],[...pc.op[i0],zf],[...pc.op[i0],zt],[...pc.ip[i0],zt]]), col, col, .5); } }}); });
-  items.push({k:o.x+o.y+.15, f:()=>{   // カメラ:黒い箱と、赤い点。見ている範囲を薄い線で
-    const cx=S.cam.pos[0]-.12, cy=S.cam.pos[1]-.12; box({x0:cx,x1:cx+.2,y0:cy,y1:cy+.2,z0:o.z+.78,z1:o.z+.96}, '#44474b', C.cam, '#17181a');
-    const l=P(cx+.2,cy+.2,o.z+.84); g.fillStyle='#e24b4a'; g.beginPath(); g.arc(l[0],l[1],Math.max(1.5,s*.045),0,7); g.fill();
+    const head = pc.headOpen || prev.skip, tail = pc.tailOpen || next.skip, wl = pc.wl, col = wl && (wl.side==='L'?C.sideD:C.side);
+    const rest = () => { poly(g, pj(up3(pc.ip,zt).concat(up3(pc.op.slice().reverse(),zt))), C.cap, C.cap, .5);   // 上の面と、壁の端の面
+      for (const [on, i0, i1] of [[head,0,1],[tail,pc.ip.length-1,pc.ip.length-2]]) { if (!on) continue;
+        const dd=[pc.ip[i0][0]-pc.ip[i1][0], pc.ip[i0][1]-pc.ip[i1][1]]; if (dd[0]+dd[1] <= 1e-6) continue; const cc=shade(Math.max(dd[0],0), Math.max(dd[1],0));
+        poly(g, pj([[...pc.ip[i0],zf],[...pc.op[i0],zf],[...pc.op[i0],zt],[...pc.ip[i0],zt]]), cc, cc, .5); } };
+    if (pc.corner) { pre.push(() => { pc.ip.slice(0,-1).forEach((a,k)=>{ const b=pc.ip[k+1], cc=shade(Math.abs(b[1]-a[1]), Math.abs(b[0]-a[0])); poly(g, pj(surf([a,b],zf,zt)), cc, cc, .7); }); rest(); }); return; }
+    if (!wl.halves) { (after(wl, wl.a, A, near) ? post : pre).push(() => { poly(g, pj(surf(pc.ip,zf,zt)), col, col, .5); rest(); }); return; }
+    const e0 = pc.ip[0], e1 = pc.ip[pc.ip.length-1], ua = (e0[0]-wl.c[0])*wl.dv[0]+(e0[1]-wl.c[1])*wl.dv[1], ub = (e1[0]-wl.c[0])*wl.dv[0]+(e1[1]-wl.c[1])*wl.dv[1];
+    const hs = wl.halves(ua, ub), flags = hs.map(h => after(wl, h.cen, A, near));   // 出入口の壁は、真ん中で2つに分けて描く
+    hs.forEach((h, k) => (flags[k] ? post : pre).push(() => { poly(g, pj(h.jamb), '#8a5546', '#8a5546', .5); poly(g, pj(h.ring), col, col, .5); }));
+    (flags.some(Boolean) ? post : pre).push(rest); });
+  pre.push(() => S.steps.slice().sort((a,b)=>a.x0+a.y0-b.x0-b.y0).forEach(b => box(b, C.top, C.side, C.sideD)));
+  if (S.ladder) pre.push(() => { const L = S.ladder, at = (w, z) => P(L.c[0]+L.pd[0]*w, L.c[1]+L.pd[1]*w, z), lw = Math.max(1, s*.05);
+    for (const w of [-.13,.13]) open(g, [at(w,L.z0), at(w,L.z1)], C.ink, lw); for (let z = L.z0+.12; z < L.z1; z += .16) open(g, [at(-.13,z), at(.13,z)], C.ink, lw); });
+  const camIcon = () => { const cx=S.cam.pos[0]-.12, cy=S.cam.pos[1]-.12, cz=S.cam.pos[2]-.08; box({x0:cx,x1:cx+.2,y0:cy,y1:cy+.2,z0:cz,z1:cz+.18}, '#44474b', C.cam, '#17181a');
+    const l=P(cx+.2,cy+.2,cz+.06); g.fillStyle='#e24b4a'; g.beginPath(); g.arc(l[0],l[1],Math.max(1.5,s*.045),0,7); g.fill();
     g.strokeStyle='rgba(43,42,39,.35)'; g.lineWidth=1; g.setLineDash([3,3]);
-    for(const [a,b] of [[1,0],[1,1],[0,1]]){ g.beginPath(); g.moveTo(l[0],l[1]); g.lineTo(...P(o.x+a,o.y+b,zf)); g.stroke(); } g.setLineDash([]); }});
-  if(A){ let k=-1e9; for(const dx of[-.2,.2])for(const dy of[-.2,.2]) k=Math.max(k,Math.floor(A.x+dx)+Math.floor(A.y+dy)); items.push({k:k+.2, f:()=>piece2d(A,zf)}); }
-  items.sort((a,b)=>a.k-b.k).forEach(it=>it.f());
+    for(const [a,b] of [[1,0],[1,1],[0,1]]){ g.beginPath(); g.moveTo(l[0],l[1]); g.lineTo(...P(o.x+a,o.y+b,zf)); g.stroke(); } g.setLineDash([]); };
+  (post.length ? post : pre).push(camIcon);
+  pre.forEach(f=>f()); if (A) piece2d(A, zf); post.forEach(f=>f());
   poly(g,hex,null,C.ink,2); g.restore();
 }
 
@@ -173,37 +232,51 @@ function drawCam(S, A, now){
   const dpr=devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight;
   if(cv.width!==Math.round(W*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
   c.setTransform(dpr,0,0,dpr,0,0); c.fillStyle='#1b1d1f'; c.fillRect(0,0,W,H);
-  const { pos, f, r, u } = S.cam, near=.06, ortho = mode==='ortho';
-  const F=(W/2)/Math.tan(fov/2*Math.PI/180), So=W/2.3;   // 透視の焦点距離(画角から)、平行投影の倍率
-  const toC = p => { const d=sub(p,pos); return [dot(d,r),dot(d,u),dot(d,f)]; }, tc = toC(S.tgt);
+  const { pos, f, r, u } = S.cam, nearZ=.06, ortho = mode==='ortho';
+  const F=(W/2)/Math.tan(fov/2*Math.PI/180), So=W/2.3;
+  const toC = p => { const dd=sub(p,pos); return [dot(dd,r),dot(dd,u),dot(dd,f)]; }, tc = toC(S.tgt);
   const scr = v => ortho ? [W/2+(v[0]-tc[0])*So, H/2-(v[1]-tc[1])*So] : [W/2+v[0]/v[2]*F, H/2-v[1]/v[2]*F];
   const kz = v => ortho ? So : F/v[2];
-  const clip = vs => { const out=[]; vs.forEach((a,i)=>{ const b=vs[(i+1)%vs.length], ia=a[2]>=near, ib=b[2]>=near;
-    if(ia) out.push(a); if(ia!==ib){ const t=(near-a[2])/(b[2]-a[2]); out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,near]); } }); return out; };
+  const clip = vs => { const out=[]; vs.forEach((a,i)=>{ const b=vs[(i+1)%vs.length], ia=a[2]>=nearZ, ib=b[2]>=nearZ;
+    if(ia) out.push(a); if(ia!==ib){ const t=(nearZ-a[2])/(b[2]-a[2]); out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,nearZ]); } }); return out; };
   const ring = pts => { const v=clip(pts.map(toC)); return v.length>=3 ? v.map(scr) : null; };
   const face = (pts, fill, stroke, hole) => { const rs=[ring(pts), hole&&ring(hole)].filter(Boolean); if(!rs.length) return;
     rings(c, rs, fill); if(stroke) rs.forEach(q=>poly(c,q,null,stroke,1)); };
-  const { o, zf, zt } = S;
-  S.cells.forEach(k=>face([[k.x,k.y,zf],[k.x+1,k.y,zf],[k.x+1,k.y+1,zf],[k.x,k.y+1,zf]], '#8f897b', '#6e695e'));
-  face(up3(S.outerRing,zf), '#cfc9ba', '#6e695e');                 // 床(壁と同じ形)
-  face(up3(S.inner,zt), '#b3aa98', 'rgba(0,0,0,.25)');           // 天井
-  // 壁:内側から見ると面どうしは重ならないので、壁どうしの順は要らない。人物が外側にいる壁だけ、人物の後に描く。
-  // 出入口は、厚みの面を先に描き、穴の開いた内側の面を後に描く(見えないはずの厚みの面は、内側の面に隠れる)
-  const wall = wl => { if (wl.hole) jambs(wl).forEach(j=>face(j, '#7a4c40', '#7a4c40')); face(surf([wl.a,wl.b],zf,zt), WCOL[wl.side], 'rgba(0,0,0,.25)', wl.hole); };
-  S.cg.filter(cn=>!cn.plain).forEach(cn=>face(surf(cn.I,zf,zt), WCOL.c, 'rgba(0,0,0,.25)'));   // 角の外側(丸は1枚の面として描くので、継ぎ目が出ない)
-  S.walls.filter(wl=>!A||!outside(wl,A)).forEach(wall);
+  const line = (pts, col, wd, maxW=99) => { let run = [], dsum = 0;   // 見えている点が続く間を、1本の線として描く(継ぎ目に点が出ないように)
+    const flush = () => { if (run.length > 1) open(c, run, col, Math.min(maxW, Math.max(1, wd*kz([0,0,dsum/run.length])))); run = []; dsum = 0; };
+    for (const p of pts) { const v = toC(p); if (v[2] < nearZ) flush(); else { run.push(scr(v)); dsum += v[2]; } } flush(); };
+  const { o, zf, zt } = S, near = p => -toC(p)[2], EDGE = 'rgba(0,0,0,.25)';
+  S.cells.forEach(k=>face([[k.x,k.y,k.z+FLOOR],[k.x+1,k.y,k.z+FLOOR],[k.x+1,k.y+1,k.z+FLOOR],[k.x,k.y+1,k.z+FLOOR]], '#8f897b', '#6e695e'));
+  face(up3(S.floor,zf), '#cfc9ba', '#6e695e');                                        // 床(壁と同じ形)
+  face(up3(S.inner,zt), '#b3aa98', EDGE, S.hatch && up3(S.hatch,zt));                // 天井(梯子・着地では穴が開く)
+  S.cg.filter(cn=>!cn.plain).forEach(cn=>face(surf(cn.I,zf,zt), WCOL.c, EDGE));     // 角の外側(丸は1枚の面)
+  // 壁:内側から見ると面どうしは重ならないので、壁どうしの順は要らない。人物との前後だけを決める。
+  // 出入口の壁は真ん中で2つに分け、厚みの面 → 内側の面 の順に描く
+  const pre=[], post=[];
+  S.walls.forEach(wl => { const col = WCOL[wl.side];
+    if (!wl.halves) { (after(wl, wl.a, A, near) ? post : pre).push(() => face(surf([wl.a,wl.b],zf,zt), col, EDGE)); return; }
+    wl.halves(wl.ua, wl.ub).forEach(h => (after(wl, h.cen, A, near) ? post : pre).push(() => { face(h.jamb, C.jamb, C.jamb); face(h.ring, col, col); line(h.hole, 'rgba(0,0,0,.35)', .012, 1.5); })); });
+  pre.forEach(fn=>fn());
+  if (S.moving) S.walls.forEach(wl => { for (let k = 0; k < 4; k++) { const z = zf + (((k/4 - S.moving*now/1400) % 1) + 1) % 1 * (zt-zf); line([[...wl.a,z],[...wl.b,z]], 'rgba(255,255,255,.35)', .02); } });   // 昇降機:壁の線が流れる
+  // 階段:遠い段から。面は、カメラを向いているものだけ
+  S.steps.map(b=>({ b, d:toC([(b.x0+b.x1)/2,(b.y0+b.y1)/2,b.z1])[2] })).sort((a,b)=>b.d-a.d).forEach(({ b }) => {
+    const fs = [[[b.x0,b.y0,b.z1],[b.x1,b.y0,b.z1],[b.x1,b.y1,b.z1],[b.x0,b.y1,b.z1],[0,0,1],'#d9d3c4'], [[b.x0,b.y0,b.z0],[b.x0,b.y1,b.z0],[b.x0,b.y1,b.z1],[b.x0,b.y0,b.z1],[-1,0,0],'#b7b0a0'],
+      [[b.x1,b.y0,b.z0],[b.x1,b.y1,b.z0],[b.x1,b.y1,b.z1],[b.x1,b.y0,b.z1],[1,0,0],'#b7b0a0'], [[b.x0,b.y0,b.z0],[b.x1,b.y0,b.z0],[b.x1,b.y0,b.z1],[b.x0,b.y0,b.z1],[0,-1,0],'#a8a191'], [[b.x0,b.y1,b.z0],[b.x1,b.y1,b.z0],[b.x1,b.y1,b.z1],[b.x0,b.y1,b.z1],[0,1,0],'#a8a191']];
+    fs.forEach(fc => { if (dot(fc[4], sub(pos, fc[0])) > 0) face(fc.slice(0,4), fc[5], '#6e695e'); }); });
+  if (S.ladder) { const L = S.ladder, at = (w, z) => [L.c[0]+L.pd[0]*w, L.c[1]+L.pd[1]*w, z];
+    for (const w of [-.13,.13]) line(Array.from({length:9},(_,i)=>at(w, L.z0+(L.z1-L.z0)*i/8)), C.ink, .03); for (let z = L.z0+.12; z < L.z1; z += .16) line([at(-.13,z), at(.13,z)], C.ink, .03); }
   if(A){
-    const at=(fw,sd,z)=>[A.x+(A.fx*fw-A.fy*sd)*ps, A.y+(A.fy*fw+A.fx*sd)*ps, zf+z*ps], parts=[];
-    face(Array.from({length:14},(_,i)=>[A.x+Math.cos(i/14*6.283)*.26*ps, A.y+Math.sin(i/14*6.283)*.26*ps, zf+.005]), 'rgba(0,0,0,.25)', null);   // 影
-    const ball=(p,rad,col)=>{ const v=toC(p); if(v[2]>near) parts.push({d:v[2], f:()=>{ const q=scr(v); c.fillStyle=col; c.beginPath(); c.arc(q[0],q[1],rad*ps*kz(v),0,7); c.fill(); }}); return v; };
+    const at=(fw,sd,z)=>[A.x+(A.fx*fw-A.fy*sd)*ps, A.y+(A.fy*fw+A.fx*sd)*ps, zf+A.z+z*ps], parts=[];
+    if(!A.air) face(Array.from({length:14},(_,i)=>[A.x+Math.cos(i/14*6.283)*.26*ps, A.y+Math.sin(i/14*6.283)*.26*ps, zf+A.z+.005]), 'rgba(0,0,0,.25)', null);   // 影
+    const ball=(p,rad,col)=>{ const v=toC(p); if(v[2]>nearZ) parts.push({d:v[2], f:()=>{ const pt=scr(v); c.fillStyle=col; c.beginPath(); c.arc(pt[0],pt[1],rad*ps*kz(v),0,7); c.fill(); }}); return v; };
     const b0=toC(at(0,0,.2)), b1=toC(at(0,0,.42));
-    if(b0[2]>near&&b1[2]>near) parts.push({d:(b0[2]+b1[2])/2, f:()=>{ const p0=scr(b0), p1=scr(b1); c.strokeStyle=C.hero; c.lineCap='round'; c.lineWidth=.34*ps*kz([0,0,(b0[2]+b1[2])/2]); c.beginPath(); c.moveTo(...p0); c.lineTo(...p1); c.stroke(); }});
+    if(b0[2]>nearZ&&b1[2]>nearZ) parts.push({d:(b0[2]+b1[2])/2, f:()=>open(c, [scr(b0),scr(b1)], C.hero, .34*ps*kz([0,0,(b0[2]+b1[2])/2]))});
     const hv=ball(at(.04,0,.78),.18,C.hero); ball(at(.04,.26,.33),.07,C.hero); ball(at(.04,-.26,.33),.07,C.hero);
-    for(const sd of [-.07,.07]){ const n=[A.fx*.9-A.fy*sd*5, A.fy*.9+A.fx*sd*5, 0], e=at(.2,sd,.8);
-      if(dot(n,sub(pos,e))>0){ const v=toC(e); if(v[2]>near) parts.push({d:hv[2]-.01, f:()=>{ const q=scr(v); c.fillStyle=C.ink; c.beginPath(); c.arc(q[0],q[1],.04*ps*kz(v),0,7); c.fill(); }}); } }
+    for(const sd of [-.07,.07]){ const n=[A.fx*.9-A.fy*sd*5, A.fy*.9+A.fx*sd*5, 0], ey=at(.2,sd,.8);
+      if(dot(n,sub(pos,ey))>0){ const v=toC(ey); if(v[2]>nearZ) parts.push({d:hv[2]-.01, f:()=>{ const pt=scr(v); c.fillStyle=C.ink; c.beginPath(); c.arc(pt[0],pt[1],.04*ps*kz(v),0,7); c.fill(); }}); } }
     parts.sort((a,b)=>b.d-a.d).forEach(p=>p.f());
-    S.walls.filter(wl=>outside(wl,A)).forEach(wall);
   }
+  post.forEach(fn=>fn());
   c.fillStyle='rgba(255,255,255,.85)'; c.font='11px ui-monospace,monospace'; c.textAlign='left'; c.fillText('CAM 01', 8, 16);
   if(Math.floor(now/500)%2){ c.fillStyle='#e24b4a'; c.beginPath(); c.arc(W-14,12,4,0,7); c.fill(); }
 }
@@ -212,18 +285,20 @@ const $ = id => document.getElementById(id);
 let note='';
 function choice(el, list, cur, set, cls=''){ el.innerHTML=''; for(const [v,name] of list){ const b=document.createElement('button'); b.className=cls+(v===cur?' on':''); b.textContent=name; b.onclick=()=>{ set(v); ui(); }; el.appendChild(b); } }
 function ui(){
-  const arrows = ['L','R','l','r'].map(d=>[d,ARW[d]]);
-  choice($('din'), arrows, din, v=>{ if(dout===OPP[v]) note='Uターンは作れない'; else { din=v; note=''; } }, 'arrow');
+  const arrows = ['L','R','l','r'].map(k=>[k,ARW[k]]), mv = act==='move';
+  choice($('act'), ACTS, act, v=>{ act=v; note=''; });
+  choice($('din'), arrows, din, v=>{ if(mv && dout===OPP[v]) note='Uターンは作れない'; else { din=v; note=''; } }, 'arrow');
   choice($('dout'), arrows, dout, v=>{ if(v===OPP[din]) note='Uターンは作れない'; else { dout=v; note=''; } }, 'arrow');
+  $('dout').style.display = $('doutl').style.display = mv ? '' : 'none';
   choice($('motif'), [['sq','四角'],['circ','丸'],['dia','ひし形']], motif, v=>motif=v);
   choice($('size'), [6,7,8].map(n=>[n,`${n}×${n}`]), N, v=>N=v);
   choice($('psz'), [[1,'大'],[.75,'中'],[.6,'小']], ps, v=>ps=v);
   choice($('pmode'), [['persp','透視'],['ortho','平行']], mode, v=>mode=v);
   $('fov').value=fov; $('fovl').textContent=`画角 ${fov}°(35mm換算 約${Math.round(18/Math.tan(fov/2*Math.PI/180))}mm)`;
-  const S=scene(), kind = din===dout ? '歩く' : '曲がる';
-  $('status').textContent = `${kind}:盤面では ${ARW[din]} に入って ${ARW[dout]} に出る\n映像では ${seen(din,S)} → ${seen(dout,S)}` + (note?'\n'+note:'');
+  const S=scene(), name = mv ? (din===dout ? '歩く' : '曲がる') : ACTS.find(a=>a[0]===act)[1];
+  $('status').textContent = `${name}:盤面では ${ARW[din]} へ` + (mv ? `入って ${ARW[dout]} に出る\n映像では ${seen(din,S)} → ${seen(dout,S)}` : `進む\n映像では ${seen(din,S)}`) + (note?'\n'+note:'');
 }
-$('fov').oninput = e => { fov = +e.target.value; ui(); };
+$('fov').oninput = ev => { fov = +ev.target.value; ui(); };
 function loop(now){ const S=scene(), A=actor(S,now); drawBox(S,A); drawCam(S,A,now); if(!window.__still) requestAnimationFrame(loop); }
 requestAnimationFrame(t=>{ loop(t); ui(); });
 </script></body></html>
