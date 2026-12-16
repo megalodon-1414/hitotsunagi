@@ -32,7 +32,7 @@ const PLAYERS = {
     const tap = async (a, b) => { const [x, y] = await at(a, b); await page.mouse.click(box.x + x, box.y + y); };
     await page.keyboard.press('1');
     await tap(7, 7); await tap(6, 7); await tap(5, 7);
-    await page.keyboard.press('n'); await tap(1, 7); await tap(0, 7);
+    await page.keyboard.press('n'); await tap(1, 7); await tap(0, 7); await tap(0, 6); await tap(-1, 5);
     const pt = async (i, j) => { const [x, y] = await page.evaluate(([i, j]) => P(i / 2, j / 2), [i, j]); await page.mouse.click(box.x + x, box.y + y); };
     await page.keyboard.press('4'); await pt(15, 16); await pt(15, 15); await pt(10, 15); await page.keyboard.press('Enter');
     await page.keyboard.press('5'); await pt(10, 15); await pt(4, 15); await page.keyboard.press('Enter');

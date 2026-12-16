@@ -257,13 +257,16 @@ function draw(){
     }
     g.restore();
   });
-  // カメラ空間
+  // カメラ空間。しっかり塗るのは一番下の床だけ(真下に同じ空間のマスがあるマスは、上の段として薄く塗る)
   S.spaces.forEach((sp, i) => {
-    const col = LAYER[i % LAYER.length], set = new Set(sp.cells.map(c=>key(...c)));
-    sp.cells.forEach(c => cellFill(...c, col, null));
-    // 外周の線
+    const col = LAYER[i % LAYER.length], all = new Set(sp.cells.map(c=>key(...c)));
+    const upper = ([a,b]) => all.has(key(a+1,b+1));
+    const base = sp.cells.filter(c => !upper(c)), set = new Set(base.map(c=>key(...c)));
+    g.save(); g.globalAlpha = .28; sp.cells.filter(upper).forEach(c => cellFill(...c, col, null)); g.restore();
+    base.forEach(c => cellFill(...c, col, null));
+    // 外周の線(一番下の床)
     g.strokeStyle = sp === curSpace ? C.sel : C.ink; g.lineWidth = sp === curSpace ? 2.5 : 1.8; g.beginPath();
-    for (const [a,b] of sp.cells){
+    for (const [a,b] of base){
       const q = rh(a,b); // 0:(a,b) 1:(a+1,b) 2:(a+1,b+1) 3:(a,b+1)
       if (!set.has(key(a,b-1))) { g.moveTo(...q[0]); g.lineTo(...q[1]); }
       if (!set.has(key(a+1,b))) { g.moveTo(...q[1]); g.lineTo(...q[2]); }
@@ -271,6 +274,10 @@ function draw(){
       if (!set.has(key(a-1,b))) { g.moveTo(...q[3]); g.lineTo(...q[0]); }
     }
     g.stroke();
+    // 上の段は細い線で
+    g.lineWidth = 1; g.setLineDash([4,3]); g.beginPath();
+    for (const c of sp.cells.filter(upper)){ const q = rh(...c); g.moveTo(...q[0]); q.slice(1).forEach(p=>g.lineTo(...p)); g.closePath(); }
+    g.stroke(); g.setLineDash([]);
   });
   // スタート・ゴールの文字
   const lab = (c, t) => { const p = ctr(...c); g.fillStyle=C.ink; g.font=`bold ${Math.max(10,sc*.38)}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(t, p[0], p[1]); };
@@ -297,7 +304,8 @@ function draw(){
   // 番号と種類
   S.spaces.forEach((sp, i) => {
     if (!sp.cells.length) return;
-    const top = sp.cells.reduce((m,c)=> (c[0]+c[1] < m[0]+m[1] ? c : m));
+    const all = new Set(sp.cells.map(c=>key(...c))), base = sp.cells.filter(c=>!all.has(key(c[0]+1,c[1]+1)));
+    const top = base.reduce((m,c)=> (c[0]+c[1] < m[0]+m[1] ? c : m));
     const [x,y] = P(top[0]+.5, top[1]+.5); const fs = Math.max(10, sc*.34);
     const t = `${i+1}${sp.kind ? ' ' + sp.kind : ''}`;
     g.font = `bold ${fs}px system-ui`; g.textAlign='center'; g.textBaseline='middle';
