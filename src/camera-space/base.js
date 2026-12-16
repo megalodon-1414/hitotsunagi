@@ -1,6 +1,6 @@
 // カメラ空間の描き方で共通に使う、数・色・小さな道具。
 export const FLOOR = 0.16, WALL = 0.12, K = Math.sqrt(3)/2;
-export const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756', cap:'#fbf8f0', hero:'#e8702a', cam:'#2b2a27', jamb:'#7a4c40' };
+export const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756', cap:'#fbf8f0', hero:'#e8702a', cam:'#2b2a27', jamb:'#7a4c40', jambBox:'#8a5546' };
 export const WCOL = { R:'#a9705f', L:'#8f5c4d', r:'#c7826f', l:'#b87563', c:'#9c6655' };   // 映像の壁の色(辺ごと)
 export const DIRS = { R:[0,-1], L:[-1,0], r:[1,0], l:[0,1] }, OPP = { R:'l', L:'r', r:'L', l:'R' }, ARW = { R:'↗', L:'↖', r:'↘', l:'↙' };
 export const ACTS = [['move','歩く・曲がる'],['stairs','階段'],['ladder','梯子'],['fall','落ちる'],['land','着地'],['jump','跳ぶ'],['jland','跳んで着地'],['elin','昇降機に入る'],['elup','昇降機の中(上へ)'],['eldn','昇降機の中(下へ)'],['elout','昇降機から出る']];
