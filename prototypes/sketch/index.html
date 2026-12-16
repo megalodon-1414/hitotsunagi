@@ -356,13 +356,13 @@ function paint(a,b){
 }
 function ptInBox(i,j){ return cellsAtPt(i,j).some(c => inBox(...c)); }
 function tapArrow(i,j){
-  if (!ptInBox(i,j)) return;
+  if (!ptInBox(i,j) && !spacesAtPt(i,j).length) return;   // 箱庭のマスの外でも、カメラ空間の壁・天井の上なら引ける
   if (!draft) draft = { type: tool, pts: [], ok: null };
   const last = draft.pts[draft.pts.length-1];
   if (last && last[0]===i && last[1]===j) { finishArrow(); return; }
   if (tool==='solid'){
-    // 実線は1つのカメラ空間の床の中(線の上を含む)だけ
-    const here = floorSpacesAtPt(i,j), ok = draft.ok ? draft.ok.filter(sp => here.includes(sp)) : here;
+    // 実線は1つのカメラ空間の中(床・奥の壁・天井。線の上を含む)だけ。梯子を上る動きは、壁の上の辺へ引く
+    const here = spacesAtPt(i,j), ok = draft.ok ? draft.ok.filter(sp => here.includes(sp)) : here;
     if (!here.length) { say('実線はカメラ空間の中だけに引けます'); if (!draft.pts.length) draft = null; return; }
     if (!ok.length) { say('実線は1つのカメラ空間の中だけに引けます'); return; }
     draft.ok = ok;
@@ -521,7 +521,7 @@ const parseIO = () => { try { const o = JSON.parse($('ioText').value); return mi
 $('ioLoad').onclick = () => { const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
 $('ioAdd').onclick = () => { const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
 
-const VERSION = '2026-12-17 #44';   // 直したら書き換える
+const VERSION = '2026-12-17 #45';   // 直したら書き換える
 $('ver').textContent = VERSION;
 // 新しい版の確かめ(ホーム画面に追加したページは、古い版を覚えたままになりやすいので)。
 // 開いたときと、画面に戻ってきたときに、公開ページの版を見に行く。描いた物はブラウザに残るので、読み込み直しても消えない。
