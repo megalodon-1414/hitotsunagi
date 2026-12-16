@@ -59,7 +59,7 @@ label{display:inline-flex;align-items:center;gap:4px}
       <button id="bClear">全部消す</button><button id="bIO">書き出し・読み込み</button></div>
     <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
       <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
-    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。</div>
+    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
   </div>
 </div>
 <div id="io">
@@ -511,6 +511,8 @@ const parseIO = () => { try { const o = JSON.parse($('ioText').value); return mi
 $('ioLoad').onclick = () => { const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
 $('ioAdd').onclick = () => { const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
 
+const VERSION = '2026-12-17 #42';   // 直したら書き換える
+$('ver').textContent = VERSION;
 new ResizeObserver(draw).observe($('stage'));
 ui(); draw();
 </script>
