@@ -45,7 +45,7 @@ export function drawSpace(ctx, scale, S, A, view = {}) {
   try { paintSpace(ctx, scale, S, A, view); } finally { if (keep) Object.assign(C, keep); }
 }
 function paintSpace(ctx, scale, S, A, view) {
-  g = ctx; s = scale; ps = view.ps ?? .6; const frontWall = view.frontWall ?? 'low', showCells = view.cells !== false, showCam = view.camera !== false;
+  g = ctx; s = scale; ps = view.ps ?? .6; const frontWall = view.frontWall ?? 'edge', showCells = view.cells !== false, showCam = view.camera !== false;
   const { o, zf, zt } = S, pj = r => r.map(q=>P(...q)), near = p => p[0]+p[1], pre=[], post=[];
   const shade = (dx, dy) => mix(C.side, C.sideD, Math.max(0, Math.min(1, dx/((dx+dy)||1))));   // 面の向きで色を決める(x を向く面が暗い)
   const B = S.box, isFront = (x, y) => x >= B.bx1 || y >= B.by1, cellBox = c => box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR}, C.top2, C.side, C.sideD);

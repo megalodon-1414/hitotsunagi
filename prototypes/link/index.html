@@ -4,10 +4,10 @@
 <title>繋ぎの見え方の試し</title>
 <style>
 html,body{margin:0;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
-#box{display:block;width:100vw;height:46dvh}
+#box{display:block;width:100vw;height:min(115.5vw,60dvh)}
 #cams{display:flex;justify-content:center;gap:8px;padding:0 10px}
 #cams div{text-align:center}
-#cams canvas{display:block;width:min(44vw,24dvh);aspect-ratio:1/1;border:3px solid #2b2a27;border-radius:6px;background:#fff}
+#cams canvas{display:block;width:min(44vw,22dvh);aspect-ratio:1/1;border:3px solid #2b2a27;border-radius:6px;background:#fff}
 #ui{padding:6px 10px 14px}
 .row{display:flex;gap:5px;margin-bottom:5px;align-items:center;flex-wrap:wrap}
 .scroll{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding-bottom:2px}
@@ -25,7 +25,7 @@ input[type=range]{flex:1;min-width:120px}
   <div class="row scroll" id="pair"></div>
   <div class="row"><span>通路の形</span><span id="style"></span></div>
   <div class="row"><span>カメラ空間の目立たせ方</span><span id="emph"></span></div>
-  <div class="row"><span>レイヤーの色</span><span id="layer"></span></div>
+  <div class="row"><span>レイヤーの色</span><span id="layer"></span><span style="margin-left:8px">はっきり描く</span><span id="act"></span></div>
   <div class="row"><span id="lenl">間の長さ</span><input type="range" id="len" min="0" max="3" step="1"></div>
   <div class="row"><span>向き</span><span id="dir"></span><span style="margin-left:8px">形</span><span id="motif"></span></div>
 </div>
@@ -33,17 +33,21 @@ input[type=range]{flex:1;min-width:120px}
 // 繋ぎの見え方の試し(見た目は仮)。カメラ空間を2つ置き、「初期配置」と「繋いだ後」を切り替えて見る。
 // ・カメラ空間の形と描き方は、本体の部品 src/camera-space/。このページが足すのは、間に伸びる通路と、並べ方だけ
 // ・通路は箱庭だけの物。映像には映らない。カメラ空間の置き場所で、映像は変わらない(ユーザー、2026-12-16)
-// ・どの出入口からも、通路は限界(箱庭の端、ほかのカメラ空間の手前)まで伸びる(0013、0026)
+// ・どの出入口からも、通路は限界(箱庭の枠=見た目の六角形、ほかのカメラ空間の手前)まで伸びる(0013、0014、0026)
+// ・動かない部分は1度だけ絵にして使い回す。毎コマ描くのは、人物のいるカメラ空間と、人物と、映像だけ
 import { FLOOR, WALL, K, C, DIRS, ARW, mix, poly } from '../../src/camera-space/base.js';
 import { scene, actor, STEPS, RUN0, RUN } from '../../src/camera-space/scene.js';
 import { drawSpace, drawPiece, project } from '../../src/camera-space/draw-box.js';
 import { drawCam } from '../../src/camera-space/draw-cam.js';
 const q = new URLSearchParams(location.search), N = 8;
 let pair = q.get('pair') || 'ww', style = q.get('style') || 'low', emph = q.get('emph') || 'pale', layer = q.get('layer') || 'same';
+let active = q.get('active') || 'both';
 let len = +(q.get('len') || 2), dir = q.get('dir') || 'R', motif = q.get('motif') || 'circ', joined = q.get('joined') === '1', t = joined ? 1 : 0;
 const PAIRS = { ww:['歩く → 歩く','move','move'], ws:['歩く → 階段','move','stairs'], sw:['階段 → 歩く','stairs','move'], fall:['落ちる → 着地','fall','land'], jump:['跳ぶ → 着地','jump','jland'] };
-const PAL = [null, { side:'#7f9fb5', sideD:'#5f7f96', jambBox:'#4d6577' }, { side:'#8fae84', sideD:'#6f8e66', jambBox:'#58724f' }];   // レイヤーの色(仮)。0 は今の色
-const bx = document.getElementById('box'), g = bx.getContext('2d'), cvA = document.getElementById('camA'), cvB = document.getElementById('camB');
+const PAL = [{ side:C.side, sideD:C.sideD, jambBox:C.jambBox }, { side:'#7f9fb5', sideD:'#5f7f96', jambBox:'#4d6577' }, { side:'#8fae84', sideD:'#6f8e66', jambBox:'#58724f' }];   // レイヤーの色(仮)。0 は今の色
+const h2 = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)), mixHex = (a, b, k) => { const A = h2(a), B = h2(b); return '#'+A.map((v,i) => Math.round(v+(B[i]-v)*k).toString(16).padStart(2,'0')).join(''); };
+const fadePal = (pal, k) => Object.fromEntries(Object.entries({ top:C.top, cap:C.cap, ...pal }).map(([n, v]) => [n, mixHex(v, C.bg, k)]));   // 色を、地の色へ寄せる
+const bx = document.getElementById('box'), G = bx.getContext('2d'), cvA = document.getElementById('camA'), cvB = document.getElementById('camB');
 const add = (a, v, k=1) => [a[0]+v[0]*k, a[1]+v[1]*k];
 // 2つのカメラ空間の置き場所。A は動かない。B は、初期配置と繋いだ後の2か所
 function places() { const d = DIRS[dir], pd = [-d[1], d[0]], zA = pair === 'fall' ? 5 : 1;
@@ -53,9 +57,11 @@ function places() { const d = DIRS[dir], pd = [-d[1], d[0]], zA = pair === 'fall
   else if (pair === 'sw') { bc = add(a0, d, len+1); bz = zA+1+len; } else if (pair === 'fall') { bc = a0; bz = zA-1-len; } else bc = add(a0, d, 2);
   const cl = v => Math.max(0, Math.min(N-1, v)), bi = add(add(bc, pd, pair === 'fall' ? 3 : 2), d, pair === 'fall' ? 0 : 1).map(cl);
   return { d, A, Bc:{ x:bc[0], y:bc[1], z:bz }, Bi:{ x:bi[0], y:bi[1], z:bz } }; }
-// 通路:port は { c:最初のマス, v:向き, kind:'flat'|'up' }。限界まで伸ばしたマスの列を返す
-function run(port, blocked, max = 99) { const out = []; let { x, y, z } = port.c;
-  for (let k = 0; k < max; k++) { if (x < 0 || y < 0 || x >= N || y >= N || z < 0 || z+1 > N-1+(port.kind === 'up' ? 0 : 1) || blocked(x, y, z)) break;
+// 通路:port は { c:最初のマス, v:向き, kind:'flat'|'up' }。限界まで伸ばしたマスの列を返す。
+// 限界は、箱庭の枠(見た目の六角形)。マスが少しでも枠の中に見える間は伸ばし、はみ出した分は枠で切り抜く
+const seenInFrame = (x, y, z, h) => Math.max(x, y, z) - Math.min(x+1, y+1, z+h) < N;
+function run(port, blocked, max = 40) { const out = []; let { x, y, z } = port.c;
+  for (let k = 0; k < max; k++) { if (!seenInFrame(x, y, z, port.kind === 'up' ? 1+FLOOR : .4) || blocked(x, y, z)) break;
     out.push({ x, y, z, kind:port.kind, v:port.v }); x += port.v[0]; y += port.v[1]; if (port.kind === 'up') z += 1; }
   return out; }
 function ports(S, role, d) { const o = S.o, act = S.opt.act, m = k => ({ x:o.x+d[0]*k, y:o.y+d[1]*k, z:o.z }), back = [-d[0], -d[1]], P = {};
@@ -63,13 +69,13 @@ function ports(S, role, d) { const o = S.o, act = S.opt.act, m = k => ({ x:o.x+d
   else { if (!['land','jland'].includes(act)) P.in = { c:m(-1), v:back, kind:'flat' }; if (!['fall','jump'].includes(act)) P.out = { c:m(1), v:d, kind:'flat' }; }
   if (act === 'jland') P.in = null; return P; }
 // 箱を描く(上、左手前、右手前の3面)
-const P3 = (x, y, z) => project(x, y, z, s); let s = 20;
+const P3 = (x, y, z) => project(x, y, z, s); let s = 20, g = null;   // g は、今の描く先
 function box(b, top, left, right) {
   poly(g, [P3(b.x0,b.y0,b.z1),P3(b.x1,b.y0,b.z1),P3(b.x1,b.y1,b.z1),P3(b.x0,b.y1,b.z1)], top, top, .5);
   poly(g, [P3(b.x0,b.y1,b.z1),P3(b.x1,b.y1,b.z1),P3(b.x1,b.y1,b.z0),P3(b.x0,b.y1,b.z0)], left, left, .5);
   poly(g, [P3(b.x1,b.y0,b.z1),P3(b.x1,b.y1,b.z1),P3(b.x1,b.y1,b.z0),P3(b.x1,b.y0,b.z0)], right, right, .5); }
 // 通路のマス1つ。形:floor 床だけ / low 床+低い壁 / wall 床+奥の壁
-function corridorCell(c, pal) { const base = { ...C, ...(pal || {}) }, pale = emph === 'pale' ? .5 : 0, col = k => pale ? mix(base[k], C.bg, pale) : base[k];
+function corridorCell(c, pal) { const base = { ...C, ...(pal || {}) }, pale = emph === 'pale' ? .5 : 0, col = k => pale ? mixHex(base[k], C.bg, pale) : base[k];
   const top = col('top'), sd = col('side'), sdD = col('sideD'), cap = col('cap'), alongY = c.v[0] === 0;
   if (c.kind === 'up') { const fwd = c.v[0]+c.v[1] > 0, order = [...Array(STEPS).keys()]; if (!fwd) order.reverse();   // 階段の続き:1マスで1段ぶん上がる
     for (const i of order) { const a = fwd ? i/STEPS : 1-(i+1)/STEPS, z1 = c.z+FLOOR+(i+1)/STEPS, b = { x0:c.x+.12, x1:c.x+.88, y0:c.y+.12, y1:c.y+.88, z0:z1-2/STEPS, z1 };
@@ -88,40 +94,53 @@ function route(pl, B) { const { d, A } = pl, ac = [A.x+.5, A.y+.5], bc = [B.x+.5
 function walker(pts, now, d) { const segs = pts.slice(1).map((b, i) => ({ a:pts[i], b, l:Math.hypot(b.p[0]-pts[i].p[0], b.p[1]-pts[i].p[1], b.p[2]-pts[i].p[2]) })), total = segs.reduce((a, b) => a+b.l, 0);
   let u = (window.__freeze != null ? window.__freeze : ((now/1000*1.4) % (total+1.2))/total)*total; if (u > total) return null;
   for (const sg of segs) { if (u <= sg.l) { const k = sg.l ? u/sg.l : 0, p = sg.a.p.map((v, i) => v+(sg.b.p[i]-v)*k); return { x:p[0], y:p[1], z:p[2], fx:d[0], fy:d[1], air:sg.b.air }; } u -= sg.l; } return null; }
+const cache = { sig:'', plan:[] };
 function frame(now) {
   if (joined && t < 1) t = Math.min(1, t+.035); if (!joined && t > 0) t = Math.max(0, t-.035);
   const pl = places(), d = pl.d, e = t*t*(3-2*t), Bat = { x:pl.Bi.x+(pl.Bc.x-pl.Bi.x)*e, y:pl.Bi.y+(pl.Bc.y-pl.Bi.y)*e, z:pl.Bi.z+(pl.Bc.z-pl.Bi.z)*e };
   const dk = dir, mk = (act, at) => scene({ act, din:dk, dout:dk, motif, at, N, stairMore:false });
   const SA = mk(PAIRS[pair][1], pl.A), SB = mk(PAIRS[pair][2], Bat), spaces = [SA, SB];
-  const palOf = i => layer === 'same' ? null : (i === 1 && t >= 1 ? PAL[1] : PAL[i+1]);   // 別々のとき:繋いだら、後の空間は前と同じ色になる(仮)
+  // 色:レイヤーが別々なら、繋いだ後も別々の色のまま。「はっきり描く」が動かす側だけなら、前(動かない側)を地の色へ寄せる
+  const palOf = i => { const base = layer === 'same' ? PAL[0] : PAL[i+1]; return active === 'moving' && i === 0 ? fadePal(base, .45) : base; };
   // 通路
   const inBox = (S, x, y, z) => x+1 > S.box.bx0+.01 && x < S.box.bx1-.01 && y+1 > S.box.by0+.01 && y < S.box.by1-.01 && z+1 > S.o.z+.01 && z < S.zt-.01;
   const cells = [], moving = t > 0 && t < 1, pa = ports(SA, 0, d), pb = ports(SB, 1, d);
   const ext = (port, i) => { if (port) run(port, (x, y, z) => inBox(spaces[1-i], x, y, z)).forEach(c => cells.push({ ...c, pal:palOf(i) })); };
   ext(pa.in, 0); ext(pb.out, 1);
-  if (t >= 1) { if (pa.out && (pair === 'ww' || pair === 'ws' || pair === 'sw')) run(pa.out, () => false, len).forEach(c => cells.push({ ...c, pal:palOf(0) })); }   // 繋いだ後:間をちょうど埋める
+  if (t >= 1) { if (pa.out && (pair === 'ww' || pair === 'ws' || pair === 'sw')) run(pa.out, () => false, len).forEach((c, k) => cells.push({ ...c, pal:palOf(k < Math.ceil(len/2) ? 0 : 1) })); }   // 繋いだ後:間をちょうど埋める。前半は前の色、後半は後の色
   else if (!moving) { ext(pa.out, 0); ext(pb.in, 1); }
   // 人物
-  let free = null, perS = [null, null];
+  let free = null, perS = [null, null], camP;
   if (t >= 1) { const w = walker(route(pl, pl.Bc), now, d);
     if (w) { const i = spaces.findIndex(S => w.x > S.box.bx0-.02 && w.x < S.box.bx1+.02 && w.y > S.box.by0-.02 && w.y < S.box.by1+.02 && w.z > S.o.z-.02 && w.z < S.zt+.4);
       if (i >= 0) perS[i] = { ...w, z:w.z-spaces[i].zf }; else free = w; }
-    var camP = S => w && Math.hypot(w.x-S.rc[0], w.y-S.rc[1]) < 3.2 ? { ...w, z:w.z-S.zf } : null; }
-  else { perS = spaces.map(S => actor(S, now, window.__freeze ?? null)); var camP = (S, i) => perS[i]; }
-  // 箱庭
+    camP = S => w && Math.hypot(w.x-S.rc[0], w.y-S.rc[1]) < 3.2 ? { ...w, z:w.z-S.zf } : null; }
+  else { perS = spaces.map(S => actor(S, now, window.__freeze ?? null)); camP = (S, i) => perS[i]; }
+  // 箱庭。描く物を奥から順に並べる。dyn は毎コマ描く物(人物のいるカメラ空間、通路の上の人物)
   const dpr = devicePixelRatio||1, W = bx.clientWidth, H = bx.clientHeight;
-  if (bx.width !== W*dpr || bx.height !== H*dpr) { bx.width = W*dpr; bx.height = H*dpr; }
-  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,H);
-  const pad = 6; s = Math.min((W-pad*2)/(2*N*K), (H-pad*2)/(2*N)); g.save(); g.translate(W/2, pad+N*s+((H-pad*2)-2*N*s)/2);
-  const hex = [[0,0,N],[N,0,N],[N,0,0],[N,N,0],[0,N,0],[0,N,N]].map(p => P3(...p)); poly(g, hex, '#efeadf', null);
+  if (bx.width !== Math.round(W*dpr) || bx.height !== Math.round(H*dpr)) { bx.width = Math.round(W*dpr); bx.height = Math.round(H*dpr); }
+  const pad = 3; s = Math.min((W-pad*2)/(2*N*K), (H-pad*2)/(2*N)); const ox = W/2, oy = pad+N*s+((H-pad*2)-2*N*s)/2;
+  const hex = [[0,0,N],[N,0,N],[N,0,0],[N,N,0],[0,N,0],[0,N,N]].map(p => P3(...p));
+  const setup = c => { c.setTransform(dpr,0,0,dpr,0,0); c.translate(ox, oy); c.beginPath(); hex.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); c.clip(); };   // 枠で切り抜く
   const items = cells.map(c => ({ k:c.x+c.y+1+c.z*.001, f:() => corridorCell(c, c.pal) }));
-  spaces.forEach((S, i) => items.push({ k:S.rc[0]+S.rc[1]+S.o.z*.001+.0005, f:() => { drawSpace(g, s, S, perS[i], { cells:false, palette:palOf(i) || undefined, now });
+  spaces.forEach((S, i) => items.push({ k:S.rc[0]+S.rc[1]+S.o.z*.001+.0005, dyn:!!perS[i], f:() => { drawSpace(g, s, S, perS[i], { cells:false, frontWall:'edge', palette:palOf(i), now:perS[i] ? now : 0 });
     if (emph === 'outline') { const b = S.box, z0 = S.o.z, z1 = S.zt; poly(g, [[b.bx0,b.by0,z1],[b.bx1,b.by0,z1],[b.bx1,b.by0,z0],[b.bx1,b.by1,z0],[b.bx0,b.by1,z0],[b.bx0,b.by1,z1]].map(p => P3(...p)), null, C.ink, 1.6); } } }));
-  if (free) items.push({ k:free.x+free.y+1.01+free.z*.001, f:() => drawPiece(g, s, free) });
+  if (free) items.push({ k:free.x+free.y+1.01+free.z*.001, dyn:true, f:() => drawPiece(g, s, free) });
   if (t >= 1 && (pair === 'fall' || pair === 'jump')) items.push({ k:1e6, f:() => { const a = [pl.A.x+.5, pl.A.y+.5, pl.A.z+FLOOR], b = [pl.Bc.x+.5, pl.Bc.y+.5, pl.Bc.z+FLOOR];   // 落ちる・跳ぶ:通路はない。点線だけ
     g.strokeStyle = 'rgba(43,42,39,.5)'; g.lineWidth = 1.2; g.setLineDash([4,4]); g.beginPath(); g.moveTo(...P3(...a)); if (pair === 'jump') g.quadraticCurveTo(...P3((a[0]+b[0])/2, (a[1]+b[1])/2, a[2]+.9), ...P3(...b)); else g.lineTo(...P3(...b)); g.stroke(); g.setLineDash([]); } });
-  items.sort((a, b) => a.k-b.k).forEach(i => i.f());
-  poly(g, hex, null, C.ink, 2); g.restore();
+  items.sort((a, b) => a.k-b.k);
+  G.setTransform(dpr,0,0,dpr,0,0); G.fillStyle = C.bg; G.fillRect(0,0,W,H); G.save(); G.translate(ox, oy); g = G; poly(G, hex, '#efeadf', null); G.restore();
+  if (moving || window.__nocache) { G.save(); setup(G); g = G; items.forEach(i => i.f()); G.restore(); cache.sig = ''; }
+  else {   // 動かない物が続く所を、1枚の絵にまとめておく。並びが変わったときだけ作り直す
+    const sig = [pair, style, emph, layer, active, len, dir, motif, joined, bx.width, bx.height, items.map(i => i.dyn ? 'd' : 's').join('')].join('|');
+    if (sig !== cache.sig) { cache.sig = sig; const old = cache.plan.filter(p => p.cv).map(p => p.cv); cache.plan = []; let cur = null;
+      for (const it of items) { if (it.dyn) { cache.plan.push({ dyn:true }); cur = null; continue; }
+        if (!cur) { const cv = old.pop() || document.createElement('canvas'); cv.width = bx.width; cv.height = bx.height; cur = { cv, c:cv.getContext('2d') }; cur.c.setTransform(1,0,0,1,0,0); cur.c.clearRect(0,0,cv.width,cv.height); cur.c.save(); setup(cur.c); cache.plan.push(cur); }
+        g = cur.c; it.f(); }
+      cache.plan.forEach(p => p.c && p.c.restore()); window.__rebuilds = (window.__rebuilds||0)+1; }
+    const dyn = items.filter(i => i.dyn); let n = 0;
+    for (const p of cache.plan) { if (p.dyn) { G.save(); setup(G); g = G; dyn[n++].f(); G.restore(); } else { G.setTransform(1,0,0,1,0,0); G.drawImage(p.cv, 0, 0); } } }
+  G.setTransform(dpr,0,0,dpr,0,0); G.translate(ox, oy); g = G; poly(G, hex, null, C.ink, 2);
   drawCam(cvA, SA, camP(SA, 0), now, { label:'CAM 01' }); drawCam(cvB, SB, camP(SB, 1), now, { label:'CAM 02' });
   if (!window.__still) requestAnimationFrame(frame);
 }
@@ -133,10 +152,11 @@ function ui() {
   choice($('style'), [['floor','床だけ'],['low','床+低い壁'],['wall','床+奥の壁']], style, v => style = v);
   choice($('emph'), [['pale','通路を淡く'],['outline','輪郭線'],['none','なし']], emph, v => emph = v);
   choice($('layer'), [['same','同じ'],['split','別々']], layer, v => layer = v);
+  choice($('act'), [['both','両方'],['moving','動かす側(後)']], active, v => active = v);
   choice($('dir'), ['L','R','l','r'].map(k => [k, ARW[k]]), dir, v => dir = v, 'arrow');
   choice($('motif'), [['sq','四角'],['circ','丸'],['dia','ひし形']], motif, v => motif = v);
   $('len').value = len; $('lenl').textContent = pair === 'jump' ? '間の長さ(跳ぶは固定)' : `間の長さ ${len}`;
-  $('go').textContent = joined ? '戻す' : '繋げる'; $('status').textContent = joined ? '繋いだ後:1人が通しで進む' : '初期配置:空間ごとに別の人。通路は限界まで伸びる';
+  $('go').textContent = joined ? '戻す' : '繋げる'; $('status').textContent = joined ? '繋いだ後:1人が通しで進む' : '初期配置:空間ごとに別の人。通路は枠まで伸びる';
 }
 $('len').oninput = ev => { len = +ev.target.value; ui(); };
 $('go').onclick = () => { joined = !joined; ui(); };
