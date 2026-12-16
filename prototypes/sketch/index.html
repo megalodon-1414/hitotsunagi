@@ -402,7 +402,7 @@ cv.addEventListener('pointerdown', e => {
 function act(e){
   const r = cv.getBoundingClientRect(), c = toCell(e.clientX-r.left, e.clientY-r.top);
   if (['solid','wave','dash'].includes(tool)) { tapArrow(...toCamPt(e.clientX-r.left, e.clientY-r.top)); return; }
-  if (!inBox(...c)) return;
+  // カメラは、壁や天井が箱庭のマスの外(上の帯など)に出ていても置ける
   if (tool==='cam'){
     const pt = toCamPt(e.clientX-r.left, e.clientY-r.top);
     // すでにあるカメラなら消す
@@ -413,6 +413,7 @@ function act(e){
     if (!sp){ say('カメラは、カメラ空間の床・壁・天井の線の上か、面の中央に置けます'); return; }
     snap(); (sp.cams = sp.cams||[]).push(pt); curSpace = sp; commit(); return;
   }
+  if (!inBox(...c)) return;
   if (tool==='mark'){
     const pt = toCamPt(e.clientX-r.left, e.clientY-r.top); if (!ptInBox(...pt)) return;
     snap(); const k = S.marks.findIndex(m=>m.i===pt[0]&&m.j===pt[1]);
