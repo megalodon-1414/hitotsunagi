@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ステージのスケッチ</title>
+<style>
+html,body{margin:0;height:100%;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
+#app{display:flex;height:100%;flex-direction:column}
+#stage{flex:1;min-height:0;position:relative}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#msg{position:absolute;left:8px;top:6px;right:8px;pointer-events:none;font-weight:bold;color:#b3261e;min-height:1em}
+#panel{padding:6px 8px 10px;border-top:1.5px solid #2b2a27;overflow:auto;max-height:46%}
+.row{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
+button,select,input,textarea{font:inherit;color:#2b2a27}
+button{padding:4px 8px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;min-height:34px}
+button.on{background:#2b2a27;color:#e9e4d8}
+button small{opacity:.6;margin-left:3px}
+select,input{border:1.5px solid #2b2a27;border-radius:8px;background:#f6f2e8;padding:4px 6px;min-height:34px;box-sizing:border-box}
+textarea{width:100%;box-sizing:border-box;border:1.5px solid #2b2a27;border-radius:8px;background:#f6f2e8;padding:6px}
+label{display:inline-flex;align-items:center;gap:4px}
+.lbl{font-weight:bold;margin-right:2px}
+#io{display:none;position:fixed;inset:10% 6%;background:#e9e4d8;border:2px solid #2b2a27;border-radius:12px;padding:10px;flex-direction:column;gap:6px;z-index:5}
+#io textarea{flex:1;font:12px ui-monospace,monospace}
+@media (min-width:900px){
+  #app{flex-direction:row}
+  #panel{max-height:none;width:340px;border-top:none;border-left:1.5px solid #2b2a27}
+}
+</style></head><body>
+<div id="app">
+  <div id="stage"><canvas id="cv"></canvas><div id="msg"></div></div>
+  <div id="panel">
+    <div class="row"><span class="lbl">ステージ</span>
+      <select id="stageSel"></select>
+      <button id="bNew">新規</button><button id="bDup">複製</button><button id="bDel">削除</button>
+    </div>
+    <div class="row"><input id="name" placeholder="名前" style="flex:1">
+      <label>箱庭<select id="size"><option>6</option><option>7</option><option selected>8</option></select></label>
+      <label><select id="flow"><option value="up">下→上</option><option value="down">上→下</option></select></label>
+    </div>
+    <div class="row"><span class="lbl">描く</span><span id="tools"></span></div>
+    <div class="row" id="spaceRow"><span class="lbl">カメラ空間</span>
+      <button id="bSpace">新しく<small>N</small></button>
+      <span id="spaceInfo"></span>
+      <select id="kind"></select>
+      <input id="spaceNote" placeholder="メモ(モチーフなど)" style="width:9em">
+    </div>
+    <div class="row" id="arrowRow" style="display:none"><span class="lbl">矢印</span>
+      <span id="arrowInfo">マスを順にタップ</span>
+      <button id="bFinish">決定<small>Enter</small></button><button id="bCancel">やめる<small>Esc</small></button>
+    </div>
+    <div class="row"><button id="bUndo">1つ戻す<small>Ctrl+Z</small></button><button id="bRedo">進む</button>
+      <button id="bClear">全部消す</button><button id="bIO">書き出し・読み込み</button></div>
+    <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
+      <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
+    <div class="row" style="color:#6b675f">点=カメラ空間の中の目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。</div>
+  </div>
+</div>
+<div id="io">
+  <div><b>書き出し・読み込み</b>(この文字をコピーして保存。貼り付けて「読み込む」)</div>
+  <textarea id="ioText"></textarea>
+  <div class="row"><button id="ioCopy">コピー</button><button id="ioLoad">読み込む(上書き)</button><button id="ioAdd">新しいステージとして読み込む</button><button id="ioClose">閉じる</button></div>
+</div>
+<script>
+// ステージのスケッチ。画面の上で平らに描く(見た目の場所 a=x-z, b=y-z で1マス)。判定はしない。
+const C = { bg:'#e9e4d8', ink:'#2b2a27', hex:'#efeadf', cell:'#e2dccd', dot:'#cfc8b9', start:'#ffd9a8', goal:'#bfe3c0',
+  bld:'#8d949c', bldL:'#6f767e', water:'#7fb4d8', waterL:'#4f8fbd', hover:'rgba(43,42,39,.12)', sel:'#b3261e' };
+const LAYER = ['#e8a87c','#9fc5a8','#a9b8e0','#e3c46f','#d49ac0','#8fcfd0','#c9a98a','#b7c46a','#e39b9b','#9db0b8'];
+const KINDS = ['歩く','曲がる','階段','梯子','扉','落ちる','着地','跳ぶ','昇降機','レバー','縦に開く扉','堰','水','座る・立つ','ほか'];
+const TOOLS = [
+  ['space','カメラ空間','1'],['mark','点','2'],['cam','カメラ','3'],
+  ['solid','実線','4'],['wave','波線','5'],['dash','点線','6'],
+  ['bld','建物','7'],['water','水','8'],['erase','消す','9'],
+];
+const K = Math.sqrt(3)/2;
+const $ = id => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+
+// ---- データ ----
+const blank = (name='ステージ') => ({ name, size:8, flow:'up', note:'', spaces:[], marks:[], arrows:[], blocks:[] });
+let store; // { cur, stages:[...] }
+try { store = JSON.parse(localStorage.getItem('hitotsunagi-sketch')||'null'); } catch { store = null; }
+if (!store || !store.stages || !store.stages.length) store = { cur:0, stages:[blank('ステージ 1')] };
+let S = store.stages[store.cur] || store.stages[0];
+let tool = 'space', curSpace = null, draft = null, hover = null, undo = [], redo = [];
+const save = () => { try { localStorage.setItem('hitotsunagi-sketch', JSON.stringify(store)); } catch {} };
+const snap = () => { undo.push(JSON.stringify(S)); if (undo.length > 200) undo.shift(); redo = []; };
+const restore = txt => { const o = JSON.parse(txt); Object.keys(S).forEach(k => delete S[k]); Object.assign(S, o); };
+const key = (a,b) => a+','+b;
+
+// ---- 箱庭の形 ----
+const N = () => S.size;
+const inBox = (a,b) => { const n=N(); return a>=-(n-1)&&a<=n-1&&b>=-(n-1)&&b<=n-1&&a-b<=n-1&&a-b>=-(n-1); };
+const START = () => [N()-1, N()-1], GOAL = () => [-(N()-1), -(N()-1)];
+const ends = () => S.flow === 'down' ? { start:GOAL(), goal:START() } : { start:START(), goal:GOAL() };
+const spaceAt = (a,b) => S.spaces.find(s => s.cells.some(c => c[0]===a && c[1]===b));
+const blockAt = (a,b) => S.blocks.find(k => k.a===a && k.b===b);
+
+// ---- 画面 ----
+let sc = 20, org = [0,0], dpr = 1;
+const P = (x,y,z=0) => [org[0] + (x-y)*K*sc, org[1] + ((x+y)*.5 - z)*sc];
+const ctr = (a,b) => P(a+.5, b+.5);
+function toCell(px, py){
+  const u = (px-org[0])/(K*sc), v = (py-org[1])/sc; // u=x-y, v=(x+y)/2
+  const x = v + u/2, y = v - u/2;
+  return [Math.floor(x), Math.floor(y)];
+}
+function poly(pts, fill, stroke, w=1){
+  g.beginPath(); pts.forEach((p,i)=> i?g.lineTo(...p):g.moveTo(...p)); g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); }
+}
+const rh = (a,b) => [P(a,b),P(a+1,b),P(a+1,b+1),P(a,b+1)];
+function cellFill(a,b,fill,stroke,w){ poly(rh(a,b),fill,stroke,w); }
+
+function arrowHead(p, q, col, w){
+  const ang = Math.atan2(q[1]-p[1], q[0]-p[0]), h = Math.max(7, sc*.32);
+  g.beginPath(); g.moveTo(q[0],q[1]);
+  g.lineTo(q[0]-h*Math.cos(ang-.45), q[1]-h*Math.sin(ang-.45));
+  g.lineTo(q[0]-h*Math.cos(ang+.45), q[1]-h*Math.sin(ang+.45)); g.closePath();
+  g.fillStyle = col; g.fill();
+}
+function drawArrow(ar, col='#2b2a27', ghost=false){
+  const pts = ar.pts.map(c => ctr(...c));
+  if (pts.length < 1) return;
+  const w = Math.max(2, sc*.09);
+  g.save(); g.lineCap='round'; g.lineJoin='round'; g.strokeStyle=col; g.lineWidth=w;
+  if (ghost) g.globalAlpha = .6;
+  if (pts.length === 1) { g.beginPath(); g.arc(...pts[0], w*1.6, 0, 7); g.fillStyle=col; g.fill(); g.restore(); return; }
+  g.beginPath();
+  if (ar.type === 'wave') {
+    const amp = sc*.12, wl = sc*.45;
+    g.moveTo(...pts[0]);
+    for (let i=0;i<pts.length-1;i++){
+      const [x0,y0]=pts[i],[x1,y1]=pts[i+1], L=Math.hypot(x1-x0,y1-y0), nx=-(y1-y0)/L, ny=(x1-x0)/L;
+      const end = i===pts.length-2 ? L - sc*.3 : L;
+      for (let t=0;t<=end;t+=2){ const s=Math.sin(t/wl*Math.PI*2)*amp*Math.min(1,t/(sc*.2),(end-t)/(sc*.2)+.001);
+        g.lineTo(x0+(x1-x0)*t/L+nx*s, y0+(y1-y0)*t/L+ny*s); }
+    }
+  } else {
+    if (ar.type === 'dash') g.setLineDash([w*.2, w*2.4]);
+    pts.forEach((p,i)=> i?g.lineTo(...p):g.moveTo(...p));
+  }
+  g.stroke(); g.setLineDash([]);
+  arrowHead(pts[pts.length-2], pts[pts.length-1], col, w);
+  g.restore();
+}
+
+function draw(){
+  const r = cv.getBoundingClientRect(); dpr = window.devicePixelRatio||1;
+  const W = r.width, H = r.height;
+  if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)) { cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); }
+  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,H);
+  const n = N(), pad = 14;
+  sc = Math.min((W-pad*2)/(2*n*K), (H-pad*2-14)/(2*n));
+  org = [W/2, H/2 + 7];
+  // 箱庭の見た目の六角形(道筋の試しと同じ。上の辺の帯は、ゴールの上に立つ壁のぶん)
+  poly([P(-n,-n),P(0,-n),P(n,0),P(n,n),P(0,n),P(-n,0)], C.hex, C.cell, 1.5);
+  // マス
+  for (let a=-(n-1); a<=n-1; a++) for (let b=-(n-1); b<=n-1; b++){
+    if (!inBox(a,b)) continue;
+    cellFill(a,b,null,C.cell,1);
+  }
+  const E = ends();
+  cellFill(...E.start, C.start, null); cellFill(...E.goal, C.goal, null);
+  // 障害物
+  for (const k of S.blocks){
+    const pts = rh(k.a,k.b);
+    if (k.type==='bld'){ cellFill(k.a,k.b,C.bld,C.bldL,1.5);
+      g.strokeStyle=C.bldL; g.lineWidth=1; g.beginPath(); g.moveTo(...pts[0]); g.lineTo(...pts[2]); g.stroke(); }
+    else { cellFill(k.a,k.b,C.water,C.waterL,1); }
+  }
+  // カメラ空間
+  S.spaces.forEach((sp, i) => {
+    const col = LAYER[i % LAYER.length], set = new Set(sp.cells.map(c=>key(...c)));
+    sp.cells.forEach(c => cellFill(...c, col, null));
+    // 外周の線
+    g.strokeStyle = sp === curSpace ? C.sel : C.ink; g.lineWidth = sp === curSpace ? 2.5 : 1.8; g.beginPath();
+    for (const [a,b] of sp.cells){
+      const q = rh(a,b); // 0:(a,b) 1:(a+1,b) 2:(a+1,b+1) 3:(a,b+1)
+      if (!set.has(key(a,b-1))) { g.moveTo(...q[0]); g.lineTo(...q[1]); }
+      if (!set.has(key(a+1,b))) { g.moveTo(...q[1]); g.lineTo(...q[2]); }
+      if (!set.has(key(a,b+1))) { g.moveTo(...q[2]); g.lineTo(...q[3]); }
+      if (!set.has(key(a-1,b))) { g.moveTo(...q[3]); g.lineTo(...q[0]); }
+    }
+    g.stroke();
+  });
+  // スタート・ゴールの文字
+  const lab = (c, t) => { const p = ctr(...c); g.fillStyle=C.ink; g.font=`bold ${Math.max(10,sc*.38)}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(t, p[0], p[1]); };
+  // 矢印
+  S.arrows.forEach(ar => drawArrow(ar));
+  if (draft) drawArrow(draft, C.sel, true);
+  // 点・カメラ
+  for (const m of S.marks){
+    const [x,y] = ctr(m.a,m.b), r0 = Math.max(4, sc*.2);
+    if (m.type==='mark'){ g.beginPath(); g.arc(x,y,r0,0,7); g.fillStyle='#fbf8f0'; g.fill(); g.lineWidth=2; g.strokeStyle=C.ink; g.stroke(); }
+    else { const w = r0*1.5, h = r0*1.1; poly([[x-w*.6,y-h],[x+w*.6,y-h],[x+w,y+h],[x-w,y+h]],'#2b2a27',null);
+      g.beginPath(); g.arc(x,y,h*.55,0,7); g.fillStyle='#fbf8f0'; g.fill();
+      g.beginPath(); g.arc(x+w*.55,y-h*.55,h*.25,0,7); g.fillStyle='#e8702a'; g.fill(); }
+  }
+  // 番号と種類
+  S.spaces.forEach((sp, i) => {
+    if (!sp.cells.length) return;
+    const top = sp.cells.reduce((m,c)=> (c[0]+c[1] < m[0]+m[1] ? c : m));
+    const [x,y] = P(top[0]+.5, top[1]+.5); const fs = Math.max(10, sc*.34);
+    const t = `${i+1}${sp.kind ? ' ' + sp.kind : ''}`;
+    g.font = `bold ${fs}px system-ui`; g.textAlign='center'; g.textBaseline='middle';
+    const w = g.measureText(t).width + 8;
+    g.fillStyle='rgba(251,248,240,.9)'; g.fillRect(x-w/2, y-sc*.5-fs*.6, w, fs*1.2);
+    g.fillStyle=C.ink; g.fillText(t, x, y-sc*.5);
+  });
+  lab(E.start, 'S'); lab(E.goal, 'G');
+  if (hover && inBox(...hover)) cellFill(...hover, C.hover, C.ink, 1);
+}
+
+// ---- 操作 ----
+let msgTimer;
+function say(t){ $('msg').textContent = t; clearTimeout(msgTimer); if (t) msgTimer = setTimeout(()=>$('msg').textContent='', 2500); }
+function commit(){ save(); ui(); draw(); }
+
+function newSpace(){ snap(); curSpace = { kind:'', note:'', cells:[] }; S.spaces.push(curSpace); setTool('space'); commit(); }
+function paint(a,b){
+  if (!inBox(a,b)) return;
+  if (tool==='space'){
+    const other = spaceAt(a,b);
+    if (other && other !== curSpace){ curSpace = other; return 'select'; }
+    if (!curSpace) { curSpace = { kind:'', note:'', cells:[] }; S.spaces.push(curSpace); }
+    if (!curSpace.cells.some(c=>c[0]===a&&c[1]===b)) curSpace.cells.push([a,b]);
+  } else if (tool==='bld' || tool==='water'){
+    const k = blockAt(a,b);
+    if (k) k.type = tool; else S.blocks.push({a,b,type:tool});
+  } else if (tool==='erase'){
+    // 上に描かれている物から消す:点・カメラ → 矢印 → カメラ空間のマス → 障害物
+    let i = S.marks.findIndex(m=>m.a===a&&m.b===b); if (i>=0){ S.marks.splice(i,1); return; }
+    i = S.arrows.findIndex(ar=>ar.pts.some(c=>c[0]===a&&c[1]===b)); if (i>=0){ S.arrows.splice(i,1); return; }
+    const sp = spaceAt(a,b);
+    if (sp){ sp.cells = sp.cells.filter(c=>!(c[0]===a&&c[1]===b)); if (!sp.cells.length){ S.spaces.splice(S.spaces.indexOf(sp),1); if (curSpace===sp) curSpace=null; } return; }
+    i = S.blocks.findIndex(k=>k.a===a&&k.b===b); if (i>=0) S.blocks.splice(i,1);
+  }
+}
+function tapArrow(a,b){
+  if (!inBox(a,b)) return;
+  if (!draft) draft = { type: tool, pts: [] };
+  const last = draft.pts[draft.pts.length-1];
+  if (last && last[0]===a && last[1]===b) { finishArrow(); return; }
+  if (tool==='solid'){
+    const sp = spaceAt(a,b);
+    if (!sp) { say('実線はカメラ空間の中だけに引けます'); return; }
+    if (draft.pts.length){ const sp0 = spaceAt(...draft.pts[0]); if (sp0 !== sp){ say('実線は1つのカメラ空間の中だけに引けます'); return; } }
+  }
+  draft.pts.push([a,b]); ui(); draw();
+}
+function finishArrow(){
+  if (draft && draft.pts.length >= 2){ snap(); S.arrows.push(draft); }
+  else if (draft) say('矢印は2マス以上');
+  draft = null; commit();
+}
+function setTool(t){ if (draft) finishArrow(); tool = t; ui(); draw(); }
+
+let dragging = false, dragTouched = null;
+cv.addEventListener('pointerdown', e => {
+  const r = cv.getBoundingClientRect(), c = toCell(e.clientX-r.left, e.clientY-r.top);
+  if (['solid','wave','dash'].includes(tool)) { tapArrow(...c); return; }
+  if (!inBox(...c)) return;
+  if (tool==='mark' || tool==='cam'){
+    snap(); const i = S.marks.findIndex(m=>m.a===c[0]&&m.b===c[1]&&m.type===tool);
+    if (i>=0) S.marks.splice(i,1); else S.marks.push({a:c[0],b:c[1],type:tool});
+    commit(); return;
+  }
+  snap(); const res = paint(...c);
+  if (res==='select'){ undo.pop(); commit(); return; }
+  dragging = true; dragTouched = new Set([key(...c)]); cv.setPointerCapture(e.pointerId); commit();
+});
+cv.addEventListener('pointermove', e => {
+  const r = cv.getBoundingClientRect(), c = toCell(e.clientX-r.left, e.clientY-r.top);
+  if (!hover || hover[0]!==c[0] || hover[1]!==c[1]) { hover = c; if (!dragging) draw(); }
+  if (dragging && !dragTouched.has(key(...c))){ dragTouched.add(key(...c)); if (paint(...c)!=='select') { save(); draw(); } }
+});
+const endDrag = () => { if (dragging){ dragging=false; commit(); } };
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointerleave', () => { hover = null; if (!dragging) draw(); });
+cv.addEventListener('dblclick', () => { if (draft) finishArrow(); });
+
+document.addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if (e.key==='Enter') finishArrow();
+  else if (e.key==='Escape'){ draft=null; ui(); draw(); }
+  else if (e.key.toLowerCase()==='n') newSpace();
+  else { const t = TOOLS.find(t=>t[2]===e.key); if (t) setTool(t[0]); }
+});
+
+function doUndo(){ if (draft){ draft=null; ui(); draw(); return; } if (!undo.length) return; redo.push(JSON.stringify(S)); restore(undo.pop()); curSpace=null; commit(); }
+function doRedo(){ if (!redo.length) return; undo.push(JSON.stringify(S)); restore(redo.pop()); curSpace=null; commit(); }
+
+// ---- パネル ----
+$('tools').innerHTML = TOOLS.map(([id,name,k]) => `<button data-t="${id}">${name}<small>${k}</small></button>`).join(' ');
+$('tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.t); });
+$('kind').innerHTML = '<option value="">(種類)</option>' + KINDS.map(k=>`<option>${k}</option>`).join('');
+function ui(){
+  document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.t===tool));
+  $('spaceRow').style.display = tool==='space' ? '' : 'none';
+  $('arrowRow').style.display = ['solid','wave','dash'].includes(tool) ? '' : 'none';
+  $('arrowInfo').textContent = draft ? `${draft.pts.length}マス。同じマスをもう一度タップでも決定` : 'マスを順にタップ';
+  const i = curSpace ? S.spaces.indexOf(curSpace) : -1;
+  $('spaceInfo').textContent = i>=0 ? `${i+1}を編集中` : '(マスを塗ると始まる)';
+  $('kind').disabled = $('spaceNote').disabled = i<0;
+  $('kind').value = curSpace ? curSpace.kind : ''; $('spaceNote').value = curSpace ? curSpace.note||'' : '';
+  $('stageSel').innerHTML = store.stages.map((s,j)=>`<option value="${j}">${s.name||'(名前なし)'}</option>`).join('');
+  $('stageSel').value = store.stages.indexOf(S);
+  if (document.activeElement !== $('name')) $('name').value = S.name;
+  if (document.activeElement !== $('note')) $('note').value = S.note;
+  $('size').value = S.size; $('flow').value = S.flow;
+}
+$('bSpace').onclick = newSpace;
+$('kind').onchange = () => { if (curSpace){ snap(); curSpace.kind = $('kind').value; commit(); } };
+$('spaceNote').onchange = () => { if (curSpace){ snap(); curSpace.note = $('spaceNote').value; commit(); } };
+$('name').oninput = () => { S.name = $('name').value; save(); $('stageSel').options[$('stageSel').selectedIndex].text = S.name||'(名前なし)'; };
+$('note').oninput = () => { S.note = $('note').value; save(); };
+$('size').onchange = () => { snap(); S.size = +$('size').value; commit(); };
+$('flow').onchange = () => { snap(); S.flow = $('flow').value; commit(); };
+$('bFinish').onclick = finishArrow; $('bCancel').onclick = () => { draft=null; ui(); draw(); };
+$('bUndo').onclick = doUndo; $('bRedo').onclick = doRedo;
+$('bClear').onclick = () => { if (!confirm('このステージの絵を全部消しますか?(1つ戻すで戻せます)')) return; snap(); Object.assign(S,{spaces:[],marks:[],arrows:[],blocks:[]}); curSpace=null; commit(); };
+const switchTo = s => { S = s; store.cur = store.stages.indexOf(s); curSpace=null; draft=null; undo=[]; redo=[]; commit(); };
+$('stageSel').onchange = () => switchTo(store.stages[+$('stageSel').value]);
+$('bNew').onclick = () => { const s = blank(`ステージ ${store.stages.length+1}`); store.stages.push(s); switchTo(s); };
+$('bDup').onclick = () => { const s = JSON.parse(JSON.stringify(S)); s.name += ' の複製'; store.stages.push(s); switchTo(s); };
+$('bDel').onclick = () => { if (!confirm(`「${S.name}」を削除しますか?(戻せません)`)) return;
+  store.stages.splice(store.stages.indexOf(S),1); if (!store.stages.length) store.stages.push(blank('ステージ 1')); switchTo(store.stages[0]); };
+$('bIO').onclick = () => { $('ioText').value = JSON.stringify(S); $('io').style.display='flex'; };
+$('ioClose').onclick = () => $('io').style.display='none';
+$('ioCopy').onclick = async () => { $('ioText').select(); try { await navigator.clipboard.writeText($('ioText').value); say('コピーしました'); } catch { document.execCommand('copy'); } };
+const parseIO = () => { try { const o = JSON.parse($('ioText').value); return Object.assign(blank(), o); } catch { alert('読み込めませんでした(文字の形が違います)'); return null; } };
+$('ioLoad').onclick = () => { const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
+$('ioAdd').onclick = () => { const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
+
+new ResizeObserver(draw).observe($('stage'));
+ui(); draw();
+</script>
+</body></html>
