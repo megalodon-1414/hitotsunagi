@@ -59,7 +59,7 @@ label{display:inline-flex;align-items:center;gap:4px}
       <button id="bClear">全部消す</button><button id="bRoughClear">下書きを消す</button><button id="bIO">書き出し・読み込み</button></div>
     <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
       <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
-    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/下書きは灰色で塗るだけ(塗ったマスから始めると消せる)/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
+    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/下書きは灰色で塗るだけ(塗ったマスから始めると消せる)/建物・水は、同じマスをもう一度押すと奥⇄手前が変わる/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
   </div>
 </div>
 <button id="upd" style="display:none;position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:6;background:#2b2a27;color:#e9e4d8;box-shadow:0 2px 8px rgba(0,0,0,.25)">新しい版があります。押すと読み込み直す</button>
@@ -240,15 +240,16 @@ function draw(){
   for (const [a,b] of S.rough) cellFill(a,b,'rgba(43,42,39,.22)',null);
   const E = ends();
   cellFill(...E.start, C.start, null); cellFill(...E.goal, C.goal, null);
-  // 障害物(立方体。奥から順に)
-  for (const k of S.blocks.slice().sort((p,q)=>(p.a+p.b)-(q.a+q.b))){
+  // 障害物(立方体。奥から順に)。奥の物はカメラ空間より先に、手前の物(front)は後に描く
+  const drawBlocks = front => { for (const k of S.blocks.filter(k=>!!k.front===front).sort((p,q)=>(p.a+p.b)-(q.a+q.b))){
     const {a,b} = k, w = k.type==='water';
     g.save(); if (w) g.globalAlpha = .75;
     poly([P(a,b+1,0),P(a+1,b+1,0),P(a+1,b+1,1),P(a,b+1,1)], w?'#5d9bc6':'#6f767e', w?C.waterL:'#565c63', 1);   // 左手前の面
     poly([P(a+1,b,0),P(a+1,b+1,0),P(a+1,b+1,1),P(a+1,b,1)], w?'#4f8fbd':'#565c63', w?C.waterL:'#565c63', 1);   // 右手前の面
     poly([P(a,b,1),P(a+1,b,1),P(a+1,b+1,1),P(a,b+1,1)], w?C.water:C.bld, w?C.waterL:'#565c63', 1);             // 上の面
     g.restore();
-  }
+  } };
+  drawBlocks(false);
   // カメラ空間の壁と天井(薄く)。奥の壁は、同じ空間のマスと接していない奥の辺にだけ立つ
   S.spaces.forEach((sp, i) => {
     const col = LAYER[i % LAYER.length], set = new Set(sp.cells.map(c=>key(...c)));
@@ -283,6 +284,7 @@ function draw(){
     for (const c of sp.cells.filter(upper)){ const q = rh(...c); g.moveTo(...q[0]); q.slice(1).forEach(p=>g.lineTo(...p)); g.closePath(); }
     g.stroke(); g.setLineDash([]);
   });
+  drawBlocks(true);
   // スタート・ゴールの文字
   const lab = (c, t) => { const p = ctr(...c); g.fillStyle=C.ink; g.font=`bold ${Math.max(10,sc*.38)}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(t, p[0], p[1]); };
   // 階段・梯子(奥から順に)
@@ -327,7 +329,7 @@ function say(t){ $('msg').textContent = t; clearTimeout(msgTimer); if (t) msgTim
 function commit(){ save(); ui(); draw(); }
 
 function newSpace(){ snap(); curSpace = { kind:'', note:'', cells:[], cams:[] }; S.spaces.push(curSpace); setTool('space'); commit(); }
-function paint(a,b){
+function paint(a,b,first){
   if (!inBox(a,b)) return;
   if (tool==='space'){
     const other = spaceAt(a,b);
@@ -340,7 +342,8 @@ function paint(a,b){
     if (roughErase) { if (k>=0) S.rough.splice(k,1); } else if (k<0) S.rough.push([a,b]);
   } else if (tool==='bld' || tool==='water'){
     const k = blockAt(a,b);
-    if (k) k.type = tool; else S.blocks.push({a,b,type:tool});
+    // 同じ種類の物をもう一度押すと、奥 ⇄ 手前(カメラ空間より前に描く)が切り替わる
+    if (k && k.type===tool) { if (first) k.front = !k.front; } else if (k) k.type = tool; else S.blocks.push({a,b,type:tool});
   } else if (tool==='erase'){
     // 上に描かれている物から消す:点・カメラ → 矢印 → カメラ空間のマス → 障害物
     const inCell = (i,j) => cellsAtPt(i,j).some(c=>c[0]===a&&c[1]===b);   // 点が、このマスの中か線の上にある
@@ -434,7 +437,7 @@ function act(e){
     commit(); return;
   }
   roughErase = tool==='rough' && S.rough.some(q=>q[0]===c[0]&&q[1]===c[1]);
-  snap(); const res = paint(...c);
+  snap(); const res = paint(...c, true);
   if (res==='select'){ undo.pop(); commit(); return; }
   dragging = true; dragTouched = new Set([key(...c)]); commit();
 }
@@ -521,7 +524,7 @@ const parseIO = () => { try { const o = JSON.parse($('ioText').value); return mi
 $('ioLoad').onclick = () => { const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
 $('ioAdd').onclick = () => { const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
 
-const VERSION = '2026-12-17 #45';   // 直したら書き換える
+const VERSION = '2026-12-17 #46';   // 直したら書き換える
 $('ver').textContent = VERSION;
 // 新しい版の確かめ(ホーム画面に追加したページは、古い版を覚えたままになりやすいので)。
 // 開いたときと、画面に戻ってきたときに、公開ページの版を見に行く。描いた物はブラウザに残るので、読み込み直しても消えない。
