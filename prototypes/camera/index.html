@@ -28,7 +28,7 @@ input[type=range]{flex:1;min-width:120px}
   <div class="row" id="landrow"><span id="landl">踊り場へ入る向き</span><span id="land"></span></div>
   <div class="row" id="morerow"><span>階段の先</span><span id="more"></span></div>
   <div class="row"><span>映像</span><span id="pmode"></span><span style="margin-left:8px">人物</span><span id="psz"></span></div>
-  <div class="row"><span>箱庭</span><span id="size"></span></div>
+  <div class="row"><span>箱庭</span><span id="size"></span><span style="margin-left:8px">手前の壁</span><span id="fw"></span></div>
   <div id="status"></div>
 </div>
 <script>
@@ -39,7 +39,7 @@ input[type=range]{flex:1;min-width:120px}
 // ・描画は 2D(計算した点を結んで塗る)。3D の部品は使わない(0035)
 const q = new URLSearchParams(location.search);
 let ps = +(q.get('ps') || .6), mode = q.get('cam') || 'persp', motif = q.get('motif') || 'sq', fov = +(q.get('fov') || 100), act = q.get('act') || 'move';
-let back = +(q.get('back') || 0), landIn = q.get('land') || 's', stairMore = q.get('more') !== '0';
+let back = +(q.get('back') || 0), landIn = q.get('land') || 's', stairMore = q.get('more') !== '0', frontWall = q.get('fw') || 'low';
 let N = +(q.get('box') || 8), din = q.get('in') || 'R', dout = q.get('out') || 'L';
 const FLOOR = 0.16, WALL = 0.12, K = Math.sqrt(3)/2;
 const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756', cap:'#fbf8f0', hero:'#e8702a', cam:'#2b2a27', jamb:'#7a4c40' };
@@ -58,7 +58,7 @@ function doorShape(m) {
   if (m === 'sq') return [[-b/2,0],[-w/2,h],[w/2,h],[b/2,0]];
   if (m === 'dia') return [[-b/2,0],[-w/2,h-r],[0,h],[w/2,h-r],[b/2,0]];
   const cy = h-r, d = Math.hypot(b/2, cy), tl = Math.atan2(-cy, -b/2) - Math.acos(r/d) + 2*Math.PI, tr = Math.PI - tl, pts = [[-b/2,0]];
-  for (let i = 0; i <= 18; i++) { const t = tl + (tr-tl)*i/18; pts.push([r*Math.cos(t), cy + r*Math.sin(t)]); }
+  for (let i = 0; i <= 48; i++) { const t = tl + (tr-tl)*i/48; pts.push([r*Math.cos(t), cy + r*Math.sin(t)]); }
   return pts.concat([[b/2,0]]);
 }
 // 出入口の形を、真ん中の線で左と右に分ける
@@ -68,7 +68,7 @@ function splitShape(shape) { const L = [], R = [];
     if (nx && p[0] < -1e-9 && nx[0] > 1e-9) { const t = -p[0]/(nx[0]-p[0]), m = [0, p[1]+(nx[1]-p[1])*t]; L.push(m); R.push(m); } });
   return [L, R]; }
 // ---- 場面(画面なしで決まるもの) ----
-const CORNER = { dia:.16, circ:.22, steps:16 }, STEPS = 8, RUN0 = -.5, RUN = .88;   // 階段:8段。奥の1マスに収める。手前の1マスは踊り場(ただの床)
+const CORNER = { dia:.16, circ:.22, steps:32 }, STEPS = 8, RUN0 = -.5, RUN = .88;   // 階段:8段。奥の1マスに収める。手前の1マスは踊り場(ただの床)
 const keyOf = v => Object.keys(DIRS).find(k => DIRS[k][0] === v[0] && DIRS[k][1] === v[1]);
 const landVec = (k, d) => (k === 'a' ? [-d[1], d[0]] : k === 'b' ? [d[1], -d[0]] : d).map(v => v || 0);
 function scene() {
@@ -100,7 +100,7 @@ function scene() {
     return { ...base, I, O, h:n/2 }; });
   const shape = doorShape(motif), [shL, shR] = splitShape(shape), NRM = { R:[0,1], L:[1,0], r:[-1,0], l:[0,-1] };
   const walls = cg.map((A, i) => { const B = cg[(i+1)%4], side = A.s[1], a = A.I[A.I.length-1], b = B.I[0], n = NRM[side], dv = u([b[0]-a[0], b[1]-a[1]]);
-    const wl = { side, n, a, b, qa:A.O[A.O.length-1], qb:B.O[0], from:A, to:B };
+    const wl = { side, n, a, b, dv, qa:A.O[A.O.length-1], qb:B.O[0], from:A, to:B };
     if (side in doors) { const c = side==='R'||side==='l' ? [doors[side].cell[0], a[1]] : [a[0], doors[side].cell[1]], sill = zf+doors[side].raise;
       // 壁の上の点:u は出入口の中心からの横の位置、z は高さ。ua〜ub の範囲で半分を作る(箱庭では、壁を伸ばした分まで含める)
       wl.halves = (ua, ub) => { const to3 = (h, z) => [c[0]+dv[0]*h, c[1]+dv[1]*h, z], out = q => [q[0]-n[0]*W, q[1]-n[1]*W, q[2]];
@@ -116,11 +116,12 @@ function scene() {
   if (act === 'fall' || act === 'land') { const gd = act === 'fall' ? d : [-d[0],-d[1]], gp = [-gd[1], gd[0]], pt = (l, w) => [mid[0]+gd[0]*l+gp[0]*w, mid[1]+gd[1]*l+gp[1]*w], ch = .3;
     floor = motif === 'sq' ? [pt(-.5,-.5), pt(.5,-.5), pt(.5,.5), pt(-.5,.5)]
       : motif === 'dia' ? [pt(-.5,-.5), pt(.5-ch,-.5), pt(.5,-.5+ch), pt(.5,.5-ch), pt(.5-ch,.5), pt(-.5,.5)]
-      : [pt(-.5,-.5), ...Array.from({length:25}, (_,i) => { const t = -Math.PI/2+Math.PI*i/24; return pt(.5*Math.cos(t), .5*Math.sin(t)); }), pt(-.5,.5)];
-    if (act === 'fall') hole = motif === 'sq' ? [pt(-.19,-.19), pt(.19,-.19), pt(.19,.19), pt(-.19,.19)] : motif === 'dia' ? [pt(-.27,0), pt(0,-.27), pt(.27,0), pt(0,.27)]
-      : Array.from({length:24}, (_,i) => pt(.21*Math.cos(i/24*6.283), .21*Math.sin(i/24*6.283))); }
+      : [pt(-.5,-.5), ...Array.from({length:65}, (_,i) => { const t = -Math.PI/2+Math.PI*i/64; return pt(.5*Math.cos(t), .5*Math.sin(t)); }), pt(-.5,.5)];
+    if (act === 'fall') hole = motif === 'sq' ? [pt(-.25,-.25), pt(.25,-.25), pt(.25,.25), pt(-.25,.25)] : motif === 'dia' ? [pt(-.34,0), pt(0,-.34), pt(.34,0), pt(0,.34)]
+      : Array.from({length:64}, (_,i) => pt(.27*Math.cos(i/64*6.2832), .27*Math.sin(i/64*6.2832))); }
   const ledge = act === 'fall' || act === 'land', doorSide = act === 'fall' ? IN : din;
   const openSide = act === 'stairs' ? din : null; walls.forEach(wl => { wl.open = wl.side === openSide || (ledge && wl.side !== doorSide); });   // 階段:登る先の壁は置かない。落ちる・着地:出入口の壁だけ
+  walls.forEach((wl, i) => { wl.ea = walls[(i+3)%4].open ? W : 0; wl.eb = walls[(i+1)%4].open ? W : 0; });   // 隣の壁がないときは、壁をマスの端まで伸ばす(すき間を作らない)
   const pd = [-d[1], d[0]], rect = (c, hw, hl) => [[-hl,-hw],[hl,-hw],[hl,hw],[-hl,hw]].map(([l,w]) => [c[0]+d[0]*l+pd[0]*w, c[1]+d[1]*l+pd[1]*w]);
   const hatch = null;   // 天井の穴
   const steps = [];   // 階段:進む向きに STEPS 段。登る先に壁はない(階段が続く)
@@ -138,7 +139,7 @@ function scene() {
   const go = (p, speed=1.1, air=false, face=null) => kf.push({ p, speed, air, face });
   if (act === 'stairs') { const lc = md(-1); go([lc[0]-lv[0]*1.7, lc[1]-lv[1]*1.7, 0]); go([...lc, 0]); go(P3(RUN0-.05)); for (let j = 0; j < STEPS+10; j++) go(P3(RUN0+RUN*(j+.5)/STEPS, (j+1)/STEPS), .8); }   // 部屋を出ても、そのまま登り続ける
   else if (act === 'ladder') { const foot = [mid[0]+lv[0]*.17, mid[1]+lv[1]*.17]; go(P3(-1.7)); go(P3(0)); go([...foot, 0]); go([...foot, 2.1], .7, true); }
-  else if (act === 'fall') { go(P3(-1.7)); go(P3(-.27)); go(P3(0), 1.1, true); go(P3(0,-1.7), 3, true); }   // 床の真ん中の穴から、まっすぐ下へ
+  else if (act === 'fall') { go(P3(-1.7)); go(P3(-.34)); go(P3(0), 1.1, true); go(P3(0,-1.7), 3, true); }   // 床の真ん中の穴から、まっすぐ下へ
   else if (act === 'land') { go(P3(0,1.7), 1, true); go(P3(0,0), 3, true); go(P3(0,0), .01, false); go(P3(1.7)); }   // 真上から、張り出した床の真ん中へ
   else if (act === 'jump') { go(P3(-1.7)); go(P3(-.1), 1.5); go(P3(.5,.1), 1.8, true); go(P3(1.2,0), 1.8, true); go(P3(1.5,-.5), 2.4, true); }
   else if (act === 'jland') { go(P3(-1.3,.05), 1, true); go(P3(-.7,.1), 1.8, true); go(P3(0,0), 1.8, true); go(P3(1.7)); }
@@ -260,6 +261,14 @@ function drawBox(S, A){
   if (A && S.openSide) { const wl = S.walls.find(w => w.open); if ((A.x-wl.a[0])*wl.n[0]+(A.y-wl.a[1])*wl.n[1] < -.15) A = null; }   // 階段の先へ出た人物は、箱庭では描かない
   const pf = A && isFront(A.x, A.y);
   pre.forEach(f=>f()); if (A && !pf) piece2d(A, zf); post.forEach(f=>f());
+  // 手前の壁:下の方だけ描き、上へ行くほど消す(映像には映る壁が、箱庭にもあると分かるように。中の動きは隠さない)
+  if (frontWall === 'low') S.walls.forEach(wl => { if (wl.open || wl.side === 'L' || wl.side === 'R') return;
+    const HH = .45, NB = 14, col = wl.side === 'l' ? C.side : C.sideD, ea = wl.from.plain ? WALL : 0, eb = wl.to.plain ? WALL : 0, sh = q => [q[0]-wl.n[0]*WALL, q[1]-wl.n[1]*WALL, q[2]];
+    const A0 = [wl.a[0]-wl.dv[0]*ea, wl.a[1]-wl.dv[1]*ea], B0 = [wl.b[0]+wl.dv[0]*eb, wl.b[1]+wl.dv[1]*eb];
+    const list = wl.halves ? wl.halves(wl.ua-ea, wl.ub+eb).map(h => h.ring) : [[[...A0,zf],[...B0,zf],[...B0,zt],[...A0,zt]]];
+    list.forEach(ring => { g.save(); g.beginPath(); pj(ring.map(sh)).forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])); g.closePath(); g.clip();
+      for (let k = 0; k < NB; k++) { const z0 = zf+HH*k/NB, z1 = zf+HH*(k+1)/NB+.004; g.globalAlpha = Math.pow(1-(k+.5)/NB, 1.4)*.95; poly(g, pj([[...A0,z0],[...B0,z0],[...B0,z1],[...A0,z1]].map(sh)), col, null); }
+      g.globalAlpha = 1; g.restore(); }); });
   S.cells.filter(c=>isFront(c.x,c.y)).sort((a,b)=>a.x+a.y-b.x-b.y).forEach(cellBox); if (pf) piece2d(A, zf);
   poly(g,hex,null,C.ink,2); g.restore();
 }
@@ -325,12 +334,19 @@ function drawCam(S, A, now){
   S.cells.filter(k => !nearSide([k.x+.5,k.y+.5,zf])).forEach(cellFade);
   const ladderTop = () => { const n = 8; for (let k = 0; k < n; k++) { const za = zt+(S.ladder.z1-zt)*k/n, zb = zt+(S.ladder.z1-zt)*(k+1)/n; ladderPart(za, zb, mix(C.ink,WHITE,ease(Math.min(1,(za+zb)/2-zt)))); } };
   S.more.map(b=>({ b, c:[(b.x0+b.x1)/2,(b.y0+b.y1)/2,zf] })).sort((a,b)=>hd(b.c)-hd(a.c)).forEach(m=>stepDraw(m.b, fade(m.c)));   // 階段の続き(部屋の外。白へ消える)
+  // 床の厚み:外まわりの縁と、穴の内側の面。カメラを向いているものだけ。床の上の面より先に描く
+  const slab = (ring, isHole) => ring.forEach((a, i) => { const b = ring[(i+1)%ring.length], m = [(a[0]+b[0])/2, (a[1]+b[1])/2]; let n = [-(b[1]-a[1]), b[0]-a[0]];
+    if (((m[0]-S.rc[0])*n[0]+(m[1]-S.rc[1])*n[1] < 0) !== isHole) n = [-n[0],-n[1]];
+    if ((pos[0]-a[0])*n[0]+(pos[1]-a[1])*n[1] <= 0) return; const l = Math.hypot(n[0],n[1])||1;
+    face([[...a,o.z],[...b,o.z],[...b,zf],[...a,zf]], mix('#aaa393', '#8d8677', Math.abs(n[0])/l), true); });
+  slab(S.floor, false); if (S.hole) slab(S.hole, true);
   person(p=>!p.inn && p.low && !p.near);   // 床より下にいる部品(落ちていく人物)だけは、床より先に描く
   // 2. 殻。内側から見ると面どうしは重ならないので、殻の中の順は要らない
   // 床は、床より上にある物を隠すことがない(カメラが床より上にあるから)。だから床は、外の人物よりも先に描く
   face(up3(S.floor,zf), FLOORC, true, S.hole && up3(S.hole,zf));   // 「落ちる」では、床の真ん中に穴
   // 出入口の厚みの面も同じ。人物は出入口の中心を通るので、カメラに見えている厚みの面が、人物を隠すことはない。だから外の人物より先に描く
-  const WH = S.walls.map(wl => wl.halves ? wl.halves(wl.ua, wl.ub) : null);
+  const WH = S.walls.map(wl => wl.halves ? wl.halves(wl.ua-wl.ea, wl.ub+wl.eb) : null);
+  const ends = wl => [[wl.a[0]-wl.dv[0]*wl.ea, wl.a[1]-wl.dv[1]*wl.ea], [wl.b[0]+wl.dv[0]*wl.eb, wl.b[1]+wl.dv[1]*wl.eb]];
   WH.forEach((hs, i) => hs && vis[i] && hs.forEach(h => face(h.jamb, C.jamb, C.jamb)));
   person(p=>!p.inn && !p.low && !p.near);
   if (ceilVis) face(up3(S.inner,zt), '#b3aa98', EDGE, S.hatch && up3(S.hatch,zt));   // 天井(梯子・着地では穴が開く)
@@ -339,10 +355,10 @@ function drawCam(S, A, now){
     cn.I.slice(0,-1).forEach((a, k) => { const b = cn.I[k+1]; let n = [-(b[1]-a[1]), b[0]-a[0]]; if ((S.rc[0]-a[0])*n[0]+(S.rc[1]-a[1])*n[1] < 0) n = [-n[0],-n[1]];
       if ((pos[0]-a[0])*n[0]+(pos[1]-a[1])*n[1] > 0) { if (!runp.length) runp.push(a); runp.push(b); } else flush(); }); flush(); });
   S.walls.forEach((wl, i) => { const col = WCOL[wl.side]; if (!vis[i] || wl.open) return;
-    if (!WH[i]) { face(surf([wl.a,wl.b],zf,zt), col, EDGE); return; }
+    if (!WH[i]) { face(surf(ends(wl),zf,zt), col, EDGE); return; }
     WH[i].forEach(h => { face(h.ring, col, col); }); });
   if (S.openTop) S.walls.forEach((wl, i) => { if (!vis[i] || wl.open) return; const NB = 28;   // 梯子:天井の代わりに、壁が上へ続き、白へ消える
-    for (let k = 0; k < NB; k++) face(surf([wl.a,wl.b], zt+k/NB, zt+(k+1)/NB), mix(WCOL[wl.side], WHITE, ease((k+.5)/NB)), true); });
+    for (let k = 0; k < NB; k++) face(surf(ends(wl), zt+k/NB, zt+(k+1)/NB), mix(WCOL[wl.side], WHITE, ease((k+.5)/NB)), true); });
   S.cells.filter(k => nearSide([k.x+.5,k.y+.5,zf])).forEach(cellFade);
   if (S.moving) S.walls.forEach((wl, i) => { if (!vis[i]) return; for (let k = 0; k < 4; k++) { const z = zf + (((k/4 - S.moving*now/1400) % 1) + 1) % 1 * (zt-zf); line([[...wl.a,z],[...wl.b,z]], 'rgba(255,255,255,.35)', .02); } });   // 昇降機:壁の線が流れる
   // 3. 部屋の中。遠い順。階段は、いつも人物より先に描く(人物が上)。人物より後に描くのは、人物よりカメラに近い梯子だけ
@@ -369,6 +385,7 @@ function ui(){
   $('dout').style.display = $('doutl').style.display = mv ? '' : 'none';
   choice($('motif'), [['sq','四角'],['circ','丸'],['dia','ひし形']], motif, v=>motif=v);
   choice($('size'), [6,7,8].map(n=>[n,`${n}×${n}`]), N, v=>N=v);
+  choice($('fw'), [['low','下だけ'],['none','なし']], frontWall, v=>frontWall=v);
   choice($('psz'), [[1,'大'],[.75,'中'],[.6,'小']], ps, v=>ps=v);
   choice($('pmode'), [['persp','透視'],['ortho','平行']], mode, v=>mode=v);
   $('fov').value=fov; $('fovl').textContent=`画角 ${fov}°(35mm換算 約${Math.round(18/Math.tan(fov/2*Math.PI/180))}mm)`;
