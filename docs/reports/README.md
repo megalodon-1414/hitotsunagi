@@ -20,9 +20,11 @@
 
 | 名前 | 会話 | 主に触る所 |
 |---|---|---|
-| `setup` | リポジトリを作った会話(claude.ai) | 全体(最初の1回だけ) |
+| `setup` | リポジトリを作った会話(claude.ai)。2026-12-16 から `camera` | 全体(最初の1回だけ) |
+| `camera` | カメラ空間の見え方と、新しいカメラ空間(`handoff/camera.md`) | `prototypes/camera/`、`spec/screen.md` |
+| `stage` | 遊べるゲームにする、ステージを作る(`handoff/stage.md`) | `src/`、`prototypes/routes/` |
 | `hq` | 司令塔(claude.ai) | `plan.md`、`backlog.md`、`reports/` |
-| `design` | ゲームデザインと接続表(claude.ai) | `spec/rules.md`、`spec/connections.md`、`spec/drawing.md` |
+| `design` | ゲームデザインと接続表。司令塔を兼ねる(`handoff/design.md`) | `spec/`、`plan.md`、`backlog.md` |
 | `look` | 見た目(claude.ai) | `spec/screen.md`、アートスタイル |
 | `research` | 調べもの(claude.ai) | `research/` |
 | `task-…` | `plan.md` の作業(Claude Code)。例:`task-1` は試-1 | `src/`、`tools/` など、作業に書いてある所 |
