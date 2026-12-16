@@ -57,12 +57,20 @@ function places() { const d = DIRS[dir], pd = [-d[1], d[0]], zA = pair === 'fall
   else if (pair === 'sw') { bc = add(a0, d, len+1); bz = zA+1+len; } else if (pair === 'fall') { bc = a0; bz = zA-1-len; } else bc = add(a0, d, 2);
   const cl = v => Math.max(0, Math.min(N-1, v)), bi = add(add(bc, pd, pair === 'fall' ? 3 : 2), d, pair === 'fall' ? 0 : 1).map(cl);
   return { d, A, Bc:{ x:bc[0], y:bc[1], z:bz }, Bi:{ x:bi[0], y:bi[1], z:bz } }; }
-// 通路:port は { c:最初のマス, v:向き, kind:'flat'|'up' }。限界まで伸ばしたマスの列を返す。
-// 限界は、箱庭の枠(見た目の六角形)。マスが少しでも枠の中に見える間は伸ばし、はみ出した分は枠で切り抜く
-const seenInFrame = (x, y, z, h) => Math.max(x, y, z) - Math.min(x+1, y+1, z+h) < N;
-function run(port, blocked, max = 40) { const out = []; let { x, y, z } = port.c;
-  for (let k = 0; k < max; k++) { if (!seenInFrame(x, y, z, port.kind === 'up' ? 1+FLOOR : .4) || blocked(x, y, z)) break;
-    out.push({ x, y, z, kind:port.kind, v:port.v }); x += port.v[0]; y += port.v[1]; if (port.kind === 'up') z += 1; }
+// 通路:port は { c:最初のマス, v:向き, kind:'flat'|'up' }。箱庭の枠(見た目の六角形)に当たるまで伸ばしたマスの列を返す。
+// 枠での切れ方:手前へ伸びる通路は、枠の所で切り、断面を見せる(f:最後のマスの長さ、cut:断面を描く)。
+//             奥へ伸びる通路は、枠の中に収まる最後のマスで止める(マスの形のまま切れる)
+const wallH = () => style === 'floor' ? 0 : style === 'low' ? .22 : 1-FLOOR;
+const inFrame = (x0, x1, y0, y1, z0, z1) => { for (const x of [x0,x1]) for (const y of [y0,y1]) for (const z of [z0,z1]) if (Math.max(x,y,z)-Math.min(x,y,z) > N+1e-6) return false; return true; };
+function run(port, blocked, max = 40) { const out = []; let { x, y, z } = port.c, byFrame = false;
+  const up = port.kind === 'up', front = port.v[0]+port.v[1] > 0, ax = port.v[0] !== 0, h = up ? 1+FLOOR : FLOOR+wallH();
+  for (let k = 0; k < max; k++) { if (blocked(x, y, z)) break;
+    if (inFrame(x, x+1, y, y+1, z, z+h)) { out.push({ x, y, z, kind:port.kind, v:port.v }); x += port.v[0]; y += port.v[1]; if (up) z += 1; continue; }
+    byFrame = true;
+    if (front && !up) { let lo = 0, hi = 1; for (let i = 0; i < 20; i++) { const f = (lo+hi)/2; (ax ? inFrame(x, x+f, y, y+1, z, z+h) : inFrame(x, x+1, y, y+f, z, z+h)) ? lo = f : hi = f; }   // 枠に当たる所まで
+      if (lo > .02) out.push({ x, y, z, kind:port.kind, v:port.v, f:lo }); }
+    break; }
+  if (byFrame && front && !up && out.length) out[out.length-1].cut = true;
   return out; }
 function ports(S, role, d) { const o = S.o, act = S.opt.act, m = k => ({ x:o.x+d[0]*k, y:o.y+d[1]*k, z:o.z }), back = [-d[0], -d[1]], P = {};
   if (act === 'stairs') { P.in = { c:m(-2), v:back, kind:'flat' }; P.out = { c:{ ...m(1), z:o.z+1 }, v:d, kind:'up' }; }
@@ -80,10 +88,12 @@ function corridorCell(c, pal) { const base = { ...C, ...(pal || {}) }, pale = em
   if (c.kind === 'up') { const fwd = c.v[0]+c.v[1] > 0, order = [...Array(STEPS).keys()]; if (!fwd) order.reverse();   // 階段の続き:1マスで1段ぶん上がる
     for (const i of order) { const a = fwd ? i/STEPS : 1-(i+1)/STEPS, z1 = c.z+FLOOR+(i+1)/STEPS, b = { x0:c.x+.12, x1:c.x+.88, y0:c.y+.12, y1:c.y+.88, z0:z1-2/STEPS, z1 };
       if (alongY) { b.y0 = c.y+a; b.y1 = b.y0+1/STEPS; } else { b.x0 = c.x+a; b.x1 = b.x0+1/STEPS; } box(b, top, sd, sdD); } return; }
-  box({ x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+1, z0:c.z, z1:c.z+FLOOR }, top, sd, sdD);
-  if (style === 'floor') return; const z0 = c.z+FLOOR, h = style === 'low' ? .22 : 1-FLOOR;
+  const f = c.f ?? 1, cutC = col('jambBox'), L = c.cut && alongY ? cutC : sd, R = c.cut && !alongY ? cutC : sdD;   // 断面は、出入口の厚みと同じ濃い色
+  const span = b => alongY ? { ...b, y1:b.y0+(b.y1-b.y0)*(b.y0 === c.y ? f : 1) } : { ...b, x1:b.x0+(b.x1-b.x0)*(b.x0 === c.x ? f : 1) };
+  box(span({ x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+1, z0:c.z, z1:c.z+FLOOR }), top, L, R);
+  if (style === 'floor') return; const z0 = c.z+FLOOR, h = wallH();
   const wall = near => alongY ? { x0:near ? c.x+1-WALL : c.x, x1:near ? c.x+1 : c.x+WALL, y0:c.y, y1:c.y+1 } : { y0:near ? c.y+1-WALL : c.y, y1:near ? c.y+1 : c.y+WALL, x0:c.x, x1:c.x+1 };
-  box({ ...wall(false), z0, z1:z0+h }, cap, sd, sdD); if (style === 'low') box({ ...wall(true), z0, z1:z0+h }, cap, sd, sdD); }
+  box(span({ ...wall(false), z0, z1:z0+h }), cap, L, R); if (style === 'low') box(span({ ...wall(true), z0, z1:z0+h }), cap, L, R); }
 // 繋いだ後に、1人が通しで歩く道(マスの座標。z は足元の高さ)
 function route(pl, B) { const { d, A } = pl, ac = [A.x+.5, A.y+.5], bc = [B.x+.5, B.y+.5], za = A.z+FLOOR, zb = B.z+FLOOR, pt = (c, k, z, air=false) => ({ p:[...add(c, d, k), z], air });
   if (pair === 'ww') return [pt(ac,-1.7,za), pt(bc,1.7,zb)];
