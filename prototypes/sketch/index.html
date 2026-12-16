@@ -54,11 +54,12 @@ label{display:inline-flex;align-items:center;gap:4px}
       <span id="arrowInfo"></span>
       <button id="bFinish">決定<small>Enter</small></button><button id="bCancel">やめる<small>Esc</small></button>
     </div>
+    <div class="row"><span class="lbl">見る</span><button id="bZin">拡大 +</button><button id="bZout">縮小 −</button><button id="bZall">全体<small>F</small></button></div>
     <div class="row"><button id="bUndo">1つ戻す<small>Ctrl+Z</small></button><button id="bRedo">進む</button>
       <button id="bClear">全部消す</button><button id="bIO">書き出し・読み込み</button></div>
     <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
       <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
-    <div class="row" style="color:#6b675f">階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。</div>
+    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。</div>
   </div>
 </div>
 <div id="io">
@@ -75,7 +76,7 @@ const KINDS = ['歩く','曲がる','階段','梯子','扉','落ちる','着地'
 const TOOLS = [
   ['space','カメラ空間','1'],['mark','点','2'],['cam','カメラ','3'],
   ['solid','実線','4'],['wave','波線','5'],['dash','点線','6'],
-  ['bld','建物','7'],['water','水','8'],['stair','階段','0'],['ladder','梯子','-'],['erase','消す','9'],
+  ['bld','建物','7'],['water','水','8'],['stair','階段','0'],['ladder','梯子','-'],['erase','消す','9'],['pan','動かす','H'],
 ];
 const K = Math.sqrt(3)/2;
 const PT_TOOLS = ['cam','mark','solid','wave','dash'];   // 半分刻みの点に置く道具
@@ -225,8 +226,8 @@ function draw(){
   if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)) { cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); }
   g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,H);
   const n = N(), pad = 14;
-  sc = Math.min((W-pad*2)/(2*n*K), (H-pad*2-14)/(2*n));
-  org = [W/2, H/2 + 7];
+  sc = Math.min((W-pad*2)/(2*n*K), (H-pad*2-14)/(2*n)) * view.z;
+  org = [W/2 + view.x, H/2 + 7 + view.y];
   // 箱庭の見た目の六角形(道筋の試しと同じ。上の辺の帯は、ゴールの上に立つ壁のぶん)
   poly([P(-n,-n),P(0,-n),P(n,0),P(n,n),P(0,n),P(-n,0)], C.hex, C.cell, 1.5);
   // マス
@@ -368,7 +369,37 @@ function finishArrow(){
 function setTool(t){ if (draft) finishArrow(); tool = t; ui(); draw(); }
 
 let dragging = false, dragTouched = null;
+// ---- 拡大と移動。ホイール/2本指でつまむ=拡大、2本指で動かす・中ボタン・Space+ドラッグ・「動かす」=移動
+const view = { z:1, x:0, y:0 };
+const ptrs = new Map(); let panning = null, pinch = null, spaceHeld = false, pre = null;
+function zoomAt(px, py, ratio){
+  const r = cv.getBoundingClientRect(), z = Math.min(6, Math.max(1, view.z*ratio)), k = z/view.z;
+  const cx = px - r.width/2, cy = py - (r.height/2+7);
+  view.x = cx - (cx - view.x)*k; view.y = cy - (cy - view.y)*k; view.z = z;
+  if (z === 1) { view.x = 0; view.y = 0; }
+  clampView(); draw();
+}
+function clampView(){ const r = cv.getBoundingClientRect(), m = Math.max(r.width, r.height)*view.z/2;
+  view.x = Math.max(-m, Math.min(m, view.x)); view.y = Math.max(-m, Math.min(m, view.y)); }
+function resetView(){ view.z = 1; view.x = 0; view.y = 0; draw(); }
+// 1本目の指で描いてしまった分を、2本目が来たら取り消す
+function remember(){ pre = { S: JSON.stringify(S), n: undo.length, cur: S.spaces.indexOf(curSpace),
+  draft: draft && { type:draft.type, pts:draft.pts.map(p=>p.slice()), ok: draft.ok && draft.ok.map(sp=>S.spaces.indexOf(sp)) } }; }
+function revert(){ if (!pre) return; restore(pre.S); undo.length = Math.min(undo.length, pre.n); curSpace = S.spaces[pre.cur] || null;
+  draft = pre.draft && { type:pre.draft.type, pts:pre.draft.pts, ok: pre.draft.ok && pre.draft.ok.map(i=>S.spaces[i]) };
+  dragging = false; pre = null; commit(); }
+cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect();
+  zoomAt(e.clientX-r.left, e.clientY-r.top, Math.exp(-e.deltaY*0.0015)); }, { passive:false });
 cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2){ revert(); panning = null;
+    const [p, q] = [...ptrs.values()]; pinch = { d: Math.hypot(p[0]-q[0], p[1]-q[1]) || 1, m: [(p[0]+q[0])/2, (p[1]+q[1])/2] }; return; }
+  if (ptrs.size > 2) return;
+  if (e.button === 1 || spaceHeld || tool === 'pan'){ e.preventDefault(); panning = [e.clientX, e.clientY]; return; }
+  if (e.button !== 0) return;
+  remember(); act(e);
+});
+function act(e){
   const r = cv.getBoundingClientRect(), c = toCell(e.clientX-r.left, e.clientY-r.top);
   if (['solid','wave','dash'].includes(tool)) { tapArrow(...toCamPt(e.clientX-r.left, e.clientY-r.top)); return; }
   if (!inBox(...c)) return;
@@ -395,26 +426,37 @@ cv.addEventListener('pointerdown', e => {
   }
   snap(); const res = paint(...c);
   if (res==='select'){ undo.pop(); commit(); return; }
-  dragging = true; dragTouched = new Set([key(...c)]); cv.setPointerCapture(e.pointerId); commit();
-});
+  dragging = true; dragTouched = new Set([key(...c)]); commit();
+}
 cv.addEventListener('pointermove', e => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && ptrs.size >= 2){
+    const [p, q] = [...ptrs.values()], d = Math.hypot(p[0]-q[0], p[1]-q[1]) || 1, m = [(p[0]+q[0])/2, (p[1]+q[1])/2], r = cv.getBoundingClientRect();
+    view.x += m[0]-pinch.m[0]; view.y += m[1]-pinch.m[1];
+    zoomAt(m[0]-r.left, m[1]-r.top, d/pinch.d); pinch = { d, m }; return;
+  }
+  if (panning){ view.x += e.clientX-panning[0]; view.y += e.clientY-panning[1]; panning = [e.clientX, e.clientY]; clampView(); draw(); return; }
   const r = cv.getBoundingClientRect(), c = toCell(e.clientX-r.left, e.clientY-r.top);
   if (PT_TOOLS.includes(tool)){ const q = toCamPt(e.clientX-r.left, e.clientY-r.top); if (!hoverPt || q[0]!==hoverPt[0] || q[1]!==hoverPt[1]) { hoverPt = q; draw(); } return; }
   if (!hover || hover[0]!==c[0] || hover[1]!==c[1]) { hover = c; if (!dragging) draw(); }
   if (dragging && !dragTouched.has(key(...c))){ dragTouched.add(key(...c)); if (paint(...c)!=='select') { save(); draw(); } }
 });
-const endDrag = () => { if (dragging){ dragging=false; commit(); } };
+const endDrag = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) { panning = null; pre = null; }
+  if (dragging){ dragging=false; commit(); } };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+document.addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
 cv.addEventListener('pointerleave', () => { hover = null; hoverPt = null; if (!dragging) draw(); });
 cv.addEventListener('dblclick', () => { if (draft) finishArrow(); });
 
 document.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if (e.key===' '){ spaceHeld = true; e.preventDefault(); return; }
+  if (e.key.toLowerCase()==='f'){ resetView(); return; }
   if (e.key==='Enter') finishArrow();
   else if (e.key==='Escape'){ draft=null; ui(); draw(); }
   else if (e.key.toLowerCase()==='n') newSpace();
-  else { const t = TOOLS.find(t=>t[2]===e.key); if (t) setTool(t[0]); }
+  else { const t = TOOLS.find(t=>t[2].toLowerCase()===e.key.toLowerCase()); if (t) setTool(t[0]); }
 });
 
 function doUndo(){ if (draft){ draft=null; ui(); draw(); return; } if (!undo.length) return; redo.push(JSON.stringify(S)); restore(undo.pop()); curSpace=null; commit(); }
@@ -451,6 +493,8 @@ $('note').oninput = () => { S.note = $('note').value; save(); };
 $('size').onchange = () => { snap(); S.size = +$('size').value; commit(); };
 $('flow').onchange = () => { snap(); S.flow = $('flow').value; commit(); };
 $('bFinish').onclick = finishArrow; $('bCancel').onclick = () => { draft=null; ui(); draw(); };
+const zc = k => { const r = cv.getBoundingClientRect(); zoomAt(r.width/2, r.height/2, k); };
+$('bZin').onclick = () => zc(1.4); $('bZout').onclick = () => zc(1/1.4); $('bZall').onclick = resetView;
 $('bUndo').onclick = doUndo; $('bRedo').onclick = doRedo;
 $('bClear').onclick = () => { if (!confirm('このステージの絵を全部消しますか?(1つ戻すで戻せます)')) return; snap(); Object.assign(S,{spaces:[],marks:[],arrows:[],blocks:[],props:[]}); curSpace=null; commit(); };
 const switchTo = s => { S = s; store.cur = store.stages.indexOf(s); curSpace=null; draft=null; undo=[]; redo=[]; commit(); };
