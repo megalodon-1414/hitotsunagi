@@ -111,12 +111,18 @@ function scene() {
       wl.ua = (a[0]-c[0])*dv[0]+(a[1]-c[1])*dv[1]; wl.ub = (b[0]-c[0])*dv[0]+(b[1]-c[1])*dv[1]; wl.c = c; wl.dv = dv; }
     return wl; });
   const inner = cg.flatMap(c => c.I); let floor = cg.flatMap(c => c.O);
-  if (act === 'fall') { const keep = p => (p[0]-mid[0])*d[0]+(p[1]-mid[1])*d[1] <= 0, out = [];   // 床は、入口の側の半分だけ
-    floor.forEach((a, i) => { const b = floor[(i+1)%floor.length], ka = keep(a), kb = keep(b); if (ka) out.push(a);
-      if (ka !== kb) { const fa = (a[0]-mid[0])*d[0]+(a[1]-mid[1])*d[1], fb = (b[0]-mid[0])*d[0]+(b[1]-mid[1])*d[1], t = fa/(fa-fb); out.push([a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t]); } }); floor = out; }
-  const openSide = act === 'stairs' ? din : null; walls.forEach(wl => { wl.open = wl.side === openSide; });   // 階段:登る先の壁は置かない
+  // 落ちる・着地:出入口の壁から張り出した床だけ。床の先の形と、落ちる穴の形は、モチーフで変える
+  let hole = null;
+  if (act === 'fall' || act === 'land') { const gd = act === 'fall' ? d : [-d[0],-d[1]], gp = [-gd[1], gd[0]], pt = (l, w) => [mid[0]+gd[0]*l+gp[0]*w, mid[1]+gd[1]*l+gp[1]*w], ch = .3;
+    floor = motif === 'sq' ? [pt(-.5,-.5), pt(.5,-.5), pt(.5,.5), pt(-.5,.5)]
+      : motif === 'dia' ? [pt(-.5,-.5), pt(.5-ch,-.5), pt(.5,-.5+ch), pt(.5,.5-ch), pt(.5-ch,.5), pt(-.5,.5)]
+      : [pt(-.5,-.5), ...Array.from({length:25}, (_,i) => { const t = -Math.PI/2+Math.PI*i/24; return pt(.5*Math.cos(t), .5*Math.sin(t)); }), pt(-.5,.5)];
+    if (act === 'fall') hole = motif === 'sq' ? [pt(-.19,-.19), pt(.19,-.19), pt(.19,.19), pt(-.19,.19)] : motif === 'dia' ? [pt(-.27,0), pt(0,-.27), pt(.27,0), pt(0,.27)]
+      : Array.from({length:24}, (_,i) => pt(.21*Math.cos(i/24*6.283), .21*Math.sin(i/24*6.283))); }
+  const ledge = act === 'fall' || act === 'land', doorSide = act === 'fall' ? IN : din;
+  const openSide = act === 'stairs' ? din : null; walls.forEach(wl => { wl.open = wl.side === openSide || (ledge && wl.side !== doorSide); });   // 階段:登る先の壁は置かない。落ちる・着地:出入口の壁だけ
   const pd = [-d[1], d[0]], rect = (c, hw, hl) => [[-hl,-hw],[hl,-hw],[hl,hw],[-hl,hw]].map(([l,w]) => [c[0]+d[0]*l+pd[0]*w, c[1]+d[1]*l+pd[1]*w]);
-  const hatch = act === 'land' ? rect(mid, .25, .25) : null;   // 天井の穴
+  const hatch = null;   // 天井の穴
   const steps = [];   // 階段:進む向きに STEPS 段。登る先に壁はない(階段が続く)
   const stepBox = j => { const a = md(RUN0+RUN*j/STEPS), b = md(RUN0+RUN*(j+1)/STEPS);
     return { x0:Math.min(a[0],b[0])-Math.abs(pd[0])*.38, x1:Math.max(a[0],b[0])+Math.abs(pd[0])*.38, y0:Math.min(a[1],b[1])-Math.abs(pd[1])*.38, y1:Math.max(a[1],b[1])+Math.abs(pd[1])*.38, z0:zf, z1:zf+(j+1)/STEPS }; };
@@ -132,8 +138,8 @@ function scene() {
   const go = (p, speed=1.1, air=false, face=null) => kf.push({ p, speed, air, face });
   if (act === 'stairs') { const lc = md(-1); go([lc[0]-lv[0]*1.7, lc[1]-lv[1]*1.7, 0]); go([...lc, 0]); go(P3(RUN0-.05)); for (let j = 0; j < STEPS+10; j++) go(P3(RUN0+RUN*(j+.5)/STEPS, (j+1)/STEPS), .8); }   // 部屋を出ても、そのまま登り続ける
   else if (act === 'ladder') { const foot = [mid[0]+lv[0]*.17, mid[1]+lv[1]*.17]; go(P3(-1.7)); go(P3(0)); go([...foot, 0]); go([...foot, 2.1], .7, true); }
-  else if (act === 'fall') { go(P3(-1.7)); go(P3(-.08)); go(P3(.22), 1.1, true); go(P3(.22,-1.7), 3, true); }
-  else if (act === 'land') { go(P3(0,1.7), 1, true); go(P3(0,0), 3, true); go(P3(0,0), .01, false); go(P3(1.7)); }
+  else if (act === 'fall') { go(P3(-1.7)); go(P3(-.27)); go(P3(0), 1.1, true); go(P3(0,-1.7), 3, true); }   // 床の真ん中の穴から、まっすぐ下へ
+  else if (act === 'land') { go(P3(0,1.7), 1, true); go(P3(0,0), 3, true); go(P3(0,0), .01, false); go(P3(1.7)); }   // 真上から、張り出した床の真ん中へ
   else if (act === 'jump') { go(P3(-1.7)); go(P3(-.1), 1.5); go(P3(.5,.1), 1.8, true); go(P3(1.2,0), 1.8, true); go(P3(1.5,-.5), 2.4, true); }
   else if (act === 'jland') { go(P3(-1.3,.05), 1, true); go(P3(-.7,.1), 1.8, true); go(P3(0,0), 1.8, true); go(P3(1.7)); }
   else if (act === 'elin') { go(P3(-1.7)); go(P3(0)); go(P3(0), .015, false, [-d[0],-d[1]]); }
@@ -143,7 +149,7 @@ function scene() {
   // この場面の座標は左手系(画面で x は右下、y は左下、z は上)。カメラの「右」は、上 × 前 で求める
   const f = norm(sub(tgt,pos)), r = norm(cross([0,0,1],f)); let up = cross(r,f); if (up[2] < 0) up = up.map(v => -v);
   const path = [[mid[0]-d[0]*1.7, mid[1]-d[1]*1.7], mid, [mid[0]+e[0]*1.7, mid[1]+e[1]*1.7]];
-  return { o, zf, zt, d, rc, openSide, openTop: act === 'ladder', more, box:{ bx0, bx1, by0, by1 }, cells, cg, walls, inner, floor, hatch, steps, ladder, kf, cam:{ pos, f, r, u:up }, tgt, path, moving: act==='elup' ? 1 : act==='eldn' ? -1 : 0 };
+  return { o, zf, zt, d, rc, openSide, openTop: ['ladder','fall','land'].includes(act), more, hole, box:{ bx0, bx1, by0, by1 }, cells, cg, walls, inner, floor, hatch, steps, ladder, kf, cam:{ pos, f, r, u:up }, tgt, path, moving: act==='elup' ? 1 : act==='eldn' ? -1 : 0 };
 }
 const up3 = (pts, z) => pts.map(q => [q[0], q[1], z]);
 const surf = (pts, z0, z1) => up3(pts, z0).concat(up3(pts.slice().reverse(), z1));   // 線に沿って立つ面
@@ -204,12 +210,16 @@ function drawBox(S, A){
   const shade = (dx, dy) => mix(C.side, C.sideD, Math.max(0, Math.min(1, dx/((dx+dy)||1))));   // 面の向きで色を決める(x を向く面が暗い)
   const B = S.box, isFront = (x, y) => x >= B.bx1 || y >= B.by1, cellBox = c => box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR}, C.top2, C.side, C.sideD);
   S.cells.filter(c=>!isFront(c.x,c.y)).sort((a,b)=>a.x+a.y-b.x-b.y).forEach(cellBox);   // 部屋より奥のマス。手前のマスは、部屋の後に描く
-  { const R = S.floor, ctr=S.rc;   // 床:壁の外側の線と同じ形。こちらを向いている縁を先に、上の面を後に
-    R.forEach((a,i)=>{ const b=R[(i+1)%R.length]; let n=[-(b[1]-a[1]), b[0]-a[0]]; if((a[0]-ctr[0])*n[0]+(a[1]-ctr[1])*n[1]<0) n=[-n[0],-n[1]];
+  { const R = S.floor, ctr=S.rc, H = S.hole;   // 床:こちらを向いている縁を先に、上の面を後に
+    const sideFaces = (ring, inward) => ring.forEach((a,i)=>{ const b=ring[(i+1)%ring.length], cc = inward ? S.rc : ctr; let n=[-(b[1]-a[1]), b[0]-a[0]]; if(((a[0]+b[0])/2-cc[0])*n[0]+((a[1]+b[1])/2-cc[1])*n[1]<0) n=[-n[0],-n[1]];
+      if (inward) n=[-n[0],-n[1]];
       if(n[0]+n[1]>1e-6){ const col=shade(n[0],n[1]); poly(g, pj([[...a,o.z],[...b,o.z],[...b,zf],[...a,zf]]), col, col, .7); } });
-    poly(g, pj(up3(R,zf)), C.top, null); }
+    if (H) { g.save(); g.beginPath(); pj(up3(H,zf)).forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])); g.closePath(); g.clip(); sideFaces(H, true); g.restore();   // 穴の内側の面(穴の形で切り抜く)
+      if (A && A.z < -.02) { piece2d(A, zf); A = null; } }   // 穴に落ちた人物は、床より先に描く(床に隠れる)
+    sideFaces(R, false);
+    if (H) rings(g, [pj(up3(R,zf)), pj(up3(H,zf))], C.top); else poly(g, pj(up3(R,zf)), C.top, null); }
   // 壁:奥の2辺(L、R)に付くものだけを描く。角は真ん中で分け、奥の壁の側の半分だけ。手前の壁と天井は描かない
-  const back = k => (k==='L'||k==='R') && k !== S.openSide, pieces = [];
+  const back = k => (k==='L'||k==='R') && !S.walls.find(w => w.side === k).open, pieces = [];
   S.cg.forEach((c, i) => {
     if (!c.plain) { const both = back(c.s[0])&&back(c.s[1]), rng = both ? [0,c.I.length-1] : back(c.s[0]) ? [0,c.h] : back(c.s[1]) ? [c.h,c.I.length-1] : null;
       pieces.push(rng ? { ip:c.I.slice(rng[0],rng[1]+1), op:c.O.slice(rng[0],rng[1]+1), corner:true, headOpen:rng[0]>0, tailOpen:rng[1]<c.I.length-1 } : { skip:true }); }
@@ -231,8 +241,19 @@ function drawBox(S, A){
   pre.push(() => S.steps.slice().sort((a,b)=>a.x0+a.y0-b.x0-b.y0).forEach(b => box(b, C.top, C.side, C.sideD)));
   if (S.ladder) pre.push(() => { const L = S.ladder, at = (w, z) => P(L.c[0]+L.pd[0]*w, L.c[1]+L.pd[1]*w, z), lw = Math.max(1, s*.05);
     for (const w of [-.13,.13]) open(g, [at(w,L.z0), at(w,L.zb)], C.ink, lw); for (let z = L.z0+.12; z < L.zb; z += .16) open(g, [at(-.13,z), at(.13,z)], C.ink, lw); });
-  const camIcon = () => { const cx=S.cam.pos[0]-.12, cy=S.cam.pos[1]-.12, cz=S.cam.pos[2]-.08; box({x0:cx,x1:cx+.2,y0:cy,y1:cy+.2,z0:cz,z1:cz+.18}, '#44474b', C.cam, '#17181a');
-    const l=P(cx+.2,cy+.2,cz+.06); g.fillStyle='#e24b4a'; g.beginPath(); g.arc(l[0],l[1],Math.max(1.5,s*.045),0,7); g.fill();
+  // カメラ:少し台形の箱(レンズの面が広く、後ろが細い)。レンズは前の面に付く。レンズの右上に、目印の光
+  const camIcon = () => { const pos = S.cam.pos, f = norm([S.cam.f[0], S.cam.f[1], -.1]), r = norm(cross([0,0,1], f)); let u = cross(r, f); if (u[2] < 0) u = u.map(v => -v);   // 絵としてのカメラは、レンズの面が見えるよう、実際より少し起こして描く
+    const V = (a, b, k) => [0,1,2].map(i => pos[i]+f[i]*a+r[i]*b+u[i]*k);
+    const wf = .13, hf = .13, wb = .08, hb = .08, len = .26, v = [V(0,-wf,-hf),V(0,wf,-hf),V(0,wf,hf),V(0,-wf,hf),V(-len,-wb,-hb),V(-len,wb,-hb),V(-len,wb,hb),V(-len,-wb,hb)], mid3 = V(-len/2,0,0);
+    for (const fc of [[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]) { const cen = [0,1,2].map(i => fc.reduce((t,k)=>t+v[k][i],0)/4), n = sub(cen, mid3);
+      if (n[0]+n[1]+n[2] <= 0) continue; const col = fc[0]===0&&fc[1]===1&&fc[2]===2 ? '#4a4e53' : n[2] > .03 ? '#62676d' : n[0] > n[1] ? '#17181a' : '#2b2a27';
+      poly(g, fc.map(k=>P(...v[k])), col, col, .6); }
+    const l = P(...pos);
+    if (f[0]+f[1]+f[2] > 0) { const disc = (b, k, rad) => Array.from({length:20}, (_,i) => P(...V(0, b+rad*Math.cos(i/20*6.283), k+rad*Math.sin(i/20*6.283))));
+      poly(g, disc(-.025,-.025,.062), '#0f1011', '#7b8086', Math.max(.6, s*.012)); poly(g, disc(-.025,-.025,.03), '#2f3338', null);
+      const c1 = P(...V(0,.08,.08)), c2 = P(...V(0,-.08,.08)), lp = c1[0] > c2[0] ? c1 : c2, pulse = .75+.25*Math.sin(performance.now()/350);   // 画面で右上になる方に置く
+      g.fillStyle = `rgba(255,90,70,${.28*pulse})`; g.beginPath(); g.arc(lp[0],lp[1],Math.max(2.5,s*.055),0,7); g.fill();
+      g.fillStyle = '#ff5a46'; g.beginPath(); g.arc(lp[0],lp[1],Math.max(1.2,s*.026),0,7); g.fill(); }
     g.strokeStyle='rgba(43,42,39,.35)'; g.lineWidth=1; g.setLineDash([3,3]);
     for(const [a,b] of [[1,0],[1,1],[0,1]]){ g.beginPath(); g.moveTo(l[0],l[1]); g.lineTo(...P(a?B.bx1:B.bx0, b?B.by1:B.by0, zf)); g.stroke(); } g.setLineDash([]); };
   (post.length ? post : pre).push(camIcon);
@@ -307,7 +328,7 @@ function drawCam(S, A, now){
   person(p=>!p.inn && p.low && !p.near);   // 床より下にいる部品(落ちていく人物)だけは、床より先に描く
   // 2. 殻。内側から見ると面どうしは重ならないので、殻の中の順は要らない
   // 床は、床より上にある物を隠すことがない(カメラが床より上にあるから)。だから床は、外の人物よりも先に描く
-  face(up3(S.floor,zf), FLOORC, '#6e695e');
+  face(up3(S.floor,zf), FLOORC, true, S.hole && up3(S.hole,zf));   // 「落ちる」では、床の真ん中に穴
   // 出入口の厚みの面も同じ。人物は出入口の中心を通るので、カメラに見えている厚みの面が、人物を隠すことはない。だから外の人物より先に描く
   const WH = S.walls.map(wl => wl.halves ? wl.halves(wl.ua, wl.ub) : null);
   WH.forEach((hs, i) => hs && vis[i] && hs.forEach(h => face(h.jamb, C.jamb, C.jamb)));
@@ -320,7 +341,7 @@ function drawCam(S, A, now){
   S.walls.forEach((wl, i) => { const col = WCOL[wl.side]; if (!vis[i] || wl.open) return;
     if (!WH[i]) { face(surf([wl.a,wl.b],zf,zt), col, EDGE); return; }
     WH[i].forEach(h => { face(h.ring, col, col); }); });
-  if (S.openTop) S.walls.forEach((wl, i) => { if (!vis[i]) return; const NB = 28;   // 梯子:天井の代わりに、壁が上へ続き、白へ消える
+  if (S.openTop) S.walls.forEach((wl, i) => { if (!vis[i] || wl.open) return; const NB = 28;   // 梯子:天井の代わりに、壁が上へ続き、白へ消える
     for (let k = 0; k < NB; k++) face(surf([wl.a,wl.b], zt+k/NB, zt+(k+1)/NB), mix(WCOL[wl.side], WHITE, ease((k+.5)/NB)), true); });
   S.cells.filter(k => nearSide([k.x+.5,k.y+.5,zf])).forEach(cellFade);
   if (S.moving) S.walls.forEach((wl, i) => { if (!vis[i]) return; for (let k = 0; k < 4; k++) { const z = zf + (((k/4 - S.moving*now/1400) % 1) + 1) % 1 * (zt-zf); line([[...wl.a,z],[...wl.b,z]], 'rgba(255,255,255,.35)', .02); } });   // 昇降機:壁の線が流れる
@@ -333,7 +354,7 @@ function drawCam(S, A, now){
   // 4. カメラを引いて部屋の外に出たとき:消した壁(と天井)の向こう=カメラの側にある物は、いちばん手前
 
   person(p=>p.near);
-  c.fillStyle='rgba(255,255,255,.85)'; c.font='11px ui-monospace,monospace'; c.textAlign='left'; c.fillText('CAM 01', 8, 16);
+  c.fillStyle='rgba(43,42,39,.75)'; c.font='11px ui-monospace,monospace'; c.textAlign='left'; c.fillText('CAM 01', 8, 16);
   if(Math.floor(now/500)%2){ c.fillStyle='#e24b4a'; c.beginPath(); c.arc(W-14,12,4,0,7); c.fill(); }
 }
 // ---- 操作 ----
