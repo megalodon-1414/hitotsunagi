@@ -195,6 +195,18 @@ function draw(){
       g.strokeStyle=C.bldL; g.lineWidth=1; g.beginPath(); g.moveTo(...pts[0]); g.lineTo(...pts[2]); g.stroke(); }
     else { cellFill(k.a,k.b,C.water,C.waterL,1); }
   }
+  // カメラ空間の壁と天井(薄く)。奥の壁は、同じ空間のマスと接していない奥の辺にだけ立つ
+  S.spaces.forEach((sp, i) => {
+    const col = LAYER[i % LAYER.length], set = new Set(sp.cells.map(c=>key(...c)));
+    g.save();
+    for (const [a,b] of sp.cells){
+      g.globalAlpha = .12; poly(rh(a-1,b-1), col, null);               // 天井
+      g.globalAlpha = .3;
+      if (!set.has(key(a,b-1))) poly([P(a,b),P(a+1,b),P(a,b-1),P(a-1,b-1)], col, null);   // 右奥の壁
+      if (!set.has(key(a-1,b))) poly([P(a,b),P(a,b+1),P(a-1,b),P(a-1,b-1)], col, null);   // 左奥の壁
+    }
+    g.restore();
+  });
   // カメラ空間
   S.spaces.forEach((sp, i) => {
     const col = LAYER[i % LAYER.length], set = new Set(sp.cells.map(c=>key(...c)));
