@@ -16,11 +16,28 @@ const PAGES = [
   { name: 'routes', file: 'prototypes/routes/index.html', play: 'none', seconds: 3 },
   { name: 'camera', file: 'prototypes/camera/index.html', play: 'none', seconds: 3 },
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
+  { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
 const PLAYERS = {
   none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
+  // ステージのスケッチ:カメラ空間を2つ塗り、実線と波線を引く
+  sketch: async (page, seconds, shot) => {
+    await page.evaluate(() => localStorage.clear());
+    await page.reload(); await page.waitForTimeout(500);
+    await page.evaluate(() => { window.__frames = 0; const tick = () => { window.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+    const box = await page.locator('#cv').boundingBox();
+    const at = async (a, b) => page.evaluate(([a, b]) => { const p = ctr(a, b); return p; }, [a, b]);
+    const tap = async (a, b) => { const [x, y] = await at(a, b); await page.mouse.click(box.x + x, box.y + y); };
+    await page.keyboard.press('1');
+    await tap(7, 7); await tap(6, 7); await tap(5, 7);
+    await page.keyboard.press('n'); await tap(1, 7); await tap(0, 7);
+    await page.keyboard.press('4'); await tap(7, 7); await tap(5, 7); await page.keyboard.press('Enter');
+    await page.keyboard.press('5'); await tap(5, 7); await tap(1, 7); await page.keyboard.press('Enter');
+    await page.keyboard.press('7'); await tap(0, 5); await tap(1, 5);
+    await page.waitForTimeout(seconds * 1000);
+  },
 };
 
 mkdirSync(OUT, { recursive: true });
