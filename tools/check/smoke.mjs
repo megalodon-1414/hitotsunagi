@@ -36,6 +36,8 @@ const PLAYERS = {
     await page.keyboard.press('4'); await tap(7, 7); await tap(5, 7); await page.keyboard.press('Enter');
     await page.keyboard.press('5'); await tap(5, 7); await tap(1, 7); await page.keyboard.press('Enter');
     await page.keyboard.press('7'); await tap(0, 5); await tap(1, 5);
+    await page.keyboard.press('3');
+    for (const [i, j] of [[12, 14], [11, 14]]) { const [x, y] = await page.evaluate(([i, j]) => P(i / 2, j / 2), [i, j]); await page.mouse.click(box.x + x, box.y + y); }
     await page.waitForTimeout(seconds * 1000);
   },
 };
