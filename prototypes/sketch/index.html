@@ -109,22 +109,36 @@ function toXY(px, py){
   const u = (px-org[0])/(K*sc), v = (py-org[1])/sc;
   return [v + u/2, v - u/2];
 }
-// カメラを置ける点:マスの線の交点と、線の中点(半分刻みで、両方が .5 ではない所)
+// カメラを置ける点:半分刻みの点(線の交点、線の中点、面の中央)。画面の上で平らに扱うので、
+// 壁の面の中央は、ほかの線の中点と同じ所に見える。
 function toCamPt(px, py){
   const [x,y] = toXY(px,py); let best = null, bd = 1e9;
   for (let i = Math.floor(x*2)-1; i <= Math.ceil(x*2)+1; i++) for (let j = Math.floor(y*2)-1; j <= Math.ceil(y*2)+1; j++){
-    if (i%2 && j%2) continue;
     const [sx,sy] = P(i/2,j/2), [qx,qy] = [px,py], d = Math.hypot(sx-qx, sy-qy);
     if (d < bd){ bd = d; best = [i,j]; }
   }
   return best; // 半分刻みの座標を2倍した整数
 }
-// 点 (i,j)(2倍)に触れるマス
-function cellsAtPt(i,j){
-  const xs = i%2 ? [(i-1)/2] : [i/2-1, i/2], ys = j%2 ? [(j-1)/2] : [j/2-1, j/2], out = [];
-  for (const a of xs) for (const b of ys) out.push([a,b]);
+// カメラ空間の面(床・天井・奥の壁)。画面の上の平行四辺形
+function spacePieces(sp){
+  const set = new Set(sp.cells.map(c=>key(...c))), out = [];
+  for (const [a,b] of sp.cells){
+    out.push(rh(a,b), rh(a-1,b-1));
+    if (!set.has(key(a,b-1))) out.push([P(a,b),P(a+1,b),P(a,b-1),P(a-1,b-1)]);
+    if (!set.has(key(a-1,b))) out.push([P(a,b),P(a,b+1),P(a-1,b),P(a-1,b-1)]);
+  }
   return out;
 }
+function onPiece(p, pts){
+  const eps = sc*.02; let sign = 0;
+  for (let k=0;k<pts.length;k++){ const a=pts[k], b=pts[(k+1)%pts.length], L=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
+    const c=((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))/L;
+    if (Math.abs(c)<=eps) continue; if (!sign) sign=Math.sign(c); else if (Math.sign(c)!==sign) return false; }
+  return true;
+}
+const spacesAtPt = (i,j) => { const p = P(i/2,j/2); return S.spaces.filter(sp => spacePieces(sp).some(pc => onPiece(p, pc))); };
+// 消すときに使う:点 (i,j) を含むマス
+function cellsAtPt(i,j){ const out=[]; for (const a of [Math.floor((i-1)/2), Math.floor(i/2)]) for (const b of [Math.floor((j-1)/2), Math.floor(j/2)]) out.push([a,b]); return out; }
 function toCell(px, py){
   const u = (px-org[0])/(K*sc), v = (py-org[1])/sc; // u=x-y, v=(x+y)/2
   const x = v + u/2, y = v - u/2;
@@ -315,9 +329,9 @@ cv.addEventListener('pointerdown', e => {
     // すでにあるカメラなら消す
     for (const sp of S.spaces){ const k = (sp.cams||[]).findIndex(q=>q[0]===pt[0]&&q[1]===pt[1]);
       if (k>=0){ snap(); sp.cams.splice(k,1); curSpace = sp; commit(); return; } }
-    const touch = cellsAtPt(...pt).map(c=>spaceAt(...c)).filter(Boolean);
+    const touch = spacesAtPt(...pt);
     let sp = curSpace && touch.includes(curSpace) ? curSpace : touch[0];
-    if (!sp){ say('カメラは、カメラ空間のマスの角か、辺の中点に置けます'); return; }
+    if (!sp){ say('カメラは、カメラ空間の床・壁・天井の線の上か、面の中央に置けます'); return; }
     snap(); (sp.cams = sp.cams||[]).push(pt); curSpace = sp; commit(); return;
   }
   if (tool==='mark'){
