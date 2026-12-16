@@ -43,20 +43,20 @@ label{white-space:nowrap}
 // ・スタートは一番下のマス。ゴールは一番上のマスだが、壁のぶん1段下(0017、0018)
 // ・1マス = 薄い床 + 奥の2辺に立つ薄い壁。道にかぶる壁は立てない(0018)
 // ・ジグザグは使わない(0019)。階段のあとは、同じ向きに平らなマスが要る(0025)
-// ・落ちる・跳ぶ・昇降機の途中は、マスではない。ほかの道に重なってよい(0022、0024)
+// ・落ちる・跳ぶ・昇降機の途中は、マスではない。ほかの道に重なってよい(0022、0024)。落ちるは縦の同じ列(0037)
 // ・歩行の通路は、繋ぐたびに全体で釣り合いを取り直す。一直線に複数あれば均等(0026)
 // ・止まる相手は、箱庭の端、ほかの道、最初から箱庭にある建物(0027)
 // ・重なり:カットの空間どうしは重ならない。通路は、ほかのレイヤーとなら重なってよい。同じレイヤーの通路どうしは繋がってよい(0029)
 // ・ステージを作る段階:道筋 → 建物 → 要を自動で選んで切る → レイヤー → 初期配置 → 確かめる(0028)
 const q = new URLSearchParams(location.search);
 const [N, D, H] = (q.get('box') || '8x8x8').split('x').map(Number);   // 横, 奥, 高さ
-const FLOOR = 0.16, WALL = 0.12, STEPS = 4;   // 床の厚み、壁の厚み、階段1マスの段の数
+const FLOOR = 0.16, WALL = 0.12, STEPS = 8;   // 床の厚み、壁の厚み、階段1マスの段の数(カメラ空間に合わせて 8 段。0036)
 const C = { bg:'#e9e4d8', ink:'#2b2a27', top:'#f6f2e8', top2:'#e9e2d0', side:'#c7826f', sideD:'#a96756',
   cap:'#fbf8f0', bld:'#8d949c', bldL:'#6f767e', bldD:'#565c63', pillar:'#cfc8b9', pillarD:'#b2ab9b', grid:'#d3cdbf', hero:'#e8702a', other:'#7b8794',
   bad:'#e9a39c', warn:'#f3d3b6', start:'#ffd9a8', goal:'#bfe3c0', selA:'#ffe08a', selB:'#bcd6ff', exit:'#b3261e', entry:'#1f5fa8' };
 const PRESETS = [
   ['歩くだけ', 'R7 L14 R7'], ['梯子', 'R4 HR3 L11 R6'], ['階段', 'R3 SR3 R1 L11 R4'], ['扉と跳ぶ', 'R3 DR R3 L5 JL2 L6 R7'],
-  ['昇降機', 'R4 EU3 L11 R7'], ['落ちる', 'R6 EU4 L8 FL2 L3 R6'], ['全部', 'R2 SR2 R1 DR L3 JL1 HL1 L3 EU1 R3 FR1 R1 L2'],
+  ['昇降機', 'R4 EU3 L11 R7'], ['落ちる', 'R6 EU4 L8 FL2 L4 R6'], ['全部', 'R2 SR2 R1 DR L3 JL1 HL1 L3 EU1 R3 FR1 R2 L2'],
 ];
 const DIRS = { R:[0,-1], L:[-1,0], r:[1,0], l:[0,1] }, OPP = { R:'l', L:'r', r:'L', l:'R' };
 const NAME = { W:'歩く', S:'階段', H:'梯子', D:'扉', J:'跳ぶ', F:'落ちる', E:'昇降機' }, MARK = { W:'', S:'階', H:'梯', D:'扉', J:'跳', F:'落', E:'昇' };
@@ -97,12 +97,14 @@ function parse(text) {
     else if (kind === 'H' || kind === 'h') { step({ kind:'H', dir, sg:up, n, dx, dy, dz:up*n }); legs.push({ d:'V' }); }
     else if (kind === 'D') { step({ kind:'D', dir, dx, dy, dz:0 }); legs.push({ d:'V' }); }
     else if (kind === 'J') { step({ kind:'J', dir, n, dx:dx*(n+1), dy:dy*(n+1), dz:0 }); legs.push({ d:'V' }); }
-    else { step({ kind:'F', dir, n, dx, dy, dz:-n }); legs.push({ d:'V' }); }   // 落ちる:落ちた向きに1マスずれて、n 段下
+    else { step({ kind:'F', dir, n, dx:0, dy:0, dz:-n }); legs.push({ d:'V' }); }   // 落ちる:縦の同じ列で、n 段下(0037。向きは、落ちる前に歩いてきた向き)
   }
   const flat = l => l && DIRS[l.d];
   const zig = legs.filter((l, k) => flat(l) && l.n === 1 && flat(legs[k-1]) && flat(legs[k+1])).length;
-  // 踊り場:階段のあとは、同じ向きの平らなマス(か、同じ向きの階段の続き)でないといけない
-  const land = legs.filter((l, k) => { const nx = legs[k+1]; return l.d === 'S' && !(nx && (nx.d === l.dir || (nx.d === 'S' && nx.dir === l.dir && nx.sg === l.sg))); }).length;
+  // 踊り場:階段のあとは、同じ向きの平らなマス(か、同じ向きの階段の続き)でないといけない(0025)
+  // 階段の前にも、踊り場(平らなマス)が要る。踊り場へは、まっすぐからも横からも入れる(カメラ空間は「踊り場+階段」。0036)
+  const land = legs.filter((l, k) => { const nx = legs[k+1]; const pv = legs[k-1], before = k === 0 || flat(pv) || (pv.d === 'S' && pv.dir === l.dir && pv.sg === l.sg);
+    return l.d === 'S' && !(before && nx && (nx.d === l.dir || (nx.d === 'S' && nx.dir === l.dir && nx.sg === l.sg))); }).length;
   const end = canon(p);
   return { cells, moves, errs, zig, land, end, reached: end[0] === GOAL[0] && end[1] === GOAL[1] };
 }
@@ -418,7 +420,7 @@ function refresh(){
   const L=[], bad=[];
   if(!St.reached) bad.push(`ゴールに着かない(あと ↖${St.end[0]-GOAL[0]}・↗${St.end[1]-GOAL[1]})`);
   if(W.out) bad.push(`はみ出す ${W.out}マス`); if(W.blk) bad.push(`建物に重なる ${W.blk}マス`); if(W.dup) bad.push(`画面上で重なる ${W.dup}か所`); if(W.hid) bad.push(`人物が隠れる ${W.hid}マス`);
-  if(St.zig) bad.push(`ジグザグ ${St.zig}か所`); if(St.land) bad.push(`階段のあとに踊り場がない ${St.land}か所`); St.errs.forEach(e=>bad.push(e));
+  if(St.zig) bad.push(`ジグザグ ${St.zig}か所`); if(St.land) bad.push(`階段の前後に踊り場がない ${St.land}か所`); St.errs.forEach(e=>bad.push(e));
   L.push(bad.length ? `<span class="ng">${bad.join(' / ')}</span>` : '<span class="ok">決まりは全部OK</span>' + (W.touch ? `(人物に少しかかる ${W.touch}マス)` : ''));
   const nf = W.fs.length;
   if(mode==='obst') L.push(`箱庭をタップ:建物を置く・消す(伸びる道は、建物の手前で止まる)。建物 ${obst.size}`);

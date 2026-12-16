@@ -24,7 +24,7 @@ megalodon-1414/hitotsunagi の docs/handoff/design.md を読んで、ゲーム�
 
 ## 3つの会話がぶつからないための約束(案)
 
-- **触る場所を分ける。** `stage` は `src/` と `prototypes/routes/`。`camera` はカメラ空間の描き方(今は `prototypes/camera/`。本体に移した後は、その部品)。`design` は `docs/spec/`、`docs/plan.md`、`docs/backlog.md`。
+- **触る場所を分ける。** `stage` は `src/` と `prototypes/routes/`。`camera` は `src/camera-space/` と `prototypes/camera/`。`design` は `docs/spec/`、`docs/plan.md`、`docs/backlog.md`。
 - **`plan.md` の「最後に読んだ報告」は、`design` の会話だけが書き換える。** ほかの会話は触らない(同じ行を3つの会話が書き換えると、差分がぶつかる)。
 - **決定の番号は、差分を出す直前に main を取り直して、空いている次の番号を使う。** 次は 0038。
 - **ほかの会話に頼みたいことは、報告の「司令塔へ」に書く。** ユーザーが、その会話に伝える。
