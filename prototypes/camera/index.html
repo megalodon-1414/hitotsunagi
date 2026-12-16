@@ -275,15 +275,18 @@ function drawCam(S, A, now){
   S.cells.forEach(k=>face([[k.x,k.y,k.z+FLOOR],[k.x+1,k.y,k.z+FLOOR],[k.x+1,k.y+1,k.z+FLOOR],[k.x,k.y+1,k.z+FLOOR]], '#8f897b', '#6e695e'));
   if (S.ladder) ladderPart(zt, S.ladder.z1);
   person(false, true);   // 床より下にいる部品(落ちていく人物)だけは、床より先に描く
-  // 2. 殻。内側から見ると面どうしは重ならないので、殻の中の順は要らない(出入口の厚みの面 → 壁の面 の順だけ守る)
+  // 2. 殻。内側から見ると面どうしは重ならないので、殻の中の順は要らない
   // 床は、床より上にある物を隠すことがない(カメラが床より上にあるから)。だから床は、外の人物よりも先に描く
   face(up3(S.floor,zf), '#cfc9ba', '#6e695e');
+  // 出入口の厚みの面も同じ。人物は出入口の中心を通るので、カメラに見えている厚みの面が、人物を隠すことはない。だから外の人物より先に描く
+  const WH = S.walls.map(wl => wl.halves ? wl.halves(wl.ua, wl.ub) : null);
+  WH.forEach(hs => hs && hs.forEach(h => face(h.jamb, C.jamb, C.jamb)));
   person(false);
   face(up3(S.inner,zt), '#b3aa98', EDGE, S.hatch && up3(S.hatch,zt));                // 天井(梯子・着地では穴が開く)
   S.cg.filter(cn=>!cn.plain).forEach(cn=>face(surf(cn.I,zf,zt), WCOL.c, EDGE));     // 角の外側(丸は1枚の面)
-  S.walls.forEach(wl => { const col = WCOL[wl.side];
-    if (!wl.halves) { face(surf([wl.a,wl.b],zf,zt), col, EDGE); return; }
-    const hs = wl.halves(wl.ua, wl.ub); hs.forEach(h => face(h.jamb, C.jamb, C.jamb)); hs.forEach(h => { face(h.ring, col, col); line(h.hole, 'rgba(0,0,0,.35)', .012, 1.5); }); });
+  S.walls.forEach((wl, i) => { const col = WCOL[wl.side];
+    if (!WH[i]) { face(surf([wl.a,wl.b],zf,zt), col, EDGE); return; }
+    WH[i].forEach(h => { face(h.ring, col, col); line(h.hole, 'rgba(0,0,0,.35)', .012, 1.5); }); });
   if (S.moving) S.walls.forEach(wl => { for (let k = 0; k < 4; k++) { const z = zf + (((k/4 - S.moving*now/1400) % 1) + 1) % 1 * (zt-zf); line([[...wl.a,z],[...wl.b,z]], 'rgba(255,255,255,.35)', .02); } });   // 昇降機:壁の線が流れる
   // 3. 部屋の中。遠い順。人物より後に描くのは、人物よりカメラに近く、かつ足元より高い段(と、人物よりカメラに近い梯子)だけ
   const items = [], pk = A ? hd([A.x,A.y]) : -1, feet = A ? zf+A.z : 0;
