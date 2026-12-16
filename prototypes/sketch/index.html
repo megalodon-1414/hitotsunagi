@@ -62,6 +62,7 @@ label{display:inline-flex;align-items:center;gap:4px}
     <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
   </div>
 </div>
+<button id="upd" style="display:none;position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:6;background:#2b2a27;color:#e9e4d8;box-shadow:0 2px 8px rgba(0,0,0,.25)">新しい版があります。押すと読み込み直す</button>
 <div id="io">
   <div><b>書き出し・読み込み</b>(この文字をコピーして保存。貼り付けて「読み込む」)</div>
   <textarea id="ioText"></textarea>
@@ -511,8 +512,20 @@ const parseIO = () => { try { const o = JSON.parse($('ioText').value); return mi
 $('ioLoad').onclick = () => { const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
 $('ioAdd').onclick = () => { const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
 
-const VERSION = '2026-12-17 #42';   // 直したら書き換える
+const VERSION = '2026-12-17 #43';   // 直したら書き換える
 $('ver').textContent = VERSION;
+// 新しい版の確かめ(ホーム画面に追加したページは、古い版を覚えたままになりやすいので)。
+// 開いたときと、画面に戻ってきたときに、公開ページの版を見に行く。描いた物はブラウザに残るので、読み込み直しても消えない。
+async function checkUpdate(){
+  try {
+    const t = await (await fetch(location.pathname + '?check=' + Date.now(), { cache:'no-store' })).text();
+    const m = t.match(/const VERSION = '([^']+)'/);
+    if (m && m[1] !== VERSION) { $('upd').textContent = `新しい版(${m[1]})があります。押すと読み込み直す`; $('upd').style.display = ''; }
+  } catch {}
+}
+$('upd').onclick = () => { save(); location.replace(location.pathname + '?v=' + Date.now()); };
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 new ResizeObserver(draw).observe($('stage'));
 ui(); draw();
 </script>
