@@ -256,7 +256,7 @@ function drawCam(S, A, now){
   const parts = [];
   if(A){
     const at=(fw,sd,z)=>[A.x+(A.fx*fw-A.fy*sd)*ps, A.y+(A.fy*fw+A.fx*sd)*ps, zf+A.z+z*ps];
-    const add=(p,d,f)=>parts.push({ d, f, inn:inside(p) });
+    const add=(p,d,f)=>parts.push({ d, f, inn:inside(p), low:p[2] < zf-.001 });
     if(!A.air) add([A.x,A.y,zf+A.z+.2*ps], 1e9, ()=>face(Array.from({length:14},(_,i)=>[A.x+Math.cos(i/14*6.283)*.26*ps, A.y+Math.sin(i/14*6.283)*.26*ps, zf+A.z+.005]), 'rgba(0,0,0,.25)', null));   // 影
     const ball=(p,rad,col)=>{ const v=toC(p); if(v[2]>nearZ) add(p, v[2], ()=>{ const pt=scr(v); c.fillStyle=col; c.beginPath(); c.arc(pt[0],pt[1],rad*ps*kz(v),0,7); c.fill(); }); return v; };
     const b0=toC(at(0,0,.2)), b1=toC(at(0,0,.42));
@@ -265,7 +265,7 @@ function drawCam(S, A, now){
     for(const sd of [-.07,.07]){ const n=[A.fx*.9-A.fy*sd*5, A.fy*.9+A.fx*sd*5, 0], ey=at(.2,sd,.8);
       if(dot(n,sub(pos,ey))>0){ const v=toC(ey); if(v[2]>nearZ) add(hp, hv[2]-.01, ()=>{ const pt=scr(v); c.fillStyle=C.ink; c.beginPath(); c.arc(pt[0],pt[1],.04*ps*kz(v),0,7); c.fill(); }); } }
   }
-  const person = inn => parts.filter(p=>p.inn===inn).sort((a,b)=>b.d-a.d).forEach(p=>p.f());
+  const person = (inn, low=false) => parts.filter(p=>p.inn===inn && p.low===low).sort((a,b)=>b.d-a.d).forEach(p=>p.f());
   const ladderPart = (za, zb) => { const L = S.ladder, at = (w, z) => [L.c[0]+L.pd[0]*w, L.c[1]+L.pd[1]*w, z];
     for (const w of [-.13,.13]) line(Array.from({length:9},(_,i)=>at(w, za+(zb-za)*i/8)), C.ink, .03); for (let z = L.z0+.12; z < L.z1; z += .16) if (z >= za && z <= zb) line([at(-.13,z), at(.13,z)], C.ink, .03); };
   const stepDraw = b => { const fs = [[[b.x0,b.y0,b.z1],[b.x1,b.y0,b.z1],[b.x1,b.y1,b.z1],[b.x0,b.y1,b.z1],[0,0,1],'#d9d3c4'], [[b.x0,b.y0,b.z0],[b.x0,b.y1,b.z0],[b.x0,b.y1,b.z1],[b.x0,b.y0,b.z1],[-1,0,0],'#b7b0a0'],
@@ -274,9 +274,11 @@ function drawCam(S, A, now){
   // 1. 部屋の外
   S.cells.forEach(k=>face([[k.x,k.y,k.z+FLOOR],[k.x+1,k.y,k.z+FLOOR],[k.x+1,k.y+1,k.z+FLOOR],[k.x,k.y+1,k.z+FLOOR]], '#8f897b', '#6e695e'));
   if (S.ladder) ladderPart(zt, S.ladder.z1);
-  person(false);
+  person(false, true);   // 床より下にいる部品(落ちていく人物)だけは、床より先に描く
   // 2. 殻。内側から見ると面どうしは重ならないので、殻の中の順は要らない(出入口の厚みの面 → 壁の面 の順だけ守る)
+  // 床は、床より上にある物を隠すことがない(カメラが床より上にあるから)。だから床は、外の人物よりも先に描く
   face(up3(S.floor,zf), '#cfc9ba', '#6e695e');
+  person(false);
   face(up3(S.inner,zt), '#b3aa98', EDGE, S.hatch && up3(S.hatch,zt));                // 天井(梯子・着地では穴が開く)
   S.cg.filter(cn=>!cn.plain).forEach(cn=>face(surf(cn.I,zf,zt), WCOL.c, EDGE));     // 角の外側(丸は1枚の面)
   S.walls.forEach(wl => { const col = WCOL[wl.side];
