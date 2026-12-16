@@ -15,6 +15,7 @@ const PAGES = [
   { name: 'box-size', file: 'prototypes/box-size/index.html', play: 'none', seconds: 2 },
   { name: 'routes', file: 'prototypes/routes/index.html', play: 'none', seconds: 3 },
   { name: 'camera', file: 'prototypes/camera/index.html', play: 'none', seconds: 3 },
+  { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。

@@ -46,7 +46,8 @@ list.sort((a, b) => a.o.x + a.o.y - b.o.x - b.o.y).forEach(S => drawSpace(ctx, s
 drawCam(canvas, list[0], actor(list[0], now), now, { ps:.6, fov:100 });
 ```
 
-- `view`(箱庭):`ps` 人物の大きさ、`frontWall` 手前の壁(`low` 下だけ、`edge` 外側だけ、`none`)、`cells` 隣のマスを描くか、`camera` カメラを描くか。
+- `view`(箱庭):`ps` 人物の大きさ、`frontWall` 手前の壁(`low` 下だけ、`edge` 外側だけ、`none`)、`cells` 隣のマスを描くか、`camera` カメラを描くか、`palette` 色の差し替え(レイヤーの色など。`{ side, sideD, jambBox }`)。
+- `drawPiece(ctx, scale, A)`:人物だけを描く(通路の上など、カメラ空間の外にいるとき)。`A.z` はマスの座標での足元の高さ。
 - `view`(映像):`ps`、`mode`(`persp` 透視、`ortho` 平行)、`fov` 画角、`back` 引き、`label` 左上の字。
 - `drawCam` は、canvas の表示の大きさ(CSS)に合わせて、中の大きさを決める。
 

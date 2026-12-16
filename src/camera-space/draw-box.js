@@ -1,7 +1,7 @@
 // 箱庭(並行投影)に、カメラ空間を描く。
 //   drawBox(canvas, S, A, view):試し用。箱庭の枠ごと、カメラ空間1つを描く
 //   drawSpace(ctx, scale, S, A, view):カメラ空間1つだけを、今の変形のまま描く(原点は箱庭のマス (0,0,0)。project() で場所が分かる)
-// view:{ ps 人物の大きさ, frontWall 手前の壁('low' 下だけ、'edge' 外側だけ、'none' なし), cells 隣のマスを描くか, camera カメラを描くか }
+// view:{ ps 人物の大きさ, frontWall 手前の壁('low' 下だけ、'edge' 外側だけ、'none' なし), cells 隣のマスを描くか, camera カメラを描くか, palette 色の差し替え(base.js の C の一部。side、sideD、jambBox など) }
 import { FLOOR, WALL, K, C, sub, cross, norm, mix, up3, surf, poly, rings, open } from './base.js';
 
 let g = null, s = 20, ps = .6;   // 描く先、1マスの大きさ(px)、人物の大きさ
@@ -25,6 +25,8 @@ function piece2d(A, z){ const [cx,cy] = P(A.x,A.y,z+A.z), s0 = s; s = s0*ps;
   if(!back){ g.fillStyle=C.ink; g.beginPath(); g.arc(cx+dir*s*.14,cy-s*.78,s*.045,0,7); g.fill(); }
   g.fillStyle=C.hero; for(const k of[-1,1]){ g.beginPath(); g.arc(cx+k*s*.26+dir*s*.04,cy-s*.32,s*.07,0,7); g.fill(); }
   s = s0; }
+// 人物だけを描く。A.z は、マスの座標での高さ(足元)
+export function drawPiece(ctx, scale, A, view = {}) { g = ctx; s = scale; ps = view.ps ?? .6; piece2d(A, 0); }
 // 箱庭のマスの座標 → 画面(scale は1マスの大きさ)
 export function project(x, y, z, scale) { return [(x-y)*K*scale, ((x+y)*.5-z)*scale]; }
 export function drawBox(canvas, S, A, view = {}) {
@@ -39,6 +41,10 @@ export function drawBox(canvas, S, A, view = {}) {
   s = sc; poly(g,hex,null,C.ink,2); g.restore();
 }
 export function drawSpace(ctx, scale, S, A, view = {}) {
+  const keep = view.palette ? { ...C } : null; if (keep) Object.assign(C, view.palette);   // 色を一時的に差し替える(レイヤーの色など)
+  try { paintSpace(ctx, scale, S, A, view); } finally { if (keep) Object.assign(C, keep); }
+}
+function paintSpace(ctx, scale, S, A, view) {
   g = ctx; s = scale; ps = view.ps ?? .6; const frontWall = view.frontWall ?? 'low', showCells = view.cells !== false, showCam = view.camera !== false;
   const { o, zf, zt } = S, pj = r => r.map(q=>P(...q)), near = p => p[0]+p[1], pre=[], post=[];
   const shade = (dx, dy) => mix(C.side, C.sideD, Math.max(0, Math.min(1, dx/((dx+dy)||1))));   // 面の向きで色を決める(x を向く面が暗い)
@@ -70,7 +76,7 @@ export function drawSpace(ctx, scale, S, A, view = {}) {
     if (!wl.halves) { (after(wl, wl.a, A, near) ? post : pre).push(() => { poly(g, pj(surf(pc.ip,zf,zt)), col, col, .5); rest(); }); return; }
     const e0 = pc.ip[0], e1 = pc.ip[pc.ip.length-1], ua = (e0[0]-wl.c[0])*wl.dv[0]+(e0[1]-wl.c[1])*wl.dv[1], ub = (e1[0]-wl.c[0])*wl.dv[0]+(e1[1]-wl.c[1])*wl.dv[1];
     const hs = wl.halves(ua, ub), flags = hs.map(h => after(wl, h.cen, A, near));   // 出入口の壁は、真ん中で2つに分けて描く
-    hs.forEach((h, k) => (flags[k] ? post : pre).push(() => { poly(g, pj(h.jamb), '#8a5546', '#8a5546', .5); poly(g, pj(h.ring), col, col, .5); }));
+    hs.forEach((h, k) => (flags[k] ? post : pre).push(() => { poly(g, pj(h.jamb), C.jambBox, C.jambBox, .5); poly(g, pj(h.ring), col, col, .5); }));
     (flags.some(Boolean) ? post : pre).push(rest); });
   pre.push(() => S.steps.slice().sort((a,b)=>a.x0+a.y0-b.x0-b.y0).forEach(b => box(b, C.top, C.side, C.sideD)));
   if (S.ladder) pre.push(() => { const L = S.ladder, at = (w, z) => P(L.c[0]+L.pd[0]*w, L.c[1]+L.pd[1]*w, z), lw = Math.max(1, s*.05);
@@ -112,7 +118,7 @@ export function drawSpace(ctx, scale, S, A, view = {}) {
     const drawFront = wl => { const { ea, eb, A0, B0, sh } = geo(wl), col = wl.side === 'l' ? C.side : C.sideD;
       poly(oc, pj([[...A0,zt],[...B0,zt],sh([...B0,zt]),sh([...A0,zt])]), C.cap, C.cap, .5);                    // 上の面
       if (!wl.halves) { poly(oc, pj([[...A0,zf],[...B0,zf],[...B0,zt],[...A0,zt]].map(sh)), col, col, .5); corners(wl); return; }
-      const hs = wl.halves(wl.ua-ea, wl.ub+eb); hs.forEach(h => poly(oc, pj(h.jamb), '#8a5546', '#8a5546', .5));   // 出入口の厚みの面
+      const hs = wl.halves(wl.ua-ea, wl.ub+eb); hs.forEach(h => poly(oc, pj(h.jamb), C.jambBox, C.jambBox, .5));   // 出入口の厚みの面
       hs.forEach(h => poly(oc, pj(h.ring.map(sh)), col, col, .5)); corners(wl); };                                              // 外側の面
     const pass = (list, mask) => { oc.setTransform(1,0,0,1,0,0); oc.globalCompositeOperation = 'source-over'; oc.clearRect(0,0,ow,oh); oc.setTransform(T.a,0,0,T.d,T.e-ox,T.f-oy);
       list.forEach(drawFront); oc.globalCompositeOperation = 'destination-out'; mask(); g.save(); g.setTransform(1,0,0,1,0,0); g.drawImage(off,ox,oy); g.restore(); };
