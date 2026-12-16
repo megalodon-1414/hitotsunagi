@@ -270,15 +270,25 @@ function drawBox(S, A){
     if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }
     const oc = off.getContext('2d'), geo = wl => { const ea = wl.from.plain ? WALL : 0, eb = wl.to.plain ? WALL : 0;
       return { ea, eb, A0:[wl.a[0]-wl.dv[0]*ea, wl.a[1]-wl.dv[1]*ea], B0:[wl.b[0]+wl.dv[0]*eb, wl.b[1]+wl.dv[1]*eb], sh:q => [q[0]-wl.n[0]*WALL, q[1]-wl.n[1]*WALL, q[2]] }; };
+    const corners = wl => { const A = wl.from, Bc = wl.to; cornerPart(A, A.h, A.I.length-1); cornerPart(Bc, 0, Bc.h); };
+    // 手前の角(丸・ひし形):この壁に近い側の半分を、壁と一緒に描く。I が内側、O が外側の線
+    const cornerPart = (cn, k0, k1) => { if (cn.plain || k1 <= k0) return; const ip = cn.I.slice(k0, k1+1), op = cn.O.slice(k0, k1+1);
+      op.slice(0,-1).forEach((a, k) => { const b = op[k+1]; let n = [-(b[1]-a[1]), b[0]-a[0]]; if (((a[0]+b[0])/2-S.rc[0])*n[0]+((a[1]+b[1])/2-S.rc[1])*n[1] < 0) n = [-n[0],-n[1]];
+        if (n[0]+n[1] <= 1e-6) return; const cc = shade(Math.max(n[0],0), Math.max(n[1],0)); poly(oc, pj([[...a,zf],[...b,zf],[...b,zt],[...a,zt]]), cc, cc, .7); });
+      poly(oc, pj(up3(ip,zt).concat(up3(op.slice().reverse(),zt))), C.cap, C.cap, .5); };   // 上の面
     const drawFront = wl => { const { ea, eb, A0, B0, sh } = geo(wl), col = wl.side === 'l' ? C.side : C.sideD;
       poly(oc, pj([[...A0,zt],[...B0,zt],sh([...B0,zt]),sh([...A0,zt])]), C.cap, C.cap, .5);                    // 上の面
-      if (!wl.halves) { poly(oc, pj([[...A0,zf],[...B0,zf],[...B0,zt],[...A0,zt]].map(sh)), col, col, .5); return; }
+      if (!wl.halves) { poly(oc, pj([[...A0,zf],[...B0,zf],[...B0,zt],[...A0,zt]].map(sh)), col, col, .5); corners(wl); return; }
       const hs = wl.halves(wl.ua-ea, wl.ub+eb); hs.forEach(h => poly(oc, pj(h.jamb), '#8a5546', '#8a5546', .5));   // 出入口の厚みの面
-      hs.forEach(h => poly(oc, pj(h.ring.map(sh)), col, col, .5)); };                                              // 外側の面
+      hs.forEach(h => poly(oc, pj(h.ring.map(sh)), col, col, .5)); corners(wl); };                                              // 外側の面
     const pass = (list, mask) => { oc.setTransform(1,0,0,1,0,0); oc.globalCompositeOperation = 'source-over'; oc.clearRect(0,0,ow,oh); oc.setTransform(T.a,0,0,T.d,T.e-ox,T.f-oy);
       list.forEach(drawFront); oc.globalCompositeOperation = 'destination-out'; mask(); g.save(); g.setTransform(1,0,0,1,0,0); g.drawImage(off,ox,oy); g.restore(); };
-    if (frontWall === 'edge') pass(fronts, () => { const c0 = P(S.rc[0], S.rc[1], (o.z+zt)/2), L = Math.max(B.bx1-B.bx0, B.by1-B.by0, zt-o.z), gr = oc.createRadialGradient(c0[0],c0[1],s*.42*L, c0[0],c0[1],s*.92*L);
-      gr.addColorStop(0,'rgba(0,0,0,1)'); gr.addColorStop(1,'rgba(0,0,0,0)'); oc.fillStyle = gr; oc.fillRect(c0[0]-s*6, c0[1]-s*6, s*12, s*12); });
+    // 外側だけ:部屋の六角形(箱庭で部屋が占める形)を、真ん中へ向けて縮めながら消す。外側は透けない → 内側ほど透ける
+    if (frontWall === 'edge') pass(fronts, () => { const c0 = P(S.rc[0], S.rc[1], (o.z+zt)/2), z0 = o.z, z1 = zt;
+      const V = [[B.bx0,B.by0,z1],[B.bx1,B.by0,z1],[B.bx1,B.by0,z0],[B.bx1,B.by1,z0],[B.bx0,B.by1,z0],[B.bx0,B.by1,z1]].map(q => P(...q));
+      const T1 = .82, T0 = .4, NB = 28, op = t => { const u = Math.max(0, Math.min(1, (t-T0)/(T1-T0))); return u*u*(3-2*u); };
+      let prev = 1; for (let k = 0; k <= NB; k++) { const t = T1-(T1-T0)*k/NB, r = k === NB ? 0 : op(t-(T1-T0)/NB/2), a = prev > 1e-6 ? 1-r/prev : 1; prev = r;   // 重ねて消すので、1段ごとの消す量を割り戻す
+        oc.fillStyle = `rgba(0,0,0,${Math.max(0,Math.min(1,a))})`; oc.beginPath(); V.forEach((v,i) => { const q = [c0[0]+(v[0]-c0[0])*t, c0[1]+(v[1]-c0[1])*t]; i ? oc.lineTo(q[0],q[1]) : oc.moveTo(q[0],q[1]); }); oc.closePath(); oc.fill(); } });
     else fronts.forEach(wl => pass([wl], () => { const { A0, B0, sh } = geo(wl), HH = .5, pa = P(...sh([...A0,zf])), pb = P(...sh([...B0,zf])), pt = P(...sh([...A0,zf+HH]));
       let nx = -(pb[1]-pa[1]), ny = pb[0]-pa[0]; const l = Math.hypot(nx,ny)||1; nx /= l; ny /= l; let h = (pt[0]-pa[0])*nx+(pt[1]-pa[1])*ny; if (h < 0) { nx = -nx; ny = -ny; h = -h; }
       const gr = oc.createLinearGradient(pa[0],pa[1], pa[0]+nx*h, pa[1]+ny*h); gr.addColorStop(0,'rgba(0,0,0,.03)'); gr.addColorStop(.5,'rgba(0,0,0,.6)'); gr.addColorStop(1,'rgba(0,0,0,1)');
