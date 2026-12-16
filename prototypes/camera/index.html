@@ -40,7 +40,7 @@ import { drawBox as paintBox } from '../../src/camera-space/draw-box.js';
 import { drawCam as paintCam } from '../../src/camera-space/draw-cam.js';
 const q = new URLSearchParams(location.search);
 let ps = +(q.get('ps') || .6), mode = q.get('cam') || 'persp', motif = q.get('motif') || 'sq', fov = +(q.get('fov') || 100), act = q.get('act') || 'move';
-let back = +(q.get('back') || 0), landIn = q.get('land') || 's', stairMore = q.get('more') !== '0', frontWall = q.get('fw') || 'low';
+let back = +(q.get('back') || 0), landIn = q.get('land') || 's', stairMore = q.get('more') !== '0', frontWall = q.get('fw') || 'edge';
 let N = +(q.get('box') || 8), din = q.get('in') || 'R', dout = q.get('out') || 'L';
 const bx = document.getElementById('box'), cv = document.getElementById('cam');
 const scene = () => buildScene({ act, din, dout, motif, landIn, stairMore, N });
