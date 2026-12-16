@@ -18,6 +18,9 @@ select,input{border:1.5px solid #2b2a27;border-radius:8px;background:#f6f2e8;pad
 textarea{width:100%;box-sizing:border-box;border:1.5px solid #2b2a27;border-radius:8px;background:#f6f2e8;padding:6px}
 label{display:inline-flex;align-items:center;gap:4px}
 .lbl{font-weight:bold;margin-right:2px}
+.sp{display:inline-flex;align-items:center;gap:5px;padding:3px 8px 3px 4px}
+.sp i{display:inline-block;width:18px;height:18px;border-radius:5px;border:1.5px solid #2b2a27}
+.sp.cur{outline:3px solid #b3261e;outline-offset:1px}
 #io{display:none;position:fixed;inset:10% 6%;background:#e9e4d8;border:2px solid #2b2a27;border-radius:12px;padding:10px;flex-direction:column;gap:6px;z-index:5}
 #io textarea{flex:1;font:12px ui-monospace,monospace}
 @media (min-width:900px){
@@ -37,11 +40,15 @@ label{display:inline-flex;align-items:center;gap:4px}
       <label><select id="flow"><option value="up">下→上</option><option value="down">上→下</option></select></label>
     </div>
     <div class="row"><span class="lbl">描く</span><span id="tools"></span></div>
-    <div class="row" id="spaceRow"><span class="lbl">カメラ空間</span>
-      <button id="bSpace">新しく<small>N</small></button>
+    <div class="row"><span class="lbl">カメラ空間</span>
+      <span id="spaceList" class="row" style="margin:0"></span>
+      <button id="bSpace">+ 新しく<small>N</small></button>
+    </div>
+    <div class="row" id="spaceRow">
       <span id="spaceInfo"></span>
       <select id="kind"></select>
       <input id="spaceNote" placeholder="メモ(モチーフなど)" style="width:9em">
+      <button id="bSpaceDel">この空間を消す</button>
     </div>
     <div class="row" id="arrowRow" style="display:none"><span class="lbl">矢印</span>
       <span id="arrowInfo">マスを順にタップ</span>
@@ -297,12 +304,13 @@ $('tools').addEventListener('click', e => { const b = e.target.closest('button')
 $('kind').innerHTML = '<option value="">(種類)</option>' + KINDS.map(k=>`<option>${k}</option>`).join('');
 function ui(){
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.t===tool));
-  $('spaceRow').style.display = tool==='space' ? '' : 'none';
+  $('spaceRow').style.display = (tool==='space' || curSpace) ? '' : 'none';
   $('arrowRow').style.display = ['solid','wave','dash'].includes(tool) ? '' : 'none';
   $('arrowInfo').textContent = draft ? `${draft.pts.length}マス。同じマスをもう一度タップでも決定` : 'マスを順にタップ';
   const i = curSpace ? S.spaces.indexOf(curSpace) : -1;
-  $('spaceInfo').textContent = i>=0 ? `${i+1}を編集中` : '(マスを塗ると始まる)';
-  $('kind').disabled = $('spaceNote').disabled = i<0;
+  $('spaceInfo').textContent = i>=0 ? `${i+1}を編集中` : (tool==='space' ? '(マスを塗ると、新しい空間が始まる)' : '');
+  $('kind').disabled = $('spaceNote').disabled = $('bSpaceDel').disabled = i<0;
+  $('spaceList').innerHTML = S.spaces.map((sp,j)=>`<button class="sp${sp===curSpace?' cur':''}" data-i="${j}"><i style="background:${LAYER[j%LAYER.length]}"></i>${j+1}${sp.kind?' '+sp.kind:''}</button>`).join('');
   $('kind').value = curSpace ? curSpace.kind : ''; $('spaceNote').value = curSpace ? curSpace.note||'' : '';
   $('stageSel').innerHTML = store.stages.map((s,j)=>`<option value="${j}">${s.name||'(名前なし)'}</option>`).join('');
   $('stageSel').value = store.stages.indexOf(S);
@@ -311,6 +319,9 @@ function ui(){
   $('size').value = S.size; $('flow').value = S.flow;
 }
 $('bSpace').onclick = newSpace;
+$('spaceList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  curSpace = S.spaces[+b.dataset.i]; if (draft) finishArrow(); tool = 'space'; ui(); draw(); });
+$('bSpaceDel').onclick = () => { if (!curSpace) return; snap(); S.spaces.splice(S.spaces.indexOf(curSpace),1); curSpace = null; commit(); };
 $('kind').onchange = () => { if (curSpace){ snap(); curSpace.kind = $('kind').value; commit(); } };
 $('spaceNote').onchange = () => { if (curSpace){ snap(); curSpace.note = $('spaceNote').value; commit(); } };
 $('name').oninput = () => { S.name = $('name').value; save(); $('stageSel').options[$('stageSel').selectedIndex].text = S.name||'(名前なし)'; };
