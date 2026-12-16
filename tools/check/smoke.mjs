@@ -33,8 +33,13 @@ const PLAYERS = {
     await page.keyboard.press('1');
     await tap(7, 7); await tap(6, 7); await tap(5, 7);
     await page.keyboard.press('n'); await tap(1, 7); await tap(0, 7);
-    await page.keyboard.press('4'); await tap(7, 7); await tap(5, 7); await page.keyboard.press('Enter');
-    await page.keyboard.press('5'); await tap(5, 7); await tap(1, 7); await page.keyboard.press('Enter');
+    const pt = async (i, j) => { const [x, y] = await page.evaluate(([i, j]) => P(i / 2, j / 2), [i, j]); await page.mouse.click(box.x + x, box.y + y); };
+    await page.keyboard.press('4'); await pt(15, 16); await pt(15, 15); await pt(10, 15); await page.keyboard.press('Enter');
+    await page.keyboard.press('5'); await pt(10, 15); await pt(4, 15); await page.keyboard.press('Enter');
+    await page.keyboard.press('6'); await pt(0, 15); await pt(-4, 11); await page.keyboard.press('Enter');
+    await page.keyboard.press('0'); await tap(3, 2); await tap(5, 2); await tap(5, 2); await tap(3, 4); await tap(3, 4); await tap(3, 4); await tap(5, 4); await tap(5, 4); await tap(5, 4); await tap(5, 4);
+    await page.keyboard.press('-'); await tap(1, 0); await tap(3, 0); await tap(3, 0);
+    await page.keyboard.press('8'); await tap(-2, 2);
     await page.keyboard.press('7'); await tap(0, 5); await tap(1, 5);
     await page.keyboard.press('3');
     for (const [i, j] of [[12, 14], [11, 14]]) { const [x, y] = await page.evaluate(([i, j]) => P(i / 2, j / 2), [i, j]); await page.mouse.click(box.x + x, box.y + y); }
