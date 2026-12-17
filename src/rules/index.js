@@ -1,0 +1,3 @@
+// import で使うための入口。中身は flat.js(普通の <script> でも読める形)。
+import './flat.js';
+export const { deriveTypes, simulate, allOrders, headingName, baseCells, roadCells } = globalThis.HitoRules;
