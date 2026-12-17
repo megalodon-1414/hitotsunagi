@@ -71,7 +71,7 @@ label{display:inline-flex;align-items:center;gap:4px}
       <button id="bClear">全部消す</button><button id="bRoughClear">下書きを消す</button><button id="bIO">書き出し・読み込み</button></div>
     <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
       <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
-    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/下書きは灰色で塗るだけ(塗ったマスから始めると消せる)/建物・水は、同じマスをもう一度押すと奥⇄手前が変わる/「繋ぐ」は、絵を薄くして、決まりどおりに置いた結果を重ねて出す(緑の番号=絵と同じ場所、赤=違う場所)/出入口は面の中央を押す(黒=床・天井・奥の壁、白抜き=手前の壁。同じ点に面がいくつもあるときは、押すたびに切り替わる)/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
+    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/下書きは灰色で塗るだけ(塗ったマスから始めると消せる)/建物・水は、同じマスをもう一度押すと奥⇄手前が変わる/初期配置は、カメラ空間をドラッグして置く(点線=まだ置いていない、赤=重なり)。置いた空間は、繋ぐまで道を止める/「繋ぐ」は、絵を薄くして、決まりどおりに置いた結果を重ねて出す(緑の番号=絵と同じ場所、赤=違う場所)/出入口は面の中央を押す(黒=床・天井・奥の壁、白抜き=手前の壁。同じ点に面がいくつもあるときは、押すたびに切り替わる)/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
   </div>
 </div>
 <button id="upd" style="display:none;position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:6;background:#2b2a27;color:#e9e4d8;box-shadow:0 2px 8px rgba(0,0,0,.25)">新しい版があります。押すと読み込み直す</button>
@@ -89,7 +89,7 @@ const KINDS = ['歩く','曲がる','階段','梯子','扉','落ちる','着地'
 const TOOLS = [
   ['space','カメラ空間','1'],['mark','点','2'],['cam','カメラ','3'],
   ['solid','実線','4'],['wave','波線','5'],['dash','点線','6'],
-  ['bld','建物','7'],['water','水','8'],['stair','階段','0'],['ladder','梯子','-'],['door','出入口','O'],['rough','下書き','D'],['erase','消す','9'],['pan','動かす','H'],
+  ['bld','建物','7'],['water','水','8'],['stair','階段','0'],['ladder','梯子','-'],['door','出入口','O'],['init','初期配置','I'],['rough','下書き','D'],['erase','消す','9'],['pan','動かす','H'],
 ];
 const K = Math.sqrt(3)/2;
 const PT_TOOLS = ['cam','mark','solid','wave','dash','door'];   // 半分刻みの点に置く道具
@@ -276,11 +276,57 @@ const FACE_NAME = { floor:'床', ceil:'天井', R:'右奥の壁', L:'左奥の�
 let simOrder = null;   // null=出さない。配列=その順で繋いだ結果を重ねて出す
 const R = () => window.HitoRules;
 function simNow(){ if (!R() || !simOrder) return null; const d = R().deriveTypes(S); simOrder = simOrder.filter(id => id < d.types.length); return { d, r: R().simulate(S, d, simOrder) }; }
+// ---- 初期配置:繋ぐ前の、カメラ空間の置き場所(絵の場所からのずれ)。ドラッグで動かす ----
+const initOf = sp => sp.init || { da:0, db:0 };
+const spaceAtInit = (a,b) => S.spaces.find(sp => { const o = initOf(sp); return sp.cells.some(c => c[0]+o.da===a && c[1]+o.db===b); });
+let initDrag = null;
+function veil(){
+  const W = cv.width/dpr, H = cv.height/dpr; g.fillStyle = 'rgba(233,228,216,.8)'; g.fillRect(0,0,W,H);
+  for (const k of S.blocks){ g.save(); g.globalAlpha = .7; cellFill(k.a,k.b,k.type==='water'?C.water:C.bld,C.ink,1); g.restore(); }
+  const E = ends(); cellFill(...E.start, C.start, C.ink, 1); cellFill(...E.goal, C.goal, C.ink, 1);
+  const lab = (c, t) => { const p = ctr(...c); g.fillStyle=C.ink; g.font=`bold ${Math.max(10,sc*.38)}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(t, p[0], p[1]); };
+  lab(E.start,'S'); lab(E.goal,'G');
+}
+function badge(c, n, col){ const [x0,y0] = ctr(...c), fs = Math.max(11, sc*.4);
+  g.beginPath(); g.arc(x0, y0 - sc*.55, fs*.8, 0, 7); g.fillStyle = col; g.fill();
+  g.fillStyle = '#fff'; g.font = `bold ${fs}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(n, x0, y0 - sc*.55); }
+function drawInit(){
+  veil(); if (!R()) return;
+  const d = R().deriveTypes(S), bad = new Set(R().checkInit(S, d).map(x => x.id));
+  S.spaces.forEach((sp, j) => { const o = initOf(sp), t = d.types[j], col = LAYER[j % LAYER.length];
+    g.save(); if (!sp.init) { g.globalAlpha = .45; g.setLineDash([5,4]); }
+    t.base.forEach(c => cellFill(c[0]+o.da, c[1]+o.db, col, bad.has(j) ? C.sel : C.ink, bad.has(j) ? 4 : 2.5));
+    g.restore();
+    if (t.path) { g.save(); if (!sp.init) g.globalAlpha = .45; drawArrow({ type:'solid', pts: t.path.map(q => [q[0]+2*o.da, q[1]+2*o.db]) }); g.restore(); }
+    const top = t.base.reduce((m,c)=> (c[0]+c[1] < m[0]+m[1] ? c : m));
+    badge([top[0]+o.da, top[1]+o.db], j+1, !sp.init ? '#8a8578' : bad.has(j) ? C.sel : C.ink);
+  });
+}
+function initUI(){
+  if (!R()) return '';
+  const d = R().deriveTypes(S), bad = R().checkInit(S, d), unset = S.spaces.map((sp,j)=>sp.init?null:j+1).filter(Boolean);
+  let m = '<div><b>初期配置</b>:カメラ空間をドラッグして、繋ぐ前の置き場所を決める</div>';
+  if (unset.length) m += `<div>まだ置いていない(点線):${unset.join('、')}(繋ぐ計算では、箱庭に無いものとして扱う)</div>`;
+  m += bad.map(x => `<div class="bad">${x.id+1}:${x.why}</div>`).join('');
+  if (S.spaces.length && !unset.length && !bad.length) {
+    // 番号の順に1つずつ繋ぎ、その時点で絵と同じ場所に置かれるかを見る(まだ使っていない空間が道を止めていないか)
+    let msg = '', r = null;
+    for (let n = 1; n <= S.spaces.length && !msg; n++) { r = R().simulate(S, d, S.spaces.map((_,j)=>j).slice(0, n)); const st = r.steps[n-1];
+      if (!st.ok) msg = `${n} が繋がらない(${st.reason})`;
+      else if (!st.asDrawn) msg = `${n} を繋いだ時点で、絵と違う場所に置かれる(${st.stopWhy}で止まる)`; }
+    m += !msg && r.goal ? '<div class="good">番号の順で繋ぐと、どの時点でも絵のとおりに置かれて、ゴールに着く</div>' : `<div class="bad">番号の順で繋ぐと、${msg || 'ゴールに着かない'}</div>`;
+    const a = R().allOrders(S, d);
+    m += `<div>ゴールに着く順:${a.solutions.length}通り、行き止まり:${a.deadEnds.length}通り(「全部の順を試す」で中身)</div>`;
+  }
+  return m + '<div class="row"><button id="bInitAll">全部、絵の場所に置く</button><button id="bInitClear">初期配置を消す</button></div>';
+}
 function drawSim(){
   const x = simNow(); if (!x) return; const { r } = x, W = cv.width/dpr, H = cv.height/dpr;
   g.fillStyle = 'rgba(233,228,216,.62)'; g.fillRect(0,0,W,H);          // 設計の絵を薄くして、その上に結果を描く
   for (const k of S.blocks){ g.save(); g.globalAlpha = .55; cellFill(k.a,k.b,k.type==='water'?C.water:C.bld,C.ink,1); g.restore(); }
   const E = ends(); cellFill(...E.start, C.start, C.ink, 1); cellFill(...E.goal, C.goal, C.ink, 1);
+  for (const x of r.waiting || []) { g.save(); g.setLineDash([5,4]); x.base.forEach(c => cellFill(...c, '#d6d0c2', C.ink, 2)); g.restore();
+    const top = x.base.reduce((m,c)=> (c[0]+c[1] < m[0]+m[1] ? c : m)); badge(top, x.id+1, '#8a8578'); }
   r.steps.forEach((st, n) => { if (!st.ok) return;
     const col = LAYER[st.id % LAYER.length];
     if (st.roadIn.length > 1) drawArrow({ type:'wave', pts: st.roadIn });
@@ -310,7 +356,7 @@ function simUI(){
     m = r.steps.filter(st=>st.ok).map(st => `<div>${st.id+1}:${st.k ? `道を${st.k}歩のばして置いた` : 'すぐ隣に置いた'}(${st.stopWhy || ''}で止まる)${st.asDrawn ? ' <span class="good">絵と同じ場所</span>' : ' <span class="bad">絵と違う場所</span>'}</div>`).join('');
     if (r.goal) m += '<div class="good">ゴールに着いた(ひとつなぎ)</div>';
     else if (r.ok && r.preview) m += `<div>予定の道は「${r.preview.why}」で止まる</div>`; }
-  $('simMsg').innerHTML = m + (simFail ? `<div class="bad">${simFail}</div>` : '');
+  $('simMsg').innerHTML = (tool==='init' ? initUI() : m) + (simFail ? `<div class="bad">${simFail}</div>` : '');
 }
 let simFail = '';
 function simTry(id){
@@ -431,7 +477,7 @@ function draw(){
     g.fillStyle=C.ink; g.fillText(t, x, y-sc*.5);
   });
   lab(E.start, 'S'); lab(E.goal, 'G');
-  drawSim();
+  if (tool==='init') drawInit(); else drawSim();
   if (!PT_TOOLS.includes(tool) && hover && inBox(...hover)) cellFill(...hover, C.hover, C.ink, 1);
 }
 
@@ -509,7 +555,7 @@ function resetView(){ view.z = 1; view.x = 0; view.y = 0; draw(); }
 // 1本目の指で描いてしまった分を、2本目が来たら取り消す
 function remember(){ pre = { S: JSON.stringify(S), n: undo.length, cur: S.spaces.indexOf(curSpace),
   draft: draft && { type:draft.type, pts:draft.pts.map(p=>p.slice()), ok: draft.ok && draft.ok.map(sp=>S.spaces.indexOf(sp)) } }; }
-function revert(){ if (!pre) return; restore(pre.S); undo.length = Math.min(undo.length, pre.n); curSpace = S.spaces[pre.cur] || null;
+function revert(){ if (!pre) return; initDrag = null; restore(pre.S); undo.length = Math.min(undo.length, pre.n); curSpace = S.spaces[pre.cur] || null;
   draft = pre.draft && { type:pre.draft.type, pts:pre.draft.pts, ok: pre.draft.ok && pre.draft.ok.map(i=>S.spaces[i]) };
   dragging = false; pre = null; commit(); }
 cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect();
@@ -525,6 +571,7 @@ cv.addEventListener('pointerdown', e => {
 });
 function act(e){
   const r = cv.getBoundingClientRect(), c = toCell(e.clientX-r.left, e.clientY-r.top);
+  if (tool==='init'){ const sp = spaceAtInit(...c); if (!sp) return; snap(); const o = initOf(sp); initDrag = { sp, from:c, da:o.da, db:o.db }; sp.init = { da:o.da, db:o.db }; commit(); return; }
   if (['solid','wave','dash'].includes(tool)) { tapArrow(...toCamPt(e.clientX-r.left, e.clientY-r.top)); return; }
   // カメラは、壁や天井が箱庭のマスの外(上の帯など)に出ていても置ける
   if (tool==='cam'){
@@ -562,6 +609,9 @@ cv.addEventListener('pointermove', e => {
     view.x += m[0]-pinch.m[0]; view.y += m[1]-pinch.m[1];
     zoomAt(m[0]-r.left, m[1]-r.top, d/pinch.d); pinch = { d, m }; return;
   }
+  if (initDrag){ const r2 = cv.getBoundingClientRect(), c2 = toCell(e.clientX-r2.left, e.clientY-r2.top);
+    const da = initDrag.da + c2[0]-initDrag.from[0], db = initDrag.db + c2[1]-initDrag.from[1];
+    if (da !== initDrag.sp.init.da || db !== initDrag.sp.init.db){ initDrag.sp.init = { da, db }; draw(); } return; }
   if (panning){ view.x += e.clientX-panning[0]; view.y += e.clientY-panning[1]; panning = [e.clientX, e.clientY]; clampView(); draw(); return; }
   const r = cv.getBoundingClientRect(), c = toCell(e.clientX-r.left, e.clientY-r.top);
   if (PT_TOOLS.includes(tool)){ const q = toCamPt(e.clientX-r.left, e.clientY-r.top); if (!hoverPt || q[0]!==hoverPt[0] || q[1]!==hoverPt[1]) { hoverPt = q; draw(); } return; }
@@ -569,6 +619,7 @@ cv.addEventListener('pointermove', e => {
   if (dragging && !dragTouched.has(key(...c))){ dragTouched.add(key(...c)); if (paint(...c)!=='select') { save(); draw(); } }
 });
 const endDrag = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) { panning = null; pre = null; }
+  if (initDrag){ initDrag = null; commit(); }
   if (dragging){ dragging=false; commit(); } };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 document.addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
@@ -625,6 +676,8 @@ const zc = k => { const r = cv.getBoundingClientRect(); zoomAt(r.width/2, r.heig
 $('bZin').onclick = () => zc(1.4); $('bZout').onclick = () => zc(1/1.4); $('bZall').onclick = resetView;
 $('bRoughClear').onclick = () => { if (!S.rough.length) return; snap(); S.rough = []; commit(); };
 $('typeList').addEventListener('change', e => { const j = e.target.dataset.wall; if (j === undefined) return; snap(); S.spaces[+j].wall = e.target.checked; commit(); });
+$('simMsg').addEventListener('click', e => { const id = e.target.id; if (id !== 'bInitAll' && id !== 'bInitClear') return; snap();
+  S.spaces.forEach(sp => { if (id === 'bInitClear') delete sp.init; else if (!sp.init) sp.init = { da:0, db:0 }; }); commit(); });
 $('nextBtns').addEventListener('click', e => { const b = e.target.closest('button'); if (b) simTry(+b.dataset.next); });
 $('bSimBack').onclick = () => { simFail = ''; if (simOrder && simOrder.length) simOrder.pop(); else simOrder = null; ui(); draw(); };
 $('bSimReset').onclick = () => { simFail = ''; simOrder = null; $('allOut').innerHTML = ''; ui(); draw(); };
@@ -645,7 +698,7 @@ const parseIO = () => { try { const o = JSON.parse($('ioText').value); return mi
 $('ioLoad').onclick = () => { const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
 $('ioAdd').onclick = () => { const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
 
-const VERSION = '2026-12-17 #51';   // 直したら書き換える
+const VERSION = '2026-12-17 #52';   // 直したら書き換える
 $('ver').textContent = VERSION;
 // 決まりの計算(本体と同じ物)を読み込む。版を付けて、古い物を覚えたままにさせない
 { const sc2 = document.createElement('script'); sc2.src = '../../src/rules/flat.js?v=' + encodeURIComponent(VERSION); sc2.onload = () => { ui(); draw(); }; document.head.appendChild(sc2); }

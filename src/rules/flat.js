@@ -27,7 +27,8 @@
     const arrows = st.arrows || [], solids = arrows.filter(a => a.type === 'solid'), others = arrows.filter(a => a.type !== 'solid');
     const used = new Set();
     const types = (st.spaces || []).map((sp, id) => {
-      const t = { id, kind: sp.kind || '', note: sp.note || '', cells: sp.cells, base: baseCells(sp.cells), cams: sp.cams || [], problems: [] };
+      const t = { id, kind: sp.kind || '', note: sp.note || '', cells: sp.cells, base: baseCells(sp.cells), cams: sp.cams || [], problems: [],
+        init: sp.init ? { da: sp.init.da | 0, db: sp.init.db | 0 } : null };   // 初期配置(絵の場所からのずれ。マスの数)。無ければ、まだ箱庭に置いていない
       const mine = solids.filter((a, k) => !used.has(k) && a.pts.every(p => onSpace(p, sp.cells)) && (used.add(k), true));
       if (!mine.length) { t.problems.push('実線が無い(中の動きを実線で描く)'); return t; }
       // 1本に繋ぐ
@@ -105,6 +106,9 @@
     const w = newWorld(st), { types, start } = derived, steps = [];
     const out = { steps, ok: true, goal: false, preview: null, world: w };
     if (!start.pt) { out.ok = false; out.reason = start.problems[0]; return out; }
+    // まだ繋いでいないカメラ空間は、初期配置の場所で、道を止める物になる(0039)。繋いだら、そこからは消える
+    out.waiting = types.filter(t => t.init && !order.includes(t.id)).map(t => ({ id: t.id, base: t.base.map(c => [c[0] + t.init.da, c[1] + t.init.db]) }));
+    for (const x of out.waiting) for (const c of x.base) w.taken.set(key(...c), 'まだ使っていないカメラ空間');
     let p = start.pt, h = start.h, road = 'walk';
     for (const id of order) {
       const t = types[id], step = { id, ok: false };
@@ -150,5 +154,14 @@
     return { solutions, deadEnds };
   }
 
-  globalThis.HitoRules = { deriveTypes, simulate, allOrders, headingName, baseCells, roadCells };
+  // 初期配置の確かめ。箱庭の外、建物・水、スタート・ゴール、ほかの初期配置との重なり
+  function checkInit(st, derived) {
+    const w = newWorld(st), seen = new Map(), out = [];
+    for (const t of derived.types) { if (!t.init) continue;
+      for (const c0 of t.base) { const c = [c0[0] + t.init.da, c0[1] + t.init.db];
+        const why = cellBlock(w, c) || (isGoal(w, c) || (c[0] === w.start[0] && c[1] === w.start[1]) ? 'スタート・ゴールのマス' : null) || (seen.has(key(...c)) ? `${seen.get(key(...c)) + 1} と重なる` : null);
+        if (why) out.push({ id: t.id, why }); seen.set(key(...c), t.id); } }
+    return out;
+  }
+  globalThis.HitoRules = { checkInit, deriveTypes, simulate, allOrders, headingName, baseCells, roadCells };
 })();

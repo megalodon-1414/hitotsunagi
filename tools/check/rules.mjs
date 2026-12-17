@@ -12,10 +12,24 @@ ok(r.steps.every(s => s.asDrawn), '設計の絵と同じ場所に置かれる: '
 ok(!simulate(stage3, d, [2]).ok, '向きの合わないカットは繋がらない');
 const a = allOrders(stage3, d);
 ok(a.solutions.length === 1 && a.solutions[0].order.join('') === '0123', 'ゴールに着く順は1つ: ' + JSON.stringify(a.solutions));
+// 初期配置:まだ繋いでいないカメラ空間は道を止める。繋いだら消える(0039)
+{ const st = JSON.parse(JSON.stringify(stage3)); st.spaces[3].init = { da: 8, db: -1 };   // 4 を、1 から伸びる梯子の途中に置く
+  const dd = deriveTypes(st), r1 = simulate(st, dd, [0, 1]);
+  ok(r1.ok && !r1.steps[1].asDrawn && r1.steps[1].stopWhy === 'まだ使っていないカメラ空間', '置いてあるカメラ空間で道が止まる: ' + JSON.stringify(r1.steps[1] && [r1.steps[1].base, r1.steps[1].stopWhy]));
+  st.spaces.forEach((sp, i) => { sp.init = { da: 0, db: i === 3 ? 0 : 0 }; });
+  const d2 = deriveTypes(st), r2 = simulate(st, d2, [0, 1, 2, 3]);
+  ok(r2.ok && r2.goal && r2.steps.every(x => x.asDrawn), '絵の場所に置いた初期配置は、設計の順を邪魔しない'); }
 // ユーザーのステージ1(曲がる2つ)とステージ2(階段)も、番号の順で絵のとおりに繋がる
 for (const [name, st] of [['ステージ1', {"v":2,"name":"ステージ 1","size":6,"flow":"up","note":"","spaces":[{"kind":"","note":"","cells":[[5,0]],"cams":[[8,-2]]},{"kind":"","note":"","cells":[[-5,0]],"cams":[[-12,-2]]}],"marks":[],"arrows":[{"type":"solid","pts":[[11,2],[11,1],[10,1]]},{"type":"solid","pts":[[-8,1],[-9,1],[-9,0]]},{"type":"wave","pts":[[11,10],[11,2]]},{"type":"wave","pts":[[10,1],[-8,1]]},{"type":"wave","pts":[[-9,0],[-9,-8]]}],"blocks":[],"props":[],"rough":[]}], ['ステージ2', {"v":2,"name":"チュートリアル 2 階段","size":6,"flow":"up","note":"","spaces":[{"kind":"","note":"","cells":[[5,2],[4,2],[3,1],[4,1]],"cams":[[4,0]]},{"kind":"","note":"","cells":[[-4,-2],[-3,-1],[-2,-1],[-3,-2]],"cams":[[-10,-6]]},{"kind":"","note":"","cells":[[-4,-5]],"cams":[[-10,-12]]}],"marks":[],"arrows":[{"type":"wave","pts":[[11,10],[11,6]]},{"type":"solid","pts":[[11,6],[11,5],[10,5],[6,3]]},{"type":"solid","pts":[[-2,-1],[-6,-3],[-7,-3],[-7,-4]]},{"type":"wave","pts":[[6,3],[-2,-1]]},{"type":"wave","pts":[[-7,-4],[-7,-8]]},{"type":"solid","pts":[[-7,-8],[-7,-9],[-8,-9]]}],"blocks":[{"a":5,"b":1,"type":"bld"},{"a":-5,"b":-2,"type":"bld"}],"props":[{"a":4,"b":2,"type":"stair","dir":0},{"a":2,"b":1,"type":"stair","dir":0},{"a":0,"b":0,"type":"stair","dir":0},{"a":-2,"b":-1,"type":"stair","dir":0}],"rough":[]}]]) {
   const dd = deriveTypes(st), rr = simulate(st, dd, dd.types.map((_, i) => i));
   ok(rr.ok && rr.goal && rr.steps.every(x => x.asDrawn), name + ':番号の順で、絵と同じ場所に置かれてゴールに着く');
+}
+// リポジトリに置いたステージ(src/data/stages)も、番号の順で絵のとおりに繋がる
+import { readFileSync, readdirSync } from 'node:fs';
+for (const f of readdirSync(new URL('../../src/data/stages/', import.meta.url)).filter(f => f.endsWith('.json'))) {
+  const st = JSON.parse(readFileSync(new URL('../../src/data/stages/' + f, import.meta.url), 'utf8')), dd = deriveTypes(st);
+  for (let n = 1; n <= dd.types.length; n++) { const rr = simulate(st, dd, dd.types.map((_, i) => i).slice(0, n));
+    ok(rr.ok && rr.steps[n - 1].asDrawn && (n < dd.types.length || rr.goal), `stages/${f}:${n} つ目まで繋いだ時点で、絵のとおり`); }
 }
 console.log(bad ? `NG  rules  ${bad} 件` : 'OK  rules  ステージ1〜3:型の読み取り、設計の順、全部の順');
 process.exit(bad ? 1 : 0);
