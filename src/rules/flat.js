@@ -9,7 +9,9 @@
   const same = (h, k) => h && k && h[0] === k[0] && h[1] === k[1];
   const eq = (p, q) => p[0] === q[0] && p[1] === q[1];
   const isVert = h => (h[0] === -1 && h[1] === -1) || (h[0] === 1 && h[1] === 1);
-  const H_NAME = { '1,0': '右下へ', '-1,0': '左上へ', '0,1': '左下へ', '0,-1': '右上へ', '-1,-1': '上へ', '1,1': '下へ' };
+  const H_NAME = { '1,0': '右下へ', '-1,0': '左上へ', '0,1': '左下へ', '0,-1': '右上へ', '-1,-1': '上へ', '1,1': '下へ',
+    '-2,-1': '階段で左上へ上る', '-1,-2': '階段で右上へ上る', '2,1': '階段で右下へ下りる', '1,2': '階段で左下へ下りる' };
+  const isAxis = h => (h[0] === 0) !== (h[1] === 0);
   const headingName = h => h ? (H_NAME[key(...h)] || '斜め') : '?';
 
   const inBox = (n, a, b) => a >= -(n - 1) && a <= n - 1 && b >= -(n - 1) && b <= n - 1 && a - b <= n - 1 && a - b >= -(n - 1);
@@ -40,8 +42,7 @@
       t.outH = outA ? dirOf(outA.pts[0], outA.pts[1]) : dirOf(path[path.length - 2], path[path.length - 1]);
       t.wallAuto = !same(t.inH, t.outH);                      // 向きが変わるカットは、壁が映っていると見なす(直せる)
       t.wall = typeof sp.wall === 'boolean' ? sp.wall : t.wallAuto;
-      const stair = (st.props || []).some(q => q.type === 'stair' && t.base.some(c => c[0] === q.a && c[1] === q.b));
-      t.road = isVert(t.outH) ? 'ladder' : stair ? 'stairs' : 'walk';
+      t.road = isVert(t.outH) ? 'ladder' : isAxis(t.outH) ? 'walk' : 'stairs';   // 出口の向きで決める
       return t;
     });
     // スタート:スタートのマスから出る矢印
