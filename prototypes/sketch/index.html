@@ -21,6 +21,9 @@ label{display:inline-flex;align-items:center;gap:4px}
 .sp{display:inline-flex;align-items:center;gap:5px;padding:3px 8px 3px 4px}
 .sp i{display:inline-block;width:18px;height:18px;border-radius:5px;border:1.5px solid #2b2a27}
 .sp.cur{outline:3px solid #b3261e;outline-offset:1px}
+.ty{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:3px 0}
+.ty i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1.5px solid #2b2a27}
+.bad{color:#b3261e;font-weight:bold}.good{color:#1f7a3a;font-weight:bold}
 #io{display:none;position:fixed;inset:10% 6%;background:#e9e4d8;border:2px solid #2b2a27;border-radius:12px;padding:10px;flex-direction:column;gap:6px;z-index:5}
 #io textarea{flex:1;font:12px ui-monospace,monospace}
 @media (min-width:900px){
@@ -54,12 +57,21 @@ label{display:inline-flex;align-items:center;gap:4px}
       <span id="arrowInfo"></span>
       <button id="bFinish">決定<small>Enter</small></button><button id="bCancel">やめる<small>Esc</small></button>
     </div>
+    <div id="chk" style="border-top:1.5px solid #2b2a27;border-bottom:1.5px solid #2b2a27;margin:8px 0;padding:4px 0">
+      <div class="row"><span class="lbl">型</span><span style="color:#6b675f">絵から読み取った、カメラ空間ごとの入口と出口</span></div>
+      <div id="typeList"></div>
+      <div class="row"><span class="lbl">繋ぐ</span><span id="chain"></span></div>
+      <div class="row" id="nextBtns"></div>
+      <div class="row"><button id="bSimBack">1つ戻す</button><button id="bSimReset">やめる</button><button id="bSimDesign">番号の順で繋ぐ</button><button id="bSimAll">全部の順を試す</button></div>
+      <div id="simMsg" style="margin:4px 0"></div>
+      <div id="allOut" style="margin:4px 0"></div>
+    </div>
     <div class="row"><span class="lbl">見る</span><button id="bZin">拡大 +</button><button id="bZout">縮小 −</button><button id="bZall">全体<small>F</small></button></div>
     <div class="row"><button id="bUndo">1つ戻す<small>Ctrl+Z</small></button><button id="bRedo">進む</button>
       <button id="bClear">全部消す</button><button id="bRoughClear">下書きを消す</button><button id="bIO">書き出し・読み込み</button></div>
     <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
       <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
-    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/下書きは灰色で塗るだけ(塗ったマスから始めると消せる)/建物・水は、同じマスをもう一度押すと奥⇄手前が変わる/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
+    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/下書きは灰色で塗るだけ(塗ったマスから始めると消せる)/建物・水は、同じマスをもう一度押すと奥⇄手前が変わる/「繋ぐ」は、絵を薄くして、決まりどおりに置いた結果を重ねて出す(緑の番号=絵と同じ場所、赤=違う場所)/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
   </div>
 </div>
 <button id="upd" style="display:none;position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:6;background:#2b2a27;color:#e9e4d8;box-shadow:0 2px 8px rgba(0,0,0,.25)">新しい版があります。押すと読み込み直す</button>
@@ -228,6 +240,59 @@ function drawLadder({a,b,dir}){
   for (let k=1;k<=5;k++){ g.moveTo(...pt(.3,k/6)); g.lineTo(...pt(.7,k/6)); }
   g.stroke(); g.restore();
 }
+// ---- 確かめる:型と、繋いだ結果 ----
+let simOrder = null;   // null=出さない。配列=その順で繋いだ結果を重ねて出す
+const R = () => window.HitoRules;
+function simNow(){ if (!R() || !simOrder) return null; const d = R().deriveTypes(S); simOrder = simOrder.filter(id => id < d.types.length); return { d, r: R().simulate(S, d, simOrder) }; }
+function drawSim(){
+  const x = simNow(); if (!x) return; const { r } = x, W = cv.width/dpr, H = cv.height/dpr;
+  g.fillStyle = 'rgba(233,228,216,.62)'; g.fillRect(0,0,W,H);          // 設計の絵を薄くして、その上に結果を描く
+  for (const k of S.blocks){ g.save(); g.globalAlpha = .55; cellFill(k.a,k.b,k.type==='water'?C.water:C.bld,C.ink,1); g.restore(); }
+  const E = ends(); cellFill(...E.start, C.start, C.ink, 1); cellFill(...E.goal, C.goal, C.ink, 1);
+  r.steps.forEach((st, n) => { if (!st.ok) return;
+    const col = LAYER[st.id % LAYER.length];
+    if (st.roadIn.length > 1) drawArrow({ type:'wave', pts: st.roadIn });
+    st.base.forEach(c => cellFill(...c, col, C.ink, 2.5));
+    drawArrow({ type:'solid', pts: st.path });
+    const top = st.base.reduce((m,c)=> (c[0]+c[1] < m[0]+m[1] ? c : m)), [x0,y0] = ctr(...top), fs = Math.max(11, sc*.4);
+    g.beginPath(); g.arc(x0, y0 - sc*.55, fs*.8, 0, 7); g.fillStyle = st.asDrawn ? '#1f7a3a' : '#b3261e'; g.fill();
+    g.fillStyle = '#fff'; g.font = `bold ${fs}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(st.id+1, x0, y0 - sc*.55);
+  });
+  if (r.preview && r.preview.pts.length > 1) drawArrow({ type:'wave', pts: r.preview.pts }, r.preview.goal ? '#1f7a3a' : '#8a8578');
+  const lab = (c, t) => { const p = ctr(...c); g.fillStyle=C.ink; g.font=`bold ${Math.max(10,sc*.38)}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(t, p[0], p[1]); };
+  lab(E.start,'S'); lab(E.goal,'G');
+}
+function simUI(){
+  if (!R()) { $('typeList').textContent = '(決まりの計算を読み込み中)'; return; }
+  const d = R().deriveTypes(S), hn = R().headingName, roadName = { walk:'歩く', ladder:'梯子', stairs:'階段' };
+  $('typeList').innerHTML = (d.start.problems.length ? `<div class="bad">${d.start.problems[0]}</div>` : `<div class="ty">スタート:出る向き「${hn(d.start.h)}」</div>`) +
+    (d.types.length ? d.types.map((t,j) => `<div class="ty"><i style="background:${LAYER[j%LAYER.length]}"></i><b>${j+1}</b>` +
+      (t.problems.length ? `<span class="bad">${t.problems.join('、')}</span>` :
+       `<span>入「${hn(t.inH)}」→ 出「${hn(t.outH)}」(${roadName[t.road]})</span><label><input type="checkbox" data-wall="${j}" ${t.wall?'checked':''}>壁が映る=道の先に置く</label>`) + '</div>').join('')
+     : '<div style="color:#6b675f">カメラ空間を描くと、ここに出ます</div>');
+  const x = simNow(), order = simOrder || [];
+  $('chain').textContent = 'S' + order.map(id => ' → ' + (id+1)).join('') + (x && x.r.goal ? ' → G' : '');
+  $('nextBtns').innerHTML = d.types.map((t,j) => order.includes(j) ? '' : `<button data-next="${j}" class="sp"><i style="background:${LAYER[j%LAYER.length]}"></i>${j+1} を繋ぐ</button>`).join('');
+  let m = '';
+  if (x) { const { r } = x;
+    m = r.steps.filter(st=>st.ok).map(st => `<div>${st.id+1}:${st.k ? `道を${st.k}歩のばして置いた` : 'すぐ隣に置いた'}(${st.stopWhy || ''}で止まる)${st.asDrawn ? ' <span class="good">絵と同じ場所</span>' : ' <span class="bad">絵と違う場所</span>'}</div>`).join('');
+    if (r.goal) m += '<div class="good">ゴールに着いた(ひとつなぎ)</div>';
+    else if (r.ok && r.preview) m += `<div>予定の道は「${r.preview.why}」で止まる</div>`; }
+  $('simMsg').innerHTML = m + (simFail ? `<div class="bad">${simFail}</div>` : '');
+}
+let simFail = '';
+function simTry(id){
+  simFail = ''; const order = (simOrder || []).concat(id), d = R().deriveTypes(S), r = R().simulate(S, d, order);
+  if (r.ok) simOrder = order; else { simOrder = simOrder || []; simFail = `${id+1} は繋がらない:${r.reason || r.steps[r.steps.length-1].reason}`; }
+  ui(); draw();
+}
+function simAll(){
+  const d = R().deriveTypes(S), a = R().allOrders(S, d), f = o => 'S' + o.map(i => '→' + (i+1)).join('');
+  $('allOut').innerHTML = `<div><b>ゴールに着く順:${a.solutions.length}通り</b></div>` +
+    a.solutions.map(x => `<div class="${x.all && x.asDrawn ? 'good' : 'bad'}">${f(x.order)}→G${x.all ? '' : '(使わないカットが残る)'}${x.asDrawn ? '(絵のとおり)' : '(絵と違う置かれ方)'}</div>`).join('') +
+    `<div><b>行き止まり:${a.deadEnds.length}通り</b></div>` +
+    a.deadEnds.map(x => `<div>${f(x.order)}:予定の道は「${x.why}」で止まり、${x.tries.map(t => `${t.id+1}は${t.reason.replace(/\(.*$/,'')}`).join('、') || '繋ぐカットが残っていない'}</div>`).join('');
+}
 function draw(){
   const r = cv.getBoundingClientRect(); dpr = window.devicePixelRatio||1;
   const W = r.width, H = r.height;
@@ -333,6 +398,7 @@ function draw(){
     g.fillStyle=C.ink; g.fillText(t, x, y-sc*.5);
   });
   lab(E.start, 'S'); lab(E.goal, 'G');
+  drawSim();
   if (!PT_TOOLS.includes(tool) && hover && inBox(...hover)) cellFill(...hover, C.hover, C.ink, 1);
 }
 
@@ -493,6 +559,7 @@ $('tools').innerHTML = TOOLS.map(([id,name,k]) => `<button data-t="${id}">${name
 $('tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.t); });
 $('kind').innerHTML = '<option value="">(種類)</option>' + KINDS.map(k=>`<option>${k}</option>`).join('');
 function ui(){
+  simUI();
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.t===tool));
   $('spaceRow').style.display = (tool==='space' || curSpace) ? '' : 'none';
   $('arrowRow').style.display = ['solid','wave','dash'].includes(tool) ? '' : 'none';
@@ -522,9 +589,15 @@ $('bFinish').onclick = finishArrow; $('bCancel').onclick = () => { draft=null; u
 const zc = k => { const r = cv.getBoundingClientRect(); zoomAt(r.width/2, r.height/2, k); };
 $('bZin').onclick = () => zc(1.4); $('bZout').onclick = () => zc(1/1.4); $('bZall').onclick = resetView;
 $('bRoughClear').onclick = () => { if (!S.rough.length) return; snap(); S.rough = []; commit(); };
+$('typeList').addEventListener('change', e => { const j = e.target.dataset.wall; if (j === undefined) return; snap(); S.spaces[+j].wall = e.target.checked; commit(); });
+$('nextBtns').addEventListener('click', e => { const b = e.target.closest('button'); if (b) simTry(+b.dataset.next); });
+$('bSimBack').onclick = () => { simFail = ''; if (simOrder && simOrder.length) simOrder.pop(); else simOrder = null; ui(); draw(); };
+$('bSimReset').onclick = () => { simFail = ''; simOrder = null; $('allOut').innerHTML = ''; ui(); draw(); };
+$('bSimDesign').onclick = () => { simFail = ''; simOrder = []; for (let j = 0; j < S.spaces.length; j++) { const r = R().simulate(S, R().deriveTypes(S), simOrder.concat(j)); if (!r.ok) { simFail = `${j+1} は繋がらない:${r.reason || r.steps[r.steps.length-1].reason}`; break; } simOrder.push(j); } ui(); draw(); };
+$('bSimAll').onclick = simAll;
 $('bUndo').onclick = doUndo; $('bRedo').onclick = doRedo;
 $('bClear').onclick = () => { if (!confirm('このステージの絵を全部消しますか?(1つ戻すで戻せます)')) return; snap(); Object.assign(S,{spaces:[],marks:[],arrows:[],blocks:[],props:[],rough:[]}); curSpace=null; commit(); };
-const switchTo = s => { S = s; store.cur = store.stages.indexOf(s); curSpace=null; draft=null; undo=[]; redo=[]; commit(); };
+const switchTo = s => { S = s; store.cur = store.stages.indexOf(s); curSpace=null; draft=null; simOrder=null; simFail=''; $('allOut').innerHTML=''; undo=[]; redo=[]; commit(); };
 $('stageSel').onchange = () => switchTo(store.stages[+$('stageSel').value]);
 $('bNew').onclick = () => { const s = blank(`ステージ ${store.stages.length+1}`); store.stages.push(s); switchTo(s); };
 $('bDup').onclick = () => { const s = JSON.parse(JSON.stringify(S)); s.name += ' の複製'; store.stages.push(s); switchTo(s); };
@@ -537,8 +610,10 @@ const parseIO = () => { try { const o = JSON.parse($('ioText').value); return mi
 $('ioLoad').onclick = () => { const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
 $('ioAdd').onclick = () => { const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
 
-const VERSION = '2026-12-17 #47';   // 直したら書き換える
+const VERSION = '2026-12-17 #50';   // 直したら書き換える
 $('ver').textContent = VERSION;
+// 決まりの計算(本体と同じ物)を読み込む。版を付けて、古い物を覚えたままにさせない
+{ const sc2 = document.createElement('script'); sc2.src = '../../src/rules/flat.js?v=' + encodeURIComponent(VERSION); sc2.onload = () => { ui(); draw(); }; document.head.appendChild(sc2); }
 // 新しい版の確かめ(ホーム画面に追加したページは、古い版を覚えたままになりやすいので)。
 // 開いたときと、画面に戻ってきたときに、公開ページの版を見に行く。描いた物はブラウザに残るので、読み込み直しても消えない。
 async function checkUpdate(){

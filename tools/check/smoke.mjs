@@ -40,6 +40,7 @@ const PLAYERS = {
     await page.keyboard.press('0'); await tap(3, 2); await tap(5, 2); await tap(5, 2); await tap(3, 4); await tap(3, 4); await tap(3, 4); await tap(5, 4); await tap(5, 4); await tap(5, 4); await tap(5, 4);
     await page.keyboard.press('-'); await tap(1, 0); await tap(3, 0); await tap(3, 0);
     await page.keyboard.press('8'); await tap(-2, 2);
+    await page.click('#bSimDesign'); await page.click('#bSimAll'); await page.click('#bSimReset');
     await page.keyboard.press('d'); await tap(-3, -1); await tap(-3, 0); await tap(-2, 0); await tap(-2, 0);
     await page.keyboard.press('7'); await tap(0, 5); await tap(1, 5); await tap(-1, 5); await tap(-1, 5);
     await page.keyboard.press('3');
