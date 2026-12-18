@@ -7,7 +7,7 @@ html,body{margin:0;height:100%;background:#e9e4d8;font:13px/1.4 system-ui,"Hirag
 #app{display:flex;height:100%;flex-direction:column}
 #stage{flex:1;min-height:0;position:relative}
 canvas{display:block;width:100%;height:100%;touch-action:none}
-#msg{position:absolute;left:8px;top:6px;right:8px;pointer-events:none;font-weight:bold;color:#b3261e;min-height:1em}
+#msg{position:absolute;left:8px;top:50px;right:8px;pointer-events:none;font-weight:bold;color:#b3261e;min-height:1em}
 #panel{padding:6px 8px 10px;border-top:1.5px solid #2b2a27;overflow:auto;max-height:46%}
 .row{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
 button,select,input,textarea{font:inherit;color:#2b2a27}
@@ -24,6 +24,25 @@ label{display:inline-flex;align-items:center;gap:4px}
 .ty{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:3px 0}
 .ty i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1.5px solid #2b2a27}
 .bad{color:#b3261e;font-weight:bold}.good{color:#1f7a3a;font-weight:bold}
+#topbar{position:absolute;left:6px;top:6px;right:6px;display:flex;gap:4px;align-items:center;pointer-events:none}
+#topbar>*{pointer-events:auto}
+#topbar select{max-width:42%;flex:0 1 auto}
+#topbar .gap{flex:1;pointer-events:none}
+#topbar button{min-width:36px;padding:4px 6px;background:rgba(233,228,216,.92)}
+#tabs{display:flex;gap:0;margin:-6px -8px 6px;border-bottom:1.5px solid #2b2a27;position:sticky;top:-6px;background:#e9e4d8;z-index:2}
+#tabs button{flex:1;border:none;border-radius:0;border-right:1px solid #cfc8b9;padding:8px 2px;min-height:40px}
+#tabs button:last-child{border-right:none}
+#tabs button.on{background:#2b2a27;color:#e9e4d8;font-weight:bold}
+#panel section{display:none}#panel section.on{display:block}
+.grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:5px 0}
+.grp>b{width:3.2em;flex:none;color:#6b675f;font-weight:normal}
+#hint{color:#6b675f;margin:4px 0;min-height:2.6em}
+#shelfGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin:6px 0}
+.card{border:1.5px solid #2b2a27;border-radius:10px;background:#efeadf;padding:6px;display:flex;flex-direction:column;gap:4px;cursor:pointer}
+.card canvas{width:100%;height:auto;aspect-ratio:1;touch-action:auto;border-radius:6px;background:#e9e4d8}
+.card .nm{font-weight:bold;line-height:1.2}.card .io2{color:#6b675f;font-size:12px;line-height:1.2}
+.card .row{margin:0}
+details{margin:6px 0}summary{cursor:pointer;font-weight:bold}
 #io{display:none;position:fixed;inset:10% 6%;background:#e9e4d8;border:2px solid #2b2a27;border-radius:12px;padding:10px;flex-direction:column;gap:6px;z-index:5}
 #io textarea{flex:1;font:12px ui-monospace,monospace}
 @media (min-width:900px){
@@ -32,47 +51,66 @@ label{display:inline-flex;align-items:center;gap:4px}
 }
 </style></head><body>
 <div id="app">
-  <div id="stage"><canvas id="cv"></canvas><div id="msg"></div></div>
+  <div id="stage"><canvas id="cv"></canvas><div id="msg"></div>
+    <div id="topbar"><select id="stageSel" title="ステージ"></select><span class="gap"></span>
+      <button id="bUndo" title="1つ戻す(Ctrl+Z)">↶</button><button id="bRedo" title="進む">↷</button>
+      <button id="bZout" title="縮小">−</button><button id="bZin" title="拡大">＋</button><button id="bZall" title="全体(F)">全体</button></div>
+  </div>
   <div id="panel">
-    <div class="row"><span class="lbl">ステージ</span>
-      <select id="stageSel"></select>
-      <button id="bNew">新規</button><button id="bDup">複製</button><button id="bDel">削除</button>
-    </div>
-    <div class="row"><input id="name" placeholder="名前" style="flex:1">
-      <label>箱庭<select id="size"><option>6</option><option>7</option><option selected>8</option></select></label>
-      <label><select id="flow"><option value="up">下→上</option><option value="down">上→下</option></select></label>
-    </div>
-    <div class="row"><span class="lbl">描く</span><span id="tools"></span></div>
-    <div class="row"><span class="lbl">カメラ空間</span>
-      <span id="spaceList" class="row" style="margin:0"></span>
-      <button id="bSpace">+ 新しく<small>N</small></button>
-    </div>
-    <div class="row" id="spaceRow">
-      <span id="spaceInfo"></span>
-      <select id="kind"></select>
-      <input id="spaceNote" placeholder="メモ(モチーフなど)" style="width:9em">
-      <button id="bSpaceDup">複製</button><button id="bShelfAdd">棚に入れる</button><button id="bSpaceDel">この空間を消す</button>
-    </div>
-    <div class="row"><span class="lbl">型の棚</span><span id="shelfList" class="row" style="margin:0"></span><span id="shelfHint" style="color:#6b675f"></span></div>
-    <div class="row" id="arrowRow" style="display:none"><span class="lbl">矢印</span>
-      <span id="arrowInfo"></span>
-      <button id="bFinish">決定<small>Enter</small></button><button id="bCancel">やめる<small>Esc</small></button>
-    </div>
-    <div id="chk" style="border-top:1.5px solid #2b2a27;border-bottom:1.5px solid #2b2a27;margin:8px 0;padding:4px 0">
-      <div class="row"><span class="lbl">型</span><span style="color:#6b675f">絵から読み取った、カメラ空間ごとの入口と出口</span></div>
-      <div id="typeList"></div>
+    <div id="tabs"><button data-tab="draw">描く</button><button data-tab="shelf">型の棚</button><button data-tab="init">初期配置</button><button data-tab="sim">繋ぐ</button><button data-tab="stage">ステージ</button></div>
+
+    <section data-tab="draw">
+      <div id="tools"></div>
+      <div id="hint"></div>
+      <div class="row" id="arrowRow" style="display:none"><span class="lbl">矢印</span>
+        <span id="arrowInfo"></span>
+        <button id="bFinish">決定<small>Enter</small></button><button id="bCancel">やめる<small>Esc</small></button>
+      </div>
+      <div class="row"><span class="lbl">カメラ空間</span>
+        <span id="spaceList" class="row" style="margin:0"></span>
+        <button id="bSpace">+ 新しく<small>N</small></button>
+      </div>
+      <div class="row" id="spaceRow">
+        <span id="spaceInfo" class="lbl"></span>
+        <select id="kind"></select>
+        <input id="spaceNote" placeholder="メモ(モチーフなど)" style="width:9em">
+        <button id="bSpaceDup">複製</button><button id="bShelfAdd">棚に入れる</button><button id="bSpaceDel">消す</button>
+      </div>
+    </section>
+
+    <section data-tab="shelf">
+      <div style="color:#6b675f">型を押すと、このステージに置きます(置いたあとドラッグで動かせます)。棚に入れるには、「描く」でカメラ空間を選んで「棚に入れる」。</div>
+      <div id="shelfGrid"></div>
+    </section>
+
+    <section data-tab="init">
+      <div id="initMsg"></div>
+    </section>
+
+    <section data-tab="sim">
       <div class="row"><span class="lbl">繋ぐ</span><span id="chain"></span></div>
       <div class="row" id="nextBtns"></div>
-      <div class="row"><button id="bSimBack">1つ戻す</button><button id="bSimReset">やめる</button><button id="bSimDesign">番号の順で繋ぐ</button><button id="bSimAll">全部の順を試す</button></div>
+      <div class="row"><button id="bSimBack">1つ戻す</button><button id="bSimReset">最初から</button><button id="bSimDesign">番号の順で繋ぐ</button><button id="bSimAll">全部の順を試す</button></div>
       <div id="simMsg" style="margin:4px 0"></div>
       <div id="allOut" style="margin:4px 0"></div>
-    </div>
-    <div class="row"><span class="lbl">見る</span><button id="bZin">拡大 +</button><button id="bZout">縮小 −</button><button id="bZall">全体<small>F</small></button></div>
-    <div class="row"><button id="bUndo">1つ戻す<small>Ctrl+Z</small></button><button id="bRedo">進む</button>
-      <button id="bClear">全部消す</button><button id="bRoughClear">下書きを消す</button><button id="bIO">書き出し・読み込み</button></div>
-    <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
-      <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
-    <div class="row" style="color:#6b675f">拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「動かす」/下書きは灰色で塗るだけ(塗ったマスから始めると消せる)/建物・水は、同じマスをもう一度押すと奥⇄手前が変わる/「空間を動かす」は、カメラ空間を中の実線・カメラ・出入口・階段ごとドラッグで動かす(波線は付いてこない)/型の棚は、どのステージからも使える。ほかの端末へは「書き出し・読み込み」の「型の棚を出す」で運ぶ/初期配置は、カメラ空間をドラッグして置く(点線=まだ置いていない、赤=重なり)。置いた空間は、繋ぐまで道を止める/「繋ぐ」は、絵を薄くして、決まりどおりに置いた結果を重ねて出す(緑の番号=絵と同じ場所、赤=違う場所)/出入口は面の中央を押す(黒=床・天井・奥の壁、白抜き=手前の壁。同じ点に面がいくつもあるときは、押すたびに切り替わる)/階段・梯子は、同じマスをもう一度押すと向きが変わる/点=目印/実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。自動で保存されます。<br>版:<span id="ver"></span>(古いままなら再読み込み)</div>
+      <details open><summary>型(絵から読み取った、入口と出口)</summary><div id="typeList"></div></details>
+    </section>
+
+    <section data-tab="stage">
+      <div class="row"><input id="name" placeholder="ステージの名前" style="flex:1"></div>
+      <div class="row"><label>箱庭の大きさ<select id="size"><option>6</option><option>7</option><option selected>8</option></select></label>
+        <label>進む向き<select id="flow"><option value="up">下→上</option><option value="down">上→下</option></select></label></div>
+      <div class="row" style="display:block"><span class="lbl">このステージで気付くこと</span>
+        <textarea id="note" rows="2" placeholder="一文で"></textarea></div>
+      <div class="row"><button id="bNew">新しいステージ</button><button id="bDup">このステージを複製</button><button id="bDel">このステージを削除</button></div>
+      <div class="row"><button id="bIO">書き出し・読み込み</button><button id="bRoughClear">下書きを消す</button><button id="bClear">絵を全部消す</button></div>
+      <details><summary>使い方</summary><div style="color:#6b675f">
+        <p>流れ:「描く」で完成形を描く →「型の棚」に入れて使い回す →「初期配置」で繋ぐ前の置き場所を決める →「繋ぐ」で、決まりどおりに繋がるか確かめる。</p>
+        <p>拡大はホイールか2本指でつまむ。移動は2本指・Space+ドラッグ・中ボタン・「見る」の道具。</p>
+        <p>実線=カメラ空間の中の動き/波線=カメラ空間から延長する動き/点線=ほかと重なってよい動き(落ちる・跳ぶなど)。</p>
+        <p>自動で保存されます。型の棚は、ほかの端末へは「書き出し・読み込み」の「型の棚を出す」で運びます。</p></div></details>
+      <div style="color:#6b675f">版:<span id="ver"></span>(古いままなら再読み込み)</div>
+    </section>
   </div>
 </div>
 <button id="upd" style="display:none;position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:6;background:#2b2a27;color:#e9e4d8;box-shadow:0 2px 8px rgba(0,0,0,.25)">新しい版があります。押すと読み込み直す</button>
@@ -88,14 +126,32 @@ const C = { bg:'#e9e4d8', ink:'#2b2a27', hex:'#efeadf', cell:'#e2dccd', dot:'#cf
 const LAYER = ['#e8a87c','#9fc5a8','#a9b8e0','#e3c46f','#d49ac0','#8fcfd0','#c9a98a','#b7c46a','#e39b9b','#9db0b8'];
 const KINDS = ['歩く','曲がる','階段','梯子','扉','落ちる','着地','跳ぶ','昇降機','レバー','縦に開く扉','堰','水','座る・立つ','ほか'];
 const TOOLS = [
-  ['space','カメラ空間','1'],['mark','点','2'],['cam','カメラ','3'],
-  ['solid','実線','4'],['wave','波線','5'],['dash','点線','6'],
-  ['bld','建物','7'],['water','水','8'],['stair','階段','0'],['ladder','梯子','-'],['door','出入口','O'],['move','空間を動かす','M'],['init','初期配置','I'],['rough','下書き','D'],['erase','消す','9'],['pan','動かす','H'],
+  ['space','カメラ空間','1','空間'],['move','動かす','M','空間'],['cam','カメラ','3','空間'],['door','出入口','O','空間'],
+  ['solid','実線','4','動き'],['wave','波線','5','動き'],['dash','点線','6','動き'],['mark','点','2','動き'],
+  ['bld','建物','7','箱庭'],['water','水','8','箱庭'],['stair','階段','0','箱庭'],['ladder','梯子','-','箱庭'],['rough','下書き','D','箱庭'],
+  ['erase','消す','9','ほか'],['pan','見る','H','ほか'],
 ];
+const HINTS = {
+  space:'マスを塗ると、選んでいるカメラ空間が広がる(ドラッグでも)。別の空間を始めるときは「+ 新しく」。',
+  move:'カメラ空間を、中の実線・カメラ・出入口・階段ごとドラッグで動かす(波線は付いてこない)。',
+  cam:'カメラ空間の床・壁・天井の、線の上か面の中央に置く。同じ所をもう一度押すと消える。',
+  door:'面の中央を押して、出入口の印を置く(黒=床・天井・奥の壁、白抜き=手前の壁)。同じ点に面がいくつもあるときは、押すたびに切り替わる。',
+  solid:'カメラ空間の中の動き。点を順に押して、Enter か同じ点をもう一度。始点が入口、終点が出口として読み取られる。',
+  wave:'カメラ空間から延長する動き(伸び縮みする道)。',
+  dash:'ほかと重なってよい動き(落ちる・跳ぶなど)。',
+  mark:'目印の点。',
+  bld:'道を止める建物。同じマスをもう一度押すと、奥 ⇄ 手前(カメラ空間に掛かる所が透ける)。',
+  water:'水。同じマスをもう一度押すと、奥 ⇄ 手前。',
+  stair:'階段の見た目。同じマスをもう一度押すと向きが変わる。',
+  ladder:'梯子の見た目。同じマスをもう一度押すと向きが変わる。',
+  rough:'灰色で塗って形を考える。塗ったマスから押し始めると消える。',
+  erase:'押したマスの物を、上にある物から消す。',
+  pan:'ドラッグで画面を動かす。拡大はホイールか2本指、または上の − ＋。',
+};
 const K = Math.sqrt(3)/2;
 const PT_TOOLS = ['cam','mark','solid','wave','dash','door'];   // 半分刻みの点に置く道具
 const $ = id => document.getElementById(id);
-const cv = $('cv'), g = cv.getContext('2d');
+const cv = $('cv'); let g = cv.getContext('2d');
 
 // ---- データ ----
 const blank = (name='ステージ') => ({ v:2, name, size:8, flow:'up', note:'', spaces:[], marks:[], arrows:[], blocks:[], props:[], rough:[], doors:[] });
@@ -312,9 +368,42 @@ function placeType(it){
   (it.solids||[]).forEach(pts => S.arrows.push({ type:'solid', pts: pts.map(ap) }));
   (it.doors||[]).forEach(d => S.doors.push({ a:d.a+o[0], b:d.b+o[1], face:d.face }));
   (it.props||[]).forEach(q => S.props.push({ a:q.a+o[0], b:q.b+o[1], type:q.type, dir:q.dir }));
-  curSpace = sp; tool = 'move'; say('「空間を動かす」で、ドラッグして置く'); commit();
+  curSpace = sp; tool = 'move'; lastDrawTool = 'move'; tab = 'draw'; simOrder = null; say('ドラッグして、置きたい場所へ動かす'); commit();
 }
 let moveDrag = null;
+// 型の棚:見た目(小さい絵)で選ぶ
+function drawThumb(canvas, it){
+  const keep = [g, sc, org], px = 264; canvas.width = canvas.height = px;
+  g = canvas.getContext('2d'); g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,px,px);
+  // 収まる大きさを決める(床と、その上の壁・天井の範囲)
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; sc = 1; org = [0,0];
+  for (const [a,b] of it.cells) for (const [x,y,z] of [[a,b,0],[a+1,b,0],[a+1,b+1,0],[a,b+1,0],[a,b,1],[a+1,b,1],[a,b+1,1]]) { const q = P(x,y,z); x0=Math.min(x0,q[0]); x1=Math.max(x1,q[0]); y0=Math.min(y0,q[1]); y1=Math.max(y1,q[1]); }
+  sc = Math.min(px*.8/(x1-x0), px*.8/(y1-y0)); org = [px/2 - (x0+x1)/2*sc, px/2 - (y0+y1)/2*sc];
+  const set = new Set(it.cells.map(c=>key(...c))), col = '#e8a87c', base = it.cells.filter(c => !set.has(key(c[0]+1,c[1]+1)));
+  g.save(); for (const [a,b] of it.cells){ g.globalAlpha = .14; poly(rh(a-1,b-1), col, null); g.globalAlpha = .32;
+    if (!set.has(key(a,b-1))) poly([P(a,b),P(a+1,b),P(a,b-1),P(a-1,b-1)], col, null);
+    if (!set.has(key(a-1,b))) poly([P(a,b),P(a,b+1),P(a-1,b),P(a-1,b-1)], col, null); } g.restore();
+  base.forEach(c => cellFill(...c, col, C.ink, 2));
+  (it.doors||[]).forEach(drawDoor);
+  (it.props||[]).slice().sort((p,r)=>(p.a+p.b)-(r.a+r.b)).forEach(q => q.type==='stair' ? drawStair(q) : drawLadder(q));
+  (it.solids||[]).forEach(pts => drawArrow({ type:'solid', pts }));
+  for (const q of it.cams||[]) { const [x,y] = P(q[0]/2, q[1]/2), r0 = Math.max(4, sc*.2), w = r0*1.5, h = r0*1.1;
+    poly([[x-w*.6,y-h],[x+w*.6,y-h],[x+w,y+h],[x-w,y+h]], '#2b2a27', '#fbf8f0', 2);
+    g.beginPath(); g.arc(x,y,h*.55,0,7); g.fillStyle='#fbf8f0'; g.fill(); }
+  [g, sc, org] = keep;
+}
+function typeSummary(it){
+  if (!R() || !(it.solids||[]).length) return '';
+  const t = R().deriveTypes({ size:8, flow:'up', spaces:[{ cells:it.cells, cams:[] }], arrows:(it.solids||[]).map(pts=>({ type:'solid', pts })) }).types[0];
+  return t.path ? `入「${R().headingName(t.inH)}」→ 出「${R().headingName(t.outH)}」` : '';
+}
+function shelfUI(){
+  $('shelfGrid').innerHTML = store.shelf.length ? store.shelf.map((it,k) => `<div class="card" data-shelf="${k}"><canvas></canvas><div class="nm">${esc(it.name)}</div><div class="io2">${typeSummary(it)}</div>` +
+    `<div class="row"><span style="flex:1;color:#6b675f;font-size:12px">${it.cells.length}マス${(it.cams||[]).length?`・📷${it.cams.length}`:''}</span><button data-shelfdel="${k}" title="棚から消す" style="min-height:28px;padding:2px 8px">×</button></div></div>`).join('')
+    : '<div style="color:#6b675f">(まだ空です)</div>';
+  document.querySelectorAll('#shelfGrid canvas').forEach((c,k) => drawThumb(c, store.shelf[k]));
+  draw();
+}
 // ---- 初期配置:繋ぐ前の、カメラ空間の置き場所(絵の場所からのずれ)。ドラッグで動かす ----
 const initOf = sp => sp.init || { da:0, db:0 };
 const spaceAtInit = (a,b) => S.spaces.find(sp => { const o = initOf(sp); return sp.cells.some(c => c[0]+o.da===a && c[1]+o.db===b); });
@@ -332,6 +421,7 @@ function badge(c, n, col){ const [x0,y0] = ctr(...c), fs = Math.max(11, sc*.4);
 function drawInit(){
   veil(); if (!R()) return;
   const d = R().deriveTypes(S), bad = new Set(R().checkInit(S, d).map(x => x.id));
+  drawInitRoads(d);
   S.spaces.forEach((sp, j) => { const o = initOf(sp), t = d.types[j], col = LAYER[j % LAYER.length];
     g.save(); if (!sp.init) { g.globalAlpha = .45; g.setLineDash([5,4]); }
     t.base.forEach(c => cellFill(c[0]+o.da, c[1]+o.db, col, bad.has(j) ? C.sel : C.ink, bad.has(j) ? 4 : 2.5));
@@ -341,12 +431,26 @@ function drawInit(){
     badge([top[0]+o.da, top[1]+o.db], j+1, !sp.init ? '#8a8578' : bad.has(j) ? C.sel : C.ink);
   });
 }
+// 初期配置のカメラ空間から伸びる道(入口の手前と、出口の先)。壁で止まった先にはドアの印
+function drawInitRoads(d, faint, skip){
+  for (const x of R().initRoads(S, d)) for (const rd of [x.back, x.fwd]) { if (skip && skip.has(x.id)) continue;
+    g.save(); if (faint) g.globalAlpha = .45;
+    if (rd.pts.length > 1) { const pts = rd === x.back ? rd.pts.slice().reverse() : rd.pts; drawArrow({ type:'wave', pts }, '#8a8578'); }
+    if (rd.door) { const [x0,y0] = P(rd.pts[rd.pts.length-1][0]/2, rd.pts[rd.pts.length-1][1]/2), w = Math.max(5, sc*.2), h = w*1.7;
+      g.fillStyle = '#fbf8f0'; g.strokeStyle = C.ink; g.lineWidth = 2; g.beginPath(); g.rect(x0-w/2, y0-h, w, h); g.fill(); g.stroke();
+      g.beginPath(); g.arc(x0+w*.22, y0-h*.45, 1.6, 0, 7); g.fillStyle = C.ink; g.fill(); }
+    g.restore();
+  }
+}
 function initUI(){
   if (!R()) return '';
   const d = R().deriveTypes(S), bad = R().checkInit(S, d), unset = S.spaces.map((sp,j)=>sp.init?null:j+1).filter(Boolean);
   let m = '<div><b>初期配置</b>:カメラ空間をドラッグして、繋ぐ前の置き場所を決める</div>';
   if (unset.length) m += `<div>まだ置いていない(点線):${unset.join('、')}(繋ぐ計算では、箱庭に無いものとして扱う)</div>`;
   m += bad.map(x => `<div class="bad">${x.id+1}:${x.why}</div>`).join('');
+  const rn = { walk:'道', ladder:'梯子', stairs:'階段' }, one = rd => `${rn[rd.kind]}が${rd.pts.length-1}歩(${rd.why}で止まる${rd.door?'。ドア':''})`;
+  const roads = R().initRoads(S, d);
+  if (roads.length) m += '<details open><summary>伸びる道</summary>' + roads.map(x => `<div>${x.id+1}:入口の手前は${one(x.back)}、出口の先は${one(x.fwd)}</div>`).join('') + '</details>';
   if (S.spaces.length && !unset.length && !bad.length) {
     // 番号の順に1つずつ繋ぎ、その時点で絵と同じ場所に置かれるかを見る(まだ使っていない空間が道を止めていないか)
     let msg = '', r = null;
@@ -364,6 +468,7 @@ function drawSim(){
   g.fillStyle = 'rgba(233,228,216,.62)'; g.fillRect(0,0,W,H);          // 設計の絵を薄くして、その上に結果を描く
   for (const k of S.blocks){ g.save(); g.globalAlpha = .55; cellFill(k.a,k.b,k.type==='water'?C.water:C.bld,C.ink,1); g.restore(); }
   const E = ends(); cellFill(...E.start, C.start, C.ink, 1); cellFill(...E.goal, C.goal, C.ink, 1);
+  drawInitRoads(x.d, true, new Set(simOrder));
   for (const x of r.waiting || []) { g.save(); g.setLineDash([5,4]); x.base.forEach(c => cellFill(...c, '#d6d0c2', C.ink, 2)); g.restore();
     const top = x.base.reduce((m,c)=> (c[0]+c[1] < m[0]+m[1] ? c : m)); badge(top, x.id+1, '#8a8578'); }
   r.steps.forEach((st, n) => { if (!st.ok) return;
@@ -395,7 +500,7 @@ function simUI(){
     m = r.steps.filter(st=>st.ok).map(st => `<div>${st.id+1}:${st.k ? `道を${st.k}歩のばして置いた` : 'すぐ隣に置いた'}(${st.stopWhy || ''}で止まる)${st.asDrawn ? ' <span class="good">絵と同じ場所</span>' : ' <span class="bad">絵と違う場所</span>'}</div>`).join('');
     if (r.goal) m += '<div class="good">ゴールに着いた(ひとつなぎ)</div>';
     else if (r.ok && r.preview) m += `<div>予定の道は「${r.preview.why}」で止まる</div>`; }
-  $('simMsg').innerHTML = (tool==='init' ? initUI() : m) + (simFail ? `<div class="bad">${simFail}</div>` : '');
+  $('simMsg').innerHTML = m + (simFail ? `<div class="bad">${simFail}</div>` : '');
 }
 let simFail = '';
 function simTry(id){
@@ -575,7 +680,14 @@ function finishArrow(){
   else if (draft) say('矢印は2点以上');
   draft = null; commit();
 }
-function setTool(t){ if (draft) finishArrow(); tool = t; ui(); draw(); }
+let tab = 'draw', lastDrawTool = 'space';
+function setTool(t){ if (draft) finishArrow(); tool = t; if (t !== 'init') { lastDrawTool = t; if (tab !== 'draw') { tab = 'draw'; simOrder = null; simFail = ''; } } ui(); draw(); }
+function setTab(t){
+  if (draft) finishArrow(); tab = t; simFail = '';
+  if (t === 'init') tool = 'init'; else if (tool === 'init') tool = lastDrawTool;
+  simOrder = t === 'sim' ? (simOrder || []) : null;
+  ui(); draw(); if (t === 'shelf') shelfUI();
+}
 
 let dragging = false, dragTouched = null, roughErase = false;
 // ---- 拡大と移動。ホイール/2本指でつまむ=拡大、2本指で動かす・中ボタン・Space+ドラッグ・「動かす」=移動
@@ -677,6 +789,7 @@ document.addEventListener('keydown', e => {
   if (e.key==='Enter') finishArrow();
   else if (e.key==='Escape'){ draft=null; ui(); draw(); }
   else if (e.key.toLowerCase()==='n') newSpace();
+  else if (e.key.toLowerCase()==='i') setTab('init');
   else { const t = TOOLS.find(t=>t[2].toLowerCase()===e.key.toLowerCase()); if (t) setTool(t[0]); }
 });
 
@@ -684,20 +797,23 @@ function doUndo(){ if (draft){ draft=null; ui(); draw(); return; } if (!undo.len
 function doRedo(){ if (!redo.length) return; undo.push(JSON.stringify(S)); restore(redo.pop()); curSpace=null; commit(); }
 
 // ---- パネル ----
-$('tools').innerHTML = TOOLS.map(([id,name,k]) => `<button data-t="${id}">${name}<small>${k}</small></button>`).join(' ');
+$('tools').innerHTML = ['空間','動き','箱庭','ほか'].map(grp => `<div class="grp"><b>${grp}</b>` + TOOLS.filter(t=>t[3]===grp).map(([id,name,k]) => `<button data-t="${id}">${name}<small>${k}</small></button>`).join('') + '</div>').join('');
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 $('tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.t); });
 $('kind').innerHTML = '<option value="">(種類)</option>' + KINDS.map(k=>`<option>${k}</option>`).join('');
 function ui(){
   simUI();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab===tab));
+  document.querySelectorAll('#panel section').forEach(x => x.classList.toggle('on', x.dataset.tab===tab));
+  $('hint').textContent = HINTS[tool] || '';
+  $('initMsg').innerHTML = tab==='init' ? initUI() : '';
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.t===tool));
-  $('spaceRow').style.display = (tool==='space' || curSpace) ? '' : 'none';
+  $('spaceRow').style.display = curSpace ? '' : 'none';
   $('arrowRow').style.display = ['solid','wave','dash'].includes(tool) ? '' : 'none';
   $('arrowInfo').textContent = draft ? `${draft.pts.length}点。同じ点をもう一度タップでも決定` : '点(線の交点・中点・面の中央)を順にタップ';
   const i = curSpace ? S.spaces.indexOf(curSpace) : -1;
-  $('spaceInfo').textContent = i>=0 ? `${i+1}を編集中` : (tool==='space' ? '(マスを塗ると、新しい空間が始まる)' : '');
+  $('spaceInfo').textContent = i>=0 ? `${i+1}` : '';
   $('kind').disabled = $('spaceNote').disabled = $('bSpaceDel').disabled = $('bSpaceDup').disabled = $('bShelfAdd').disabled = i<0;
-  $('shelfList').innerHTML = store.shelf.map((it,k)=>`<span style="display:inline-flex"><button data-shelf="${k}" style="border-radius:8px 0 0 8px">${esc(it.name)}</button><button data-shelfdel="${k}" style="border-radius:0 8px 8px 0;border-left:none;padding:4px 6px" title="棚から消す">×</button></span>`).join('');
-  $('shelfHint').textContent = store.shelf.length ? '押すと、このステージに置く' : '(カメラ空間を選んで「棚に入れる」)';
   $('spaceList').innerHTML = S.spaces.map((sp,j)=>`<button class="sp${sp===curSpace?' cur':''}" data-i="${j}"><i style="background:${LAYER[j%LAYER.length]}"></i>${j+1}${sp.typeName?' '+esc(sp.typeName):''}${sp.kind?' '+sp.kind:''}${(sp.cams||[]).length?` 📷${sp.cams.length}`:''}</button>`).join('');
   $('kind').value = curSpace ? curSpace.kind : ''; $('spaceNote').value = curSpace ? curSpace.note||'' : '';
   $('stageSel').innerHTML = store.stages.map((s,j)=>`<option value="${j}">${s.name||'(名前なし)'}</option>`).join('');
@@ -714,10 +830,10 @@ $('bShelfAdd').onclick = () => { if (!curSpace) return;
   const name = (prompt('型の名前(例:曲がる 右上→左上)', curSpace.typeName || curSpace.kind || '') || '').trim(); if (!name) return;
   const it = packSpace(curSpace, name), k = store.shelf.findIndex(x => x.name === name);
   if (k >= 0) { if (!confirm(`「${name}」は棚にあります。置き換えますか?`)) return; store.shelf[k] = it; } else store.shelf.push(it);
-  snap(); curSpace.typeName = name; commit(); say(`「${name}」を棚に入れた`); };
-$('shelfList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.shelf !== undefined) placeType(store.shelf[+b.dataset.shelf]);
-  else if (b.dataset.shelfdel !== undefined) { const k = +b.dataset.shelfdel; if (confirm(`「${store.shelf[k].name}」を棚から消しますか?(置いてあるカメラ空間は消えません)`)) { store.shelf.splice(k,1); save(); ui(); } } });
+  snap(); curSpace.typeName = name; commit(); say(`「${name}」を棚に入れた(「型の棚」で見られる)`); };
+$('shelfGrid').addEventListener('click', e => { const del = e.target.closest('[data-shelfdel]'), card = e.target.closest('[data-shelf]');
+  if (del) { const k = +del.dataset.shelfdel; if (confirm(`「${store.shelf[k].name}」を棚から消しますか?(置いてあるカメラ空間は消えません)`)) { store.shelf.splice(k,1); save(); shelfUI(); } }
+  else if (card) placeType(store.shelf[+card.dataset.shelf]); });
 $('bSpaceDel').onclick = () => { if (!curSpace) return; snap(); S.spaces.splice(S.spaces.indexOf(curSpace),1); curSpace = null; commit(); };
 $('kind').onchange = () => { if (curSpace){ snap(); curSpace.kind = $('kind').value; commit(); } };
 $('spaceNote').onchange = () => { if (curSpace){ snap(); curSpace.note = $('spaceNote').value; commit(); } };
@@ -730,16 +846,16 @@ const zc = k => { const r = cv.getBoundingClientRect(); zoomAt(r.width/2, r.heig
 $('bZin').onclick = () => zc(1.4); $('bZout').onclick = () => zc(1/1.4); $('bZall').onclick = resetView;
 $('bRoughClear').onclick = () => { if (!S.rough.length) return; snap(); S.rough = []; commit(); };
 $('typeList').addEventListener('change', e => { const j = e.target.dataset.wall; if (j === undefined) return; snap(); S.spaces[+j].wall = e.target.checked; commit(); });
-$('simMsg').addEventListener('click', e => { const id = e.target.id; if (id !== 'bInitAll' && id !== 'bInitClear') return; snap();
+$('initMsg').addEventListener('click', e => { const id = e.target.id; if (id !== 'bInitAll' && id !== 'bInitClear') return; snap();
   S.spaces.forEach(sp => { if (id === 'bInitClear') delete sp.init; else if (!sp.init) sp.init = { da:0, db:0 }; }); commit(); });
 $('nextBtns').addEventListener('click', e => { const b = e.target.closest('button'); if (b) simTry(+b.dataset.next); });
-$('bSimBack').onclick = () => { simFail = ''; if (simOrder && simOrder.length) simOrder.pop(); else simOrder = null; ui(); draw(); };
-$('bSimReset').onclick = () => { simFail = ''; simOrder = null; $('allOut').innerHTML = ''; ui(); draw(); };
+$('bSimBack').onclick = () => { simFail = ''; if (simOrder && simOrder.length) simOrder.pop(); ui(); draw(); };
+$('bSimReset').onclick = () => { simFail = ''; simOrder = []; $('allOut').innerHTML = ''; ui(); draw(); };
 $('bSimDesign').onclick = () => { simFail = ''; simOrder = []; for (let j = 0; j < S.spaces.length; j++) { const r = R().simulate(S, R().deriveTypes(S), simOrder.concat(j)); if (!r.ok) { simFail = `${j+1} は繋がらない:${r.reason || r.steps[r.steps.length-1].reason}`; break; } simOrder.push(j); } ui(); draw(); };
 $('bSimAll').onclick = simAll;
 $('bUndo').onclick = doUndo; $('bRedo').onclick = doRedo;
 $('bClear').onclick = () => { if (!confirm('このステージの絵を全部消しますか?(1つ戻すで戻せます)')) return; snap(); Object.assign(S,{spaces:[],marks:[],arrows:[],blocks:[],props:[],rough:[],doors:[]}); curSpace=null; commit(); };
-const switchTo = s => { S = s; store.cur = store.stages.indexOf(s); curSpace=null; draft=null; simOrder=null; simFail=''; $('allOut').innerHTML=''; undo=[]; redo=[]; commit(); };
+const switchTo = s => { S = s; store.cur = store.stages.indexOf(s); curSpace=null; draft=null; simOrder = tab==='sim' ? [] : null; simFail=''; $('allOut').innerHTML=''; undo=[]; redo=[]; commit(); };
 $('stageSel').onchange = () => switchTo(store.stages[+$('stageSel').value]);
 $('bNew').onclick = () => { const s = blank(`ステージ ${store.stages.length+1}`); store.stages.push(s); switchTo(s); };
 $('bDup').onclick = () => { const s = JSON.parse(JSON.stringify(S)); s.name += ' の複製'; store.stages.push(s); switchTo(s); };
@@ -751,12 +867,12 @@ $('ioCopy').onclick = async () => { $('ioText').select(); try { await navigator.
 const parseIO = () => { try { const o = JSON.parse($('ioText').value); return migrate(Object.assign(blank(), o, { v:o.v })); } catch { alert('読み込めませんでした(文字の形が違います)'); return null; } };
 const loadShelf = () => { let o; try { o = JSON.parse($('ioText').value); } catch { return false; } if (!o || !Array.isArray(o.shelf)) return false;
   let n = 0; for (const it of o.shelf) { if (!it || !it.name || !Array.isArray(it.cells)) continue; const k = store.shelf.findIndex(x => x.name === it.name); if (k >= 0) store.shelf[k] = it; else store.shelf.push(it); n++; }
-  save(); ui(); $('io').style.display='none'; say(`型を${n}つ、棚に読み込んだ`); return true; };
+  save(); ui(); shelfUI(); $('io').style.display='none'; say(`型を${n}つ、棚に読み込んだ`); return true; };
 $('ioShelf').onclick = () => { $('ioText').value = JSON.stringify({ shelf: store.shelf }); };
 $('ioLoad').onclick = () => { if (loadShelf()) return; const o = parseIO(); if (!o) return; snap(); restore(JSON.stringify(o)); curSpace=null; commit(); $('io').style.display='none'; };
 $('ioAdd').onclick = () => { if (loadShelf()) return; const o = parseIO(); if (!o) return; store.stages.push(o); switchTo(o); $('io').style.display='none'; };
 
-const VERSION = '2026-12-17 #53';   // 直したら書き換える
+const VERSION = '2026-12-18 #54';   // 直したら書き換える
 $('ver').textContent = VERSION;
 // 決まりの計算(本体と同じ物)を読み込む。版を付けて、古い物を覚えたままにさせない
 { const sc2 = document.createElement('script'); sc2.src = '../../src/rules/flat.js?v=' + encodeURIComponent(VERSION); sc2.onload = () => { ui(); draw(); }; document.head.appendChild(sc2); }
