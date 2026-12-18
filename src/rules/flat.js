@@ -163,5 +163,19 @@
         if (why) out.push({ id: t.id, why }); seen.set(key(...c), t.id); } }
     return out;
   }
-  globalThis.HitoRules = { checkInit, deriveTypes, simulate, allOrders, headingName, baseCells, roadCells };
+  // 初期配置から伸びる道。入口の手前(来た向きの逆)と、出口の先へ、限界まで伸ばす。
+  // 止めるのは、建物・水・箱庭の端・スタートとゴール・ほかの初期配置のカメラ空間。道どうしは重なってよい(止めない)。
+  // 壁(建物・箱庭の端)で止まった先には、ドアができる(0047)。
+  function initRoads(st, derived) {
+    const w = newWorld(st), placed = derived.types.filter(t => t.init && t.path);
+    for (const t of placed) for (const c of t.base) w.taken.set(key(c[0] + t.init.da, c[1] + t.init.db), 'ほかのカメラ空間');
+    const kindOf = h => isVert(h) ? 'ladder' : isAxis(h) ? 'walk' : 'stairs';
+    const run = (p, h) => { const pts = [p]; let q = p, why = null;
+      for (let guard = 0; guard < 64 && !why; guard++) { for (const c of roadCells(q, h)) { why = cellBlock(w, c) || (isGoal(w, c) ? 'ゴール' : (c[0] === w.start[0] && c[1] === w.start[1]) ? 'スタート' : null); if (why) break; }
+        if (!why) { q = [q[0] + 2 * h[0], q[1] + 2 * h[1]]; pts.push(q); } }
+      return { pts, why, door: why === '建物' || why === '箱庭の端', kind: kindOf(h) }; };
+    return placed.map(t => { const mv = q => [q[0] + 2 * t.init.da, q[1] + 2 * t.init.db];
+      return { id: t.id, back: run(mv(t.entry), [-t.inH[0], -t.inH[1]]), fwd: run(mv(t.exit), t.outH) }; });
+  }
+  globalThis.HitoRules = { initRoads, checkInit, deriveTypes, simulate, allOrders, headingName, baseCells, roadCells };
 })();
