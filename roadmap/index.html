@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ロードマップ</title><style>
+body{margin:0;background:#e9e4d8;color:#2b2a27;font:15px/1.6 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 12px 60px}
+h1{font-size:22px;margin:8px 0}h2{font-size:18px;margin:28px 0 8px;padding-top:10px;border-top:2px solid #2b2a27}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;position:sticky;top:0;background:#e9e4d8;padding:6px 0;z-index:2}
+nav a{border:1.5px solid #2b2a27;border-radius:8px;padding:4px 10px;text-decoration:none;color:inherit;background:#f6f2e8}
+.lead{color:#6b675f}
+.ch{border:1.5px solid #2b2a27;border-radius:12px;background:#efeadf;margin:12px 0;overflow:hidden}
+.ch>header{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#2b2a27;color:#e9e4d8}
+.ch>header b{font-size:22px}.ch>header .th{margin-left:auto;font-size:12px;opacity:.85;text-align:right}
+.ch>p{margin:8px 12px;color:#6b675f}
+.sg{display:grid;grid-template-columns:auto 1fr;gap:0 10px;padding:8px 12px;border-top:1px solid #cfc8b9;align-items:start}
+.sg .id{font-weight:bold;font-size:17px;min-width:2.2em}.sg .nm{font-weight:bold}.sg .new{color:#6b675f;font-size:13px}
+.st{display:inline-block;border-radius:999px;padding:0 8px;font-size:12px;border:1.5px solid #2b2a27;white-space:nowrap}
+.ok{background:#bfe3c0}.part{background:#ffd9a8}.no{background:#f6f2e8}.na{border-color:#cfc8b9;color:#8a8578}
+.dev{border:1.5px solid #2b2a27;border-radius:12px;background:#efeadf;margin:10px 0;padding:8px 12px}
+.dev .t{font-weight:bold}.dev .cols{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:6px 0;font-size:11px;color:#6b675f;text-align:center}
+.dev .cols .st{display:block;margin-top:2px}.dev .miss{font-size:13px}
+.q{border:1.5px solid #2b2a27;border-radius:12px;background:#f6f2e8;margin:10px 0;padding:8px 12px;display:grid;grid-template-columns:auto 1fr;gap:0 10px}
+.q .n{font-size:22px;font-weight:bold}.q .w{font-size:12px;border-radius:999px;padding:0 8px;background:#2b2a27;color:#e9e4d8;margin-left:6px}
+.q .rec{color:#1f7a3a;font-weight:bold;font-size:13px}
+.day{display:grid;grid-template-columns:7.5em 1fr;gap:0 10px;padding:8px 0;border-top:1px solid #cfc8b9}
+.day .d{font-weight:bold}.day small{color:#6b675f;display:block}
+@media(max-width:520px){.dev .cols{grid-template-columns:repeat(3,1fr)}}
+</style></head><body><main>
+<h1>ロードマップ</h1>
+<p class="lead">ステージで教える順、開発に足りない物、次に考えること。Claude の下書き(2026-12-18)。正本は <code>docs/roadmap.md</code>。</p>
+<nav><a href="#next">次に考えること</a><a href="#days">12/21 まで</a><a href="#stages">ステージの順</a><a href="#dev">足りない物</a><a href="../">トップ</a></nav>
+<h2 id="next">次に考えること</h2><p class="lead">番号と記号で答えられます(例:「3b、4a」)。動けない夜は飛ばして大丈夫。おすすめを仮に入れて進めます。</p>
+<div class="q"><div class="n">1</div><div><b>初稿の形式</b><span class="w">最優先</span><div>ページ数、章立て、図の決まりを教えて</div></div></div>
+<div class="q"><div class="n">2</div><div><b>研究の目的</b><span class="w">最優先</span><div>一言で。まとまっていなくてよい</div></div></div>
+<div class="q"><div class="n">3</div><div><b>論文の中心にする特殊な繋ぎ</b><span class="w">最優先</span><div>a. 全部を並べる / b. 「動き・形・順番・視線」の4つの繋ぎとして整理 / c. 因果(クレショフ)を主役にする</div><div class="rec">おすすめ:b</div></div></div>
+<div class="q"><div class="n">4</div><div><b>「ひとつなぎ」の言い直し</b><span class="w">19日</span><div>a. 主人公であることが、スタートからゴールまで途切れない / b. 映像が1本の映画として途切れない / c. 別の言い方</div><div class="rec">おすすめ:b</div></div></div>
+<div class="q"><div class="n">5</div><div><b>水は、どこから来る</b><span class="w">19日</span><div>a. 箱庭に最初からある水だけ / b. カットから伸びる水だけ / c. 両方</div><div class="rec">おすすめ:c</div></div></div>
+<div class="q"><div class="n">6</div><div><b>マッチの一致の判定</b><span class="w">19日</span><div>a. モチーフ(四角・丸・ひし形)が同じなら重なる / b. マッチ専用の物(モニュメントなど)を別に置く / c. 両方</div><div class="rec">おすすめ:c(B2 は a、B1 は b)</div></div></div>
+<div class="q"><div class="n">7</div><div><b>章の並び</b><span class="w">19日</span><div>A → B → C → D → E でよいか。入れ替えたい所</div><div class="rec">おすすめ:このまま</div></div></div>
+<div class="q"><div class="n">8</div><div><b>1月のテストまでに作る範囲</b><span class="w">20日</span><div>a. A だけ / b. A+B1+C+D / c. 全部</div><div class="rec">おすすめ:b(E は理論と絵まで)</div></div></div>
+<div class="q"><div class="n">9</div><div><b>ガラスが無いときの受け皿の場所</b><span class="w">20日</span><div>a. 視線の先の、いちばん遠い所 / b. 見る人から決まった距離 / c. ガラスなしは後回し</div><div class="rec">おすすめ:c</div></div></div>
+<div class="q"><div class="n">10</div><div><b>レバーが動かす機械</b><span class="w">20日</span><div>扉、堰のほかに何を入れるか</div><div class="rec">おすすめ:扉と堰だけで始める</div></div></div>
+<h2 id="days">12/21 までと、その先</h2>
+<div class="day"><div class="d">12/18(金)夜<small>バイトの後。動ければ</small></div><div>1・2・3 に一言ずつ<small>Claude:答えを受けて、初稿の骨組みを作る</small></div></div>
+<div class="day"><div class="d">12/19(土)<small>バイトあり</small></div><div>4〜7 を番号で<small>Claude:骨組みに反映。図の候補をスケッチの絵から選ぶ</small></div></div>
+<div class="day"><div class="d">12/20(日)<small>バイトかも</small></div><div>8〜10。骨組みをざっと読む<small>Claude:本文の下書き</small></div></div>
+<div class="day"><div class="d">12/21(月)<small>全日</small></div><div>初稿を仕上げて出す<small>Claude:直しと図</small></div></div>
+<div class="day"><div class="d">12/22〜31<small></small></div><div>ステージ1〜3を遊べる形に。B〜D のステージをスケッチで描く<small>tools・camera・stage が基礎を進める</small></div></div>
+<div class="day"><div class="d">1月<small></small></div><div>テストプレイと直しの繰り返し。1/15 論文概要、1/29 発表<small></small></div></div>
+<h2 id="stages">ステージで教える順</h2><p class="lead">1つのステージで新しいことは1つ。仕組みごとに「見せる → 慣れさせる → 前提を覆す」。</p>
+<div class="ch"><header><b>A</b><span>動きで繋ぐ</span><span class="th">映像の理論<br>連続性の編集(動きの一致、画面上の向き)</span></header><p>基本。映像を繋ぐと空間が繋がる、を体で覚える</p>
+<div class="sg"><div class="id">A1</div><div><span class="nm">曲がる</span> <span class="st ok">描いた(ステージ1)</span><div>映像を繋ぐと、間に道が伸びる</div><div class="new">新しく出る物:カット2本</div></div></div>
+<div class="sg"><div class="id">A2</div><div><span class="nm">階段</span> <span class="st ok">描いた(ステージ2)</span><div>道は上にも伸びる。建物が道を止める</div><div class="new">新しく出る物:階段、建物</div></div></div>
+<div class="sg"><div class="id">A3</div><div><span class="nm">梯子</span> <span class="st ok">描いた(ステージ3)</span><div>同じアクションでも、向きで繋がる相手が決まる</div><div class="new">新しく出る物:梯子、同じアクションが2組</div></div></div>
+<div class="sg"><div class="id">A4</div><div><span class="nm">邪魔なカット</span> <span class="st no">まだ</span><div>使う前のカットは道を止める。先に使えば、道が伸びる</div><div class="new">新しく出る物:初期配置</div></div></div>
+<div class="sg"><div class="id">A5</div><div><span class="nm">隣に付くカット</span> <span class="st no">まだ</span><div>壁の映らないカットは、すぐ隣に付いて道の種類を変える</div><div class="new">新しく出る物:上ってるだけ、のカット</div></div></div>
+<div class="sg"><div class="id">A6</div><div><span class="nm">その場で向く</span> <span class="st no">まだ</span><div>止まって向けば、壁が無くても向きを変えられる</div><div class="new">新しく出る物:止まって右を向く/上を向く → 梯子</div></div></div>
+</div>
+<div class="ch"><header><b>B</b><span>形で繋ぐ</span><span class="th">映像の理論<br>グラフィックマッチ</span></header><p>動きが繋がらなくても、形が同じなら繋がる</p>
+<div class="sg"><div class="id">B1</div><div><span class="nm">そっくりな部屋</span> <span class="st no">まだ</span><div>形も姿勢も同じ2つは重なり、行き止まりを越えられる</div><div class="new">新しく出る物:マッチ(形+姿勢)。座る → 立ち上がる</div></div></div>
+<div class="sg"><div class="id">B2</div><div><span class="nm">見分けの形が鍵</span> <span class="st no">まだ</span><div>見分けるための形(四角・丸・ひし形)が同じなら、違うアクションでも重なる</div><div class="new">新しく出る物:マッチ(形だけ)。前提を覆す</div></div></div>
+<div class="sg"><div class="id">B3</div><div><span class="nm">姿勢だけ</span> <span class="st no">まだ</span><div>場所が違っても、姿勢が同じなら繋がる</div><div class="new">新しく出る物:マッチ(姿勢だけ)</div></div></div>
+</div>
+<div class="ch"><header><b>C</b><span>映っていない物</span><span class="th">映像の理論<br>画面外の空間</span></header><p>映像に映らない所にも、意味がある</p>
+<div class="sg"><div class="id">C1</div><div><span class="nm">水は止める</span> <span class="st no">まだ</span><div>水は、建物と同じように道を止める</div><div class="new">新しく出る物:水</div></div></div>
+<div class="sg"><div class="id">C2</div><div><span class="nm">通行証</span> <span class="st no">まだ</span><div>水の映る映像の道だけが、水を通れる</div><div class="new">新しく出る物:水の映るカット</div></div></div>
+<div class="sg"><div class="id">C3</div><div><span class="nm">厄介な水</span> <span class="st no">まだ</span><div>水の映るカットは、水を流してしまう。繋ぐ順が大事</div><div class="new">新しく出る物:カットから伸びる水</div></div></div>
+</div>
+<div class="ch"><header><b>D</b><span>順番が原因を作る</span><span class="th">映像の理論<br>クレショフ効果</span></header><p>前の映像が、後の映像の原因になる</p>
+<div class="sg"><div class="id">D1</div><div><span class="nm">スイッチ</span> <span class="st no">まだ</span><div>レバーを下ろすと、箱庭の扉が開く(電気だと思わせる)</div><div class="new">新しく出る物:レバー、箱庭の扉</div></div></div>
+<div class="sg"><div class="id">D2</div><div><span class="nm">カメラが替わる</span> <span class="st no">まだ</span><div>レバーで、映すカメラが替わる。繋がり方が変わる</div><div class="new">新しく出る物:カメラ2台</div></div></div>
+<div class="sg"><div class="id">D3</div><div><span class="nm">直後に繋いだから</span> <span class="st no">まだ</span><div>離れた堰が閉じるのは、配線ではなく、直後に繋いだから(ひっくり返す)</div><div class="new">新しく出る物:レバー → 堰 → 水が止まる</div></div></div>
+</div>
+<div class="ch"><header><b>E</b><span>視線で繋ぐ</span><span class="th">映像の理論<br>視線の一致、切り返し</span></header><p>動きで繋ぐと同じ人、視線で繋ぐと別の人</p>
+<div class="sg"><div class="id">E1</div><div><span class="nm">向き合う2人</span> <span class="st no">まだ</span><div>見る人と見返す人を繋ぐと、主人公が向こうの人に移る</div><div class="new">新しく出る物:視線のカット、受け皿、ガラス</div></div></div>
+<div class="sg"><div class="id">E2</div><div><span class="nm">見るか、通るか</span> <span class="st no">まだ</span><div>視線のカットは、ただの通り道にもなる</div><div class="new">新しく出る物:視線のカットの2つの出口</div></div></div>
+</div>
+<p class="lead">展望:逆再生(後回し)。</p><h2 id="dev">開発に足りない物</h2><p class="lead"><span class="st ok">済</span> <span class="st part">一部</span> <span class="st no">まだ</span></p>
+<div class="dev"><div class="t">基本の移動(A1〜A3)</div><div class="cols"><div>決まり<span class="st ok">済 0045</span></div><div>計算<span class="st part">直す 0048</span></div><div>スケッチ<span class="st ok">済</span></div><div>カメラ空間・映像<span class="st part">5/8</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">上りきった側のカメラ空間3つ。映像での向きの計算(tools)</div></div>
+<div class="dev"><div class="t">初期配置(A4)</div><div class="cols"><div>決まり<span class="st ok">済 0039</span></div><div>計算<span class="st ok">済</span></div><div>スケッチ<span class="st ok">済</span></div><div>カメラ空間・映像<span class="st na">—</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">伸びる道の決まりの確認(4点)</div></div>
+<div class="dev"><div class="t">隣に付くカット(A5)</div><div class="cols"><div>決まり<span class="st ok">済 0045</span></div><div>計算<span class="st part">一部</span></div><div>スケッチ<span class="st ok">済</span></div><div>カメラ空間・映像<span class="st no">まだ</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">上ってるだけ、のカメラ空間。計算の確かめ用のステージ</div></div>
+<div class="dev"><div class="t">その場で向く(A6)</div><div class="cols"><div>決まり<span class="st ok">済 0045・0046</span></div><div>計算<span class="st no">まだ</span></div><div>スケッチ<span class="st no">まだ</span></div><div>カメラ空間・映像<span class="st no">まだ</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">出口が2つある型。壁なしの梯子</div></div>
+<div class="dev"><div class="t">グラフィックマッチ(B)</div><div class="cols"><div>決まり<span class="st ok">済 0040</span></div><div>計算<span class="st no">まだ</span></div><div>スケッチ<span class="st no">まだ</span></div><div>カメラ空間・映像<span class="st no">まだ</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">未決:一致の判定のしかた/出口のないカットの型/ディゾルブの見せ方</div></div>
+<div class="dev"><div class="t">水(C)</div><div class="cols"><div>決まり<span class="st ok">済 0041</span></div><div>計算<span class="st part">一部</span></div><div>スケッチ<span class="st part">一部</span></div><div>カメラ空間・映像<span class="st no">まだ</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">未決:最初からある水と、カットの水の両方か/水の流れる向き。「水が映る」の印</div></div>
+<div class="dev"><div class="t">レバーと因果(D)</div><div class="cols"><div>決まり<span class="st ok">済 0042・0043</span></div><div>計算<span class="st no">まだ</span></div><div>スケッチ<span class="st no">まだ</span></div><div>カメラ空間・映像<span class="st no">まだ</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">未決:動かせる機械の一覧/箱庭の扉・堰の表し方</div></div>
+<div class="dev"><div class="t">視線と受け皿(E)</div><div class="cols"><div>決まり<span class="st ok">済 0046</span></div><div>計算<span class="st no">まだ</span></div><div>スケッチ<span class="st no">まだ</span></div><div>カメラ空間・映像<span class="st no">まだ</span></div><div>ゲームの画面<span class="st no">まだ</span></div></div><div class="miss">未決:ガラスが無いときの受け皿の場所/「ひとつなぎ」の言い直し/人物の色</div></div>
+<div class="dev"><div class="t">逆再生</div><div class="cols"><div>決まり<span class="st part">後回し</span></div><div>計算<span class="st na">—</span></div><div>スケッチ<span class="st na">—</span></div><div>カメラ空間・映像<span class="st na">—</span></div><div>ゲームの画面<span class="st na">—</span></div></div><div class="miss">展望として論文に書く</div></div>
+</main></body></html>
