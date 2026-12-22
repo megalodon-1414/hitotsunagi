@@ -21,6 +21,7 @@
 | 名前 | 会話 | 主に触る所 |
 |---|---|---|
 | `setup` | リポジトリを作った会話(claude.ai)。2026-12-16 から `camera` | 全体(最初の1回だけ) |
+| `play` | 遊べる版を作る。2026-12-22 から 1/15 まで(`handoff/play.md`) | `src/`、`tools/check/` |
 | `camera` | カメラ空間の見え方と、新しいカメラ空間(`handoff/camera.md`) | `prototypes/camera/`、`spec/screen.md` |
 | `stage` | 遊べるゲームにする、ステージを作る(`handoff/stage.md`) | `src/`、`prototypes/routes/` |
 | `hq` | 司令塔(claude.ai) | `plan.md`、`backlog.md`、`reports/` |
