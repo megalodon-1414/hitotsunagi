@@ -1,8 +1,9 @@
 // 箱庭(並行投影)に、カメラ空間を描く。
 //   drawBox(canvas, S, A, view):試し用。箱庭の枠ごと、カメラ空間1つを描く
 //   drawSpace(ctx, scale, S, A, view):カメラ空間1つだけを、今の変形のまま描く(原点は箱庭のマス (0,0,0)。project() で場所が分かる)
-// view:{ ps 人物の大きさ, frontWall 手前の壁('low' 下だけ、'edge' 外側だけ、'none' なし), cells 隣のマスを描くか, camera カメラを描くか, palette 色の差し替え(base.js の C の一部。side、sideD、jambBox など) }
-import { FLOOR, WALL, K, C, sub, cross, norm, mix, up3, surf, poly, rings, open } from './base.js';
+//   drawLeaf(ctx, scale, S, open):扉の板だけを描く(layer で分けて描くとき用)
+// view:{ layer 描く部分('back' 人物より奥の動かない部分、'post' 人物より手前に来る壁、'front' 手前の壁。なければ全部), open 扉の開き具合, ps 人物の大きさ, frontWall 手前の壁('low' 下だけ、'edge' 外側だけ、'none' なし), cells 隣のマスを描くか, camera カメラを描くか, palette 色の差し替え(base.js の C の一部。side、sideD、jambBox など) }
+import { FLOOR, WALL, K, C, LEAF, leafQuad, sub, cross, norm, mix, up3, surf, poly, rings, open } from './base.js';
 
 let g = null, s = 20, ps = .6;   // 描く先、1マスの大きさ(px)、人物の大きさ
 const off = typeof document !== 'undefined' ? document.createElement('canvas') : null;   // 手前の壁を描く、別の紙
@@ -40,6 +41,18 @@ export function drawBox(canvas, S, A, view = {}) {
   drawSpace(g, sc, S, A, view);
   s = sc; poly(g,hex,null,C.ink,2); g.restore();
 }
+// 扉の板。奥の壁の扉は、出入口の穴から見える分だけ描く(板は壁の外側にある)。手前の壁の扉は、枠を描き、板を少し透かす(中の動きを隠さない)
+const isFrontSide = k => k === 'l' || k === 'r';
+function leafDraw(S, op) { const L = S.leaf; if (!L) return; const q = leafQuad(L, op), pj = r => r.map(p => P(...p));
+  const [fa, fb] = q.frame, outer = [[...fa,L.z0],[...fb,L.z0],[...fb,L.z1],[...fa,L.z1]], inner = outer.map(p => [p[0]+L.n[0]*WALL, p[1]+L.n[1]*WALL, p[2]]);
+  g.save();
+  if (!isFrontSide(L.side)) for (const r of [inner, outer]) { g.beginPath(); pj(r).forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.clip(); }
+  else { const jam = [[inner[0],inner[3],outer[3],outer[0]],[inner[3],inner[2],outer[2],outer[3]],[inner[1],inner[2],outer[2],outer[1]]];
+    jam.forEach(r => poly(g, pj(r), C.jambBox, C.jambBox, .5)); poly(g, pj(outer), null, C.ink, Math.max(1, s*.035)); g.globalAlpha = .82; }
+  poly(g, pj(q.quad), LEAF.col, LEAF.col, .6); poly(g, pj(q.panel), null, LEAF.line, Math.max(.6, s*.02));
+  const k = P(...q.knob); g.fillStyle = LEAF.knob; g.beginPath(); g.arc(k[0], k[1], Math.max(1, s*.035), 0, 7); g.fill();
+  g.restore(); }
+export function drawLeaf(ctx, scale, S, op) { g = ctx; s = scale; leafDraw(S, op); }
 export function drawSpace(ctx, scale, S, A, view = {}) {
   const keep = view.palette ? { ...C } : null; if (keep) Object.assign(C, view.palette);   // 色を一時的に差し替える(レイヤーの色など)
   try { paintSpace(ctx, scale, S, A, view); } finally { if (keep) Object.assign(C, keep); }
@@ -49,8 +62,9 @@ function paintSpace(ctx, scale, S, A, view) {
   const { o, zf, zt } = S, pj = r => r.map(q=>P(...q)), near = p => p[0]+p[1], pre=[], post=[];
   const shade = (dx, dy) => mix(C.side, C.sideD, Math.max(0, Math.min(1, dx/((dx+dy)||1))));   // 面の向きで色を決める(x を向く面が暗い)
   const B = S.box, isFront = (x, y) => x >= B.bx1 || y >= B.by1, cellBox = c => box({x0:c.x,x1:c.x+1,y0:c.y,y1:c.y+1,z0:c.z,z1:c.z+FLOOR}, C.top2, C.side, C.sideD);
-  (showCells ? S.cells : []).filter(c=>!isFront(c.x,c.y)).sort((a,b)=>a.x+a.y-b.x-b.y).forEach(cellBox);   // 部屋より奥のマス。手前のマスは、部屋の後に描く
-  { const R = S.floor, ctr=S.rc, H = S.hole;   // 床:こちらを向いている縁を先に、上の面を後に
+  const layer = view.layer || 'all', lv = view.open ?? S.open ?? 0, backLeaf = S.leaf && !isFrontSide(S.leaf.side);
+  if (layer === 'all' || layer === 'back') (showCells ? S.cells : []).filter(c=>!isFront(c.x,c.y)).sort((a,b)=>a.x+a.y-b.x-b.y).forEach(cellBox);   // 部屋より奥のマス。手前のマスは、部屋の後に描く
+  if (layer === 'all' || layer === 'back') { const R = S.floor, ctr=S.rc, H = S.hole;   // 床:こちらを向いている縁を先に、上の面を後に
     const sideFaces = (ring, inward) => ring.forEach((a,i)=>{ const b=ring[(i+1)%ring.length], cc = inward ? S.rc : ctr; let n=[-(b[1]-a[1]), b[0]-a[0]]; if(((a[0]+b[0])/2-cc[0])*n[0]+((a[1]+b[1])/2-cc[1])*n[1]<0) n=[-n[0],-n[1]];
       if (inward) n=[-n[0],-n[1]];
       if(n[0]+n[1]>1e-6){ const col=shade(n[0],n[1]); poly(g, pj([[...a,o.z],[...b,o.z],[...b,zf],[...a,zf]]), col, col, .7); } });
@@ -99,7 +113,8 @@ function paintSpace(ctx, scale, S, A, view) {
   if (showCam) (post.length ? post : pre).push(camIcon);
   if (A && S.openSide) { const wl = S.walls.find(w => w.open); if ((A.x-wl.a[0])*wl.n[0]+(A.y-wl.a[1])*wl.n[1] < -.15) A = null; }   // 階段の先へ出た人物は、箱庭では描かない
   const pf = A && isFront(A.x, A.y);
-  pre.forEach(f=>f()); if (A && !pf) piece2d(A, zf); post.forEach(f=>f());
+  if (layer === 'post') { post.forEach(f=>f()); return; }
+  if (layer !== 'front') { pre.forEach(f=>f()); if (layer === 'back') return; if (backLeaf) leafDraw(S, lv); if (A && !pf) piece2d(A, zf); post.forEach(f=>f()); }
   // 手前の壁:立体のまま別の紙(off)に描き、一部を消してから重ねる(映像には映る壁が、箱庭にもあると分かるように。中の動きは隠さない)
   //   下だけ:下の方だけ残し、上へ行くほど消す   外側だけ:マスの六角形の外側の近くだけ残し、真ん中は消す
   const fronts = frontWall === 'none' ? [] : S.walls.filter(wl => !wl.open && (wl.side === 'l' || wl.side === 'r'));
@@ -132,5 +147,6 @@ function paintSpace(ctx, scale, S, A, view) {
       let nx = -(pb[1]-pa[1]), ny = pb[0]-pa[0]; const l = Math.hypot(nx,ny)||1; nx /= l; ny /= l; let h = (pt[0]-pa[0])*nx+(pt[1]-pa[1])*ny; if (h < 0) { nx = -nx; ny = -ny; h = -h; }
       const gr = oc.createLinearGradient(pa[0],pa[1], pa[0]+nx*h, pa[1]+ny*h); gr.addColorStop(0,'rgba(0,0,0,.03)'); gr.addColorStop(.5,'rgba(0,0,0,.6)'); gr.addColorStop(1,'rgba(0,0,0,1)');
       oc.fillStyle = gr; oc.fillRect(pa[0]-s*6, pa[1]-s*6, s*12, s*12); })); }
+  if (layer === 'front') return; if (S.leaf && !backLeaf) leafDraw(S, lv);
   (showCells ? S.cells : []).filter(c=>isFront(c.x,c.y)).sort((a,b)=>a.x+a.y-b.x-b.y).forEach(cellBox); if (pf) piece2d(A, zf);
 }

@@ -1,5 +1,5 @@
 // カメラ空間1つの形と、人物の動き。画面なしで決まるもの(描画は draw-box.js、draw-cam.js)。
-import { FLOOR, WALL, DIRS, OPP, sub, dot, cross, norm, doorShape, splitShape } from './base.js';
+import { FLOOR, WALL, DIRS, OPP, LEAF, sub, dot, cross, norm, doorShape, splitShape } from './base.js';
 
 // ---- 場面(画面なしで決まるもの) ----
 export const CORNER = { dia:.16, circ:.22, steps:32 }, STEPS = 8, RUN0 = -.5, RUN = .88;   // 階段:8段。奥の1マスに収める。手前の1マスは踊り場(ただの床)
@@ -15,13 +15,15 @@ export function scene(opt) {
   const tall = act === 'stairs', zf = o.z+FLOOR, zt = o.z+(tall?2:1), mid = [o.x+.5, o.y+.5], md = k => [mid[0]+d[0]*k, mid[1]+d[1]*k];
   // 出入口のある辺と、敷居の高さ
   const doors = {}, IN = OPP[din];
-  const door = (side, raise=0, cell=mid) => { doors[side] = { raise, cell }; };
+  const door = (side, raise=0, cell=mid, leaf=false) => { doors[side] = { raise, cell, leaf }; };   // leaf:扉(開け閉めする板)の付く出入口。形は長方形
   const lv = landVec(landIn, d);   // 階段:踊り場へ入るときの進む向き(まっすぐ、または横から)。梯子:梯子のある壁の向き(向かい、または隣)
   if (act === 'move') { door(IN); door(dout); }
   else if (act === 'stairs') { door(OPP[keyOf(lv)], 0, md(-1)); }
   else if (['ladder','fall','elin'].includes(act)) door(IN);
   else if (['land','elout'].includes(act)) door(din);
   else if (act === 'jump' || act === 'jland') { door(IN); door(din); }
+  else if (act === 'start') { door(IN, 0, mid, true); door(din); }   // スタート:扉から入り、まっすぐ歩いて出る
+  else if (act === 'goal') { door(IN); door(din, 0, mid, true); }    // ゴール:歩いて入り、扉から出ていく
   // 部屋の範囲(マスの単位)。階段だけは、登ってくる側に1マス広げて 1×2×2 にする
   const ext = tall ? 1 : 0, bx0 = o.x+Math.min(0,-d[0]*ext), bx1 = o.x+1+Math.max(0,-d[0]*ext), by0 = o.y+Math.min(0,-d[1]*ext), by1 = o.y+1+Math.max(0,-d[1]*ext), rc = [(bx0+bx1)/2, (by0+by1)/2];
   const x0 = bx0+W, x1 = bx1-W, y0 = by0+W, y1 = by1-W;
@@ -37,17 +39,17 @@ export function scene(opt) {
     const rr = CORNER.circ, n = CORNER.steps, I = [], O = [];
     for (let k = 0; k <= n; k++) { const t = Math.PI/2*k/n; I.push(at(rr-rr*Math.sin(t), rr-rr*Math.cos(t))); O.push(at(rr-(rr+W)*Math.sin(t), rr-(rr+W)*Math.cos(t))); }
     return { ...base, I, O, h:n/2 }; });
-  const shape = doorShape(motif), [shL, shR] = splitShape(shape), NRM = { R:[0,1], L:[1,0], r:[-1,0], l:[0,-1] };
+  const shape = doorShape(motif), halvesOf = { false:splitShape(shape), true:splitShape(doorShape('leaf')) }, NRM = { R:[0,1], L:[1,0], r:[-1,0], l:[0,-1] };
   const walls = cg.map((A, i) => { const B = cg[(i+1)%4], side = A.s[1], a = A.I[A.I.length-1], b = B.I[0], n = NRM[side], dv = u([b[0]-a[0], b[1]-a[1]]);
     const wl = { side, n, a, b, dv, qa:A.O[A.O.length-1], qb:B.O[0], from:A, to:B };
-    if (side in doors) { const c = side==='R'||side==='l' ? [doors[side].cell[0], a[1]] : [a[0], doors[side].cell[1]], sill = zf+doors[side].raise;
+    if (side in doors) { const [shL, shR] = halvesOf[!!doors[side].leaf]; const c = side==='R'||side==='l' ? [doors[side].cell[0], a[1]] : [a[0], doors[side].cell[1]], sill = zf+doors[side].raise;
       // 壁の上の点:u は出入口の中心からの横の位置、z は高さ。ua〜ub の範囲で半分を作る(箱庭では、壁を伸ばした分まで含める)
       wl.halves = (ua, ub) => { const to3 = (h, z) => [c[0]+dv[0]*h, c[1]+dv[1]*h, z], out = q => [q[0]-n[0]*W, q[1]-n[1]*W, q[2]];
         const hL = shL.map(([h,v]) => to3(h, sill+v)), hR = shR.map(([h,v]) => to3(h, sill+v)), notch = doors[side].raise ? [to3(0,zf), to3(0,sill)] : [];
         return [{ ring:[to3(ua,zf), ...notch, ...hL, to3(0,zt), to3(ua,zt)], hole:hL, cen:to3(ua/2,(zf+zt)/2) },
                 { ring:[...hR, ...notch.slice().reverse(), to3(ub,zf), to3(ub,zt), to3(0,zt)], hole:hR, cen:to3(ub/2,(zf+zt)/2) }]
           .map(h => ({ ...h, jamb:h.hole.concat(h.hole.map(out).reverse()) })); };
-      wl.ua = (a[0]-c[0])*dv[0]+(a[1]-c[1])*dv[1]; wl.ub = (b[0]-c[0])*dv[0]+(b[1]-c[1])*dv[1]; wl.c = c; wl.dv = dv; }
+      wl.leaf = !!doors[side].leaf; wl.ua = (a[0]-c[0])*dv[0]+(a[1]-c[1])*dv[1]; wl.ub = (b[0]-c[0])*dv[0]+(b[1]-c[1])*dv[1]; wl.c = c; wl.dv = dv; }
     return wl; });
   const inner = cg.flatMap(c => c.I); let floor = cg.flatMap(c => c.O);
   // 落ちる・着地:出入口の壁から張り出した床だけ。床の先の形と、落ちる穴の形は、モチーフで変える
@@ -72,28 +74,52 @@ export function scene(opt) {
   // 隣のマス(道の続き)
   const nb = (k, z=0) => ({ x:o.x+d[0]*k, y:o.y+d[1]*k, z:o.z+z });
   const cells = act === 'move' ? [nb(-1), { x:o.x+e[0], y:o.y+e[1], z:o.z }] : act === 'stairs' ? [{ x:o.x-d[0]-lv[0], y:o.y-d[1]-lv[1], z:o.z }] : ['ladder','fall','elin'].includes(act) ? [nb(-1)]
-    : ['land','elout'].includes(act) ? [nb(1)] : act === 'jump' ? [nb(-1), nb(2)] : act === 'jland' ? [nb(-2), nb(1)] : [];
+    : ['land','elout','start'].includes(act) ? [nb(1)] : act === 'goal' ? [nb(-1)] : act === 'jump' ? [nb(-1), nb(2)] : act === 'jland' ? [nb(-2), nb(1)] : [];
   // 人物の道:[x, y, 高さ(床から)] と、速さ。air は宙にいる区間
   const P3 = (k, z=0) => [...md(k), z], kf = [];
   const go = (p, speed=1.1, air=false, face=null) => kf.push({ p, speed, air, face });
+  const wait = (sec, hide=false) => kf.push({ p:kf[kf.length-1].p, speed:.02/sec, air:false, face:null, hide });   // その場で待つ。hide は、その間、誰も映らない
   if (act === 'stairs') { const lc = md(-1); go([lc[0]-lv[0]*1.7, lc[1]-lv[1]*1.7, 0]); go([...lc, 0]); go(P3(RUN0-.05)); for (let j = 0; j < STEPS+10; j++) go(P3(RUN0+RUN*(j+.5)/STEPS, (j+1)/STEPS), .8); }   // 部屋を出ても、そのまま登り続ける
   else if (act === 'ladder') { const foot = [mid[0]+lv[0]*.17, mid[1]+lv[1]*.17]; go(P3(-1.7)); go(P3(0)); go([...foot, 0]); go([...foot, 2.1], .7, true); }
   else if (act === 'fall') { go(P3(-1.7)); go(P3(-.34)); go(P3(0), 1.1, true); go(P3(0,-1.7), 3, true); }   // 床の真ん中の穴から、まっすぐ下へ
   else if (act === 'land') { go(P3(0,1.7), 1, true); go(P3(0,0), 3, true); go(P3(0,0), .01, false); go(P3(1.7)); }   // 真上から、張り出した床の真ん中へ
   else if (act === 'jump') { go(P3(-1.7)); go(P3(-.1), 1.5); go(P3(.5,.1), 1.8, true); go(P3(1.2,0), 1.8, true); go(P3(1.5,-.5), 2.4, true); }
   else if (act === 'jland') { go(P3(-1.3,.05), 1, true); go(P3(-.7,.1), 1.8, true); go(P3(0,0), 1.8, true); go(P3(1.7)); }
+  else if (act === 'start') { go(P3(-1.2)); wait(LEAF.wait, true); go(P3(0)); go(P3(1.7)); }           // 扉が開くのを待ってから、白い所から入ってくる
+  else if (act === 'goal') { go(P3(-1.7)); go(P3(-.25)); go(P3(1.5)); wait(LEAF.swing+.15, true); }    // 扉の向こうへ出てから、扉が閉まる
   else if (act === 'elin') { go(P3(-1.7)); go(P3(0)); go(P3(0), .015, false, [-d[0],-d[1]]); }
   else if (act === 'elup' || act === 'eldn') { go(P3(0), 1, false, [-d[0],-d[1]]); go(P3(0), .004, false, [-d[0],-d[1]]); }
   else if (act === 'elout') { go(P3(0), 1, false, d); go(P3(0), .02, false, d); go(P3(1.7)); }
-  const pos = [bx0+.24, by0+.24, zt-.02-.16], tgt = tall ? [rc[0]+.1, rc[1]+.1, zf+.75] : [o.x+.62, o.y+.62, zf+.28];
+  let pos = [bx0+.24, by0+.24, zt-.02-.16], tgt = tall ? [rc[0]+.1, rc[1]+.1, zf+.75] : [o.x+.62, o.y+.62, zf+.28];
+  // ゴール:扉は奥の壁に付くので、いつもの場所(上の頂点)からは映らない。奥の壁の、扉と反対の端にカメラを置き、扉へ向ける(仮)。左右の見え方は、いつものカメラと同じ
+  if (act === 'goal') { const pd0 = [-d[1], d[0]], q = pd0[0]+pd0[1] < 0 ? pd0 : [-pd0[0], -pd0[1]];
+    pos = [mid[0]-d[0]*.26+q[0]*.26, mid[1]-d[1]*.26+q[1]*.26, zt-.02-.16]; tgt = [mid[0]+d[0]*.3-q[0]*.16, mid[1]+d[1]*.3-q[1]*.16, zf+.3]; }
+  if (opt.cam) { pos = [bx0+opt.cam.pos[0], by0+opt.cam.pos[1], opt.cam.pos[2] ?? pos[2]]; tgt = [bx0+opt.cam.tgt[0], by0+opt.cam.tgt[1], zf+(opt.cam.tgt[2] ?? .28)]; }   // カメラの場所を指定する(部屋の角からの場所)
   // この場面の座標は左手系(画面で x は右下、y は左下、z は上)。カメラの「右」は、上 × 前 で求める
   const f = norm(sub(tgt,pos)), r = norm(cross([0,0,1],f)); let up = cross(r,f); if (up[2] < 0) up = up.map(v => -v);
+  // 人物の動きの、区間ごとの長さ(秒)と合計
+  const durs = kf.slice(1).map((k, i) => Math.max(.02, Math.hypot(...sub(k.p, kf[i].p))) / k.speed), T = durs.reduce((a, b) => a+b, 0);
+  // 扉:外側の面に付き、外へ開く。hinge は蝶番の場所、dv は閉じたときに板が伸びる向き、n は部屋の内側への向き。t0〜:開く、t1〜:閉じる(秒)
+  let leaf = null; { const wl = walls.find(w => w.leaf);
+    if (wl) { const hw = LEAF.w/2, c = [wl.c[0]-wl.n[0]*W, wl.c[1]-wl.n[1]*W];
+      leaf = { side:wl.side, c, dv:wl.dv, n:wl.n, hinge:[c[0]-wl.dv[0]*hw, c[1]-wl.dv[1]*hw], w:LEAF.w, z0:zf, z1:zf+LEAF.h,
+        t0: act === 'start' ? .15 : durs[0]-.1, t1: act === 'start' ? LEAF.wait+(1.2-.1)/1.1 : durs[0]+durs[1]+.05 }; } }
   const path = [[mid[0]-d[0]*1.7, mid[1]-d[1]*1.7], mid, [mid[0]+e[0]*1.7, mid[1]+e[1]*1.7]];
-  return { opt:{ act, din, dout, motif, landIn, stairMore, N }, o, zf, zt, d, rc, openSide, openTop: ['ladder','fall','land'].includes(act), more, hole, box:{ bx0, bx1, by0, by1 }, cells, cg, walls, inner, floor, hatch, steps, ladder, kf, cam:{ pos, f, r, u:up }, tgt, path, moving: act==='elup' ? 1 : act==='eldn' ? -1 : 0 };
+  return { opt:{ act, din, dout, motif, landIn, stairMore, N }, o, zf, zt, d, rc, openSide, openTop: ['ladder','fall','land'].includes(act), more, hole, box:{ bx0, bx1, by0, by1 }, cells, cg, walls, inner, floor, hatch, steps, ladder, kf, durs, T, leaf, open:0, cam:{ pos, f, r, u:up }, tgt, path, moving: act==='elup' ? 1 : act==='eldn' ? -1 : 0 };
 }
 export function seen(dir, S) { const v = [...DIRS[dir], 0]; return (dot(v,S.cam.r) > 0 ? '右' : '左') + 'へ動きながら' + (dot(v,S.cam.f) < 0 ? '近づく' : '遠ざかる'); }
 // 人物の場所と向き。出たあと少し、誰も映らない
 // freeze:0〜1 を渡すと、動きのその割合の所で止める(確かめ用)
+// 扉の開き具合(0 閉じている 〜 1 開いている)。t は、動きの初めからの秒
+export function leafOpen(S, t) { const L = S.leaf; if (!L || t == null) return 0; const sm = v => { v = Math.max(0, Math.min(1, v)); return v*v*(3-2*v); };
+  return Math.min(sm((t-L.t0)/LEAF.swing), 1-sm((t-L.t1)/LEAF.swing)); }
+// 動きの初めから t 秒の人物(繰り返さない)。扉のあるカメラ空間では、扉の開き具合を S.open に入れる
+export function actorAt(S, t) { S.open = leafOpen(S, t); if (t < 0 || t > S.T) return null;
+  const kf = S.kf, durs = S.durs; let face = S.d;
+  for (let i = 0; i < durs.length; i++) { const a = kf[i].p, b = kf[i+1].p, h = Math.hypot(b[0]-a[0], b[1]-a[1]);
+    if (kf[i+1].face) face = kf[i+1].face; else if (h > 1e-6) face = [(b[0]-a[0])/h, (b[1]-a[1])/h];
+    if (t <= durs[i]) { if (kf[i+1].hide) return null; const k = t/durs[i]; return { x:a[0]+(b[0]-a[0])*k, y:a[1]+(b[1]-a[1])*k, z:a[2]+(b[2]-a[2])*k, fx:face[0], fy:face[1], air:kf[i+1].air }; } t -= durs[i]; }
+  return null; }
 export function actor(S, now, freeze = null) { const { act, din, dout } = S.opt;
   const gap = 0.9;
   if (act === 'move') { const speed = 1.1, len = 1.7, T = 2*len/speed; let t = (now/1000) % (T+gap);
@@ -103,12 +129,7 @@ export function actor(S, now, freeze = null) { const { act, din, dout } = S.opt;
     let da = a1-a0; while (da > Math.PI) da -= 2*Math.PI; while (da < -Math.PI) da += 2*Math.PI;
     const w = Math.max(0, Math.min(1, (dd-len+.25)/.5)), ang = a0+da*w;
     return { x:p0[0]+(p1[0]-p0[0])*k, y:p0[1]+(p1[1]-p0[1])*k, z:0, fx:Math.cos(ang), fy:Math.sin(ang) }; }
-  const kf = S.kf, durs = kf.slice(1).map((k, i) => Math.max(.02, Math.hypot(...sub(k.p, kf[i].p))) / k.speed), T = durs.reduce((a, b) => a+b, 0);
-  let t = (now/1000) % (T+gap); if (freeze != null) t = freeze*T; if (t > T) return null;
-  let face = S.d;
-  for (let i = 0; i < durs.length; i++) { const a = kf[i].p, b = kf[i+1].p, h = Math.hypot(b[0]-a[0], b[1]-a[1]);
-    if (kf[i+1].face) face = kf[i+1].face; else if (h > 1e-6) face = [(b[0]-a[0])/h, (b[1]-a[1])/h];
-    if (t <= durs[i]) { const k = t/durs[i]; return { x:a[0]+(b[0]-a[0])*k, y:a[1]+(b[1]-a[1])*k, z:a[2]+(b[2]-a[2])*k, fx:face[0], fy:face[1], air:kf[i+1].air }; } t -= durs[i]; }
-  return null;
+  let t = (now/1000) % (S.T+gap); if (freeze != null) t = freeze*S.T;
+  return actorAt(S, t);
 }
 // 壁(やその半分)を、人物の前に描くか後に描くか。near は「手前ほど大きい」数を返す関数
