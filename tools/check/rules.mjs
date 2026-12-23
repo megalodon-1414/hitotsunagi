@@ -31,5 +31,14 @@ for (const f of readdirSync(new URL('../../src/data/stages/', import.meta.url)).
   for (let n = 1; n <= dd.types.length; n++) { const rr = simulate(st, dd, dd.types.map((_, i) => i).slice(0, n));
     ok(rr.ok && rr.steps[n - 1].asDrawn && (n < dd.types.length || rr.goal), `stages/${f}:${n} つ目まで繋いだ時点で、絵のとおり`); }
 }
+// 遊べる形に直す(src/view/level.js):ステージ1は、部品も初期配置も揃っていて、仮の初期配置から設計の順でゴールに届く
+{ const { buildLevel, stateOf } = await import('../../src/view/level.js');
+  const L = buildLevel(JSON.parse(readFileSync(new URL('../../src/data/stages/01.json', import.meta.url), 'utf8')));
+  ok(L.problems.length === 0, '遊べる版:ステージ1に足りない物が無い: ' + L.problems.join(' / '));
+  ok(L.start.opt.din === 'R' && L.goal.opt.din === 'R', '遊べる版:スタートを出る向きと、ゴールへ入る向き');
+  const s0 = stateOf(L, []), s2 = stateOf(L, [0, 1]);
+  ok(s0.ok && !s0.goal && s0.places.join(' ') === L.spaces.map(sp => sp.init).join(' '), '遊べる版:始めは初期配置');
+  ok(s2.ok && s2.goal && s2.places.join(' ') === '5,0 -5,0', '遊べる版:設計の順でゴールに届く');
+  ok(!stateOf(L, [1]).ok, '遊べる版:向きの合わない映像は繋がらない'); }
 console.log(bad ? `NG  rules  ${bad} 件` : 'OK  rules  ステージ1〜3:型の読み取り、設計の順、全部の順');
 process.exit(bad ? 1 : 0);

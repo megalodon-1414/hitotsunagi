@@ -17,11 +17,33 @@ const PAGES = [
   { name: 'camera', file: 'prototypes/camera/index.html', play: 'none', seconds: 3 },
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
+  { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
 const PLAYERS = {
   none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
+  // 遊べる版:ステージ1を、画面を押して最後まで通す。繋がらない組 → 巻き戻し → 正しい順 → ゴールの映像を繋ぐ → クリア
+  play: async (page, seconds, shot) => {
+    await page.waitForFunction(() => window.__play && window.__play.ready);
+    const state = () => page.evaluate(() => window.__play.state());
+    const want = async (what, f) => { const st = await state(); if (!f(st)) await page.evaluate(m => console.error(m), `遊べる版:${what}。今の状態 ${JSON.stringify(st)}`); };
+    const tap = async key => { const [x, y] = await page.evaluate(k => window.__play.at(k), key); await page.mouse.click(x, y); };
+    await want('遊べる状態で始まる', st => st.problems.length === 0 && st.phase === 'play' && st.cand === null);
+    await shot('start');
+    await tap(1); await want('空間を押すと、右の枠の候補になる', st => st.cand === 1);
+    await page.click('#go'); await want('向きの合わない映像は繋がらない', st => st.phase === 'fail' && st.order.length === 0);
+    await page.waitForFunction(() => window.__play.state().phase === 'play');
+    await tap(0); await page.click('#go'); await want('1つ目が繋がる', st => st.order.join() === '0' && st.cand === null);
+    await page.waitForTimeout(900); await shot('one');
+    await page.click('#undo'); await want('巻き戻せる', st => st.order.length === 0); await page.waitForTimeout(700);
+    await tap(0); await page.click('#go'); await page.waitForTimeout(700);
+    await tap(1); await page.click('#go'); await want('ゴールに届くと、右の枠がゴールの映像になる', st => st.order.join() === '0,1' && st.goal && st.cand === 'goal');
+    await page.waitForTimeout(seconds * 1000); await shot('goal');
+    await page.click('#go'); await want('ゴールの映像を繋ぐと、通しで歩き始める', st => st.phase === 'clear');
+    await page.waitForTimeout(3000); await shot('clear');
+    await page.waitForFunction(() => window.__play.state().phase === 'done', null, { timeout: 60000 });
+  },
   // ステージのスケッチ:カメラ空間を2つ塗り、実線と波線を引く
   sketch: async (page, seconds, shot) => {
     await page.evaluate(() => localStorage.clear());

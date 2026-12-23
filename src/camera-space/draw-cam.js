@@ -1,7 +1,7 @@
 // 映像(監視カメラから見た絵)を描く。
 // 描く順の決まり:外の物 → 床 → 出入口の厚み → 外の人物 → 天井と壁 → 中の物(docs/research/drawing-2d.md)
 // view:{ ps 人物の大きさ, mode 'persp' 透視 / 'ortho' 平行, fov 画角(度), back 引き(マス), label 左上の字('' で出さない) }
-import { FLOOR, C, WCOL, sub, dot, mix, up3, surf, poly, rings, open } from './base.js';
+import { FLOOR, C, WCOL, LEAF, leafQuad, sub, dot, mix, up3, surf, poly, rings, open } from './base.js';
 
 export function drawCam(canvas, S, A, now, view = {}) {
   const cv = canvas, c = cv.getContext('2d'), ps = view.ps ?? .6, mode = view.mode ?? 'persp', fov = view.fov ?? 100, back = view.back ?? 0, label = view.label ?? 'CAM 01';
@@ -63,6 +63,10 @@ export function drawCam(canvas, S, A, now, view = {}) {
   S.cells.filter(k => !nearSide([k.x+.5,k.y+.5,zf])).forEach(cellFade);
   const ladderTop = () => { const n = 8; for (let k = 0; k < n; k++) { const za = zt+(S.ladder.z1-zt)*k/n, zb = zt+(S.ladder.z1-zt)*(k+1)/n; ladderPart(za, zb, mix(C.ink,WHITE,ease(Math.min(1,(za+zb)/2-zt)))); } };
   S.more.map(b=>({ b, c:[(b.x0+b.x1)/2,(b.y0+b.y1)/2,zf] })).sort((a,b)=>hd(b.c)-hd(a.c)).forEach(m=>stepDraw(m.b, fade(m.c)));   // 階段の続き(部屋の外。白へ消える)
+  // 扉の板:壁の外側にあるので、外の物として先に描く(出入口の穴からだけ見える)
+  if (S.leaf) { const q = leafQuad(S.leaf, view.open ?? S.open ?? 0), cen = q.quad[0].map((v, i) => (v+q.quad[2][i])/2), t = fade(cen)*.8;
+    face(q.quad, mix(LEAF.col, WHITE, t), true); const pr = ring(q.panel); if (pr) poly(c, pr, null, mix(LEAF.line, WHITE, t), Math.max(1, .012*kz(toC(cen))));
+    const kv = toC(q.knob); if (kv[2] > nearZ) { const pt = scr(kv); c.fillStyle = mix(LEAF.knob, WHITE, t); c.beginPath(); c.arc(pt[0], pt[1], Math.max(1.2, .028*kz(kv)), 0, 7); c.fill(); } }
   // 床の厚み:外まわりの縁と、穴の内側の面。カメラを向いているものだけ。床の上の面より先に描く
   const slab = (ring, isHole) => ring.forEach((a, i) => { const b = ring[(i+1)%ring.length], m = [(a[0]+b[0])/2, (a[1]+b[1])/2]; let n = [-(b[1]-a[1]), b[0]-a[0]];
     if (((m[0]-S.rc[0])*n[0]+(m[1]-S.rc[1])*n[1] < 0) !== isHole) n = [-n[0],-n[1]];
