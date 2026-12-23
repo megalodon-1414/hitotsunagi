@@ -1,6 +1,7 @@
 // ステージ(スケッチの書き出し)を、遊べる形に直す。画面なし。
 //   buildLevel(stage):型を読み取り、カメラ空間の部品の設定(act、din、dout…)に直す。スタートとゴールも、カメラ空間として持つ
-//   stateOf(level, order):順番 order(カメラ空間の番号の列)で繋いだときの、置き場所・道・人物の道筋
+//   stateOf(level, order, goalLinked):順番 order(カメラ空間の番号の列)で繋いだときの、置き場所・道・人物の道筋。goalLinked は、ゴールの映像まで繋いだか
+//     道のマスの fade は、その向きへ向かって、だんだん透明に描くという印(0051)
 // 座標:平らな箱庭(a, b)を、そのまま高さ 0 の (x, y) として使う(並行投影なので、同じ見た目になる)。
 //   高さのある型(階段・梯子)は、まだ扱えない(problems に入る)
 import { deriveTypes, simulate, allOrders, checkInit, initRoads, roadCells } from '../rules/index.js';
@@ -30,7 +31,7 @@ export function buildLevel(stage) {
     goal: { cell: derived.goal, opt: { act: 'goal', din: [...goalIn][0] || 'R', motif: 'sq' } } };
 }
 
-export function stateOf(level, order) {
+export function stateOf(level, order, goalLinked = false) {
   const { stage, derived } = level, r = simulate(stage, derived, order);
   if (!r.ok) { const bad = r.steps[r.steps.length - 1]; return { ok: false, order, reason: (bad && bad.reason) || r.reason || '' }; }
   const cells = (pts, h, own, upto = pts.length - 1) => { const out = []; for (let j = 0; j < upto; j++) for (const c of roadCells(pts[j], h)) out.push({ x: c[0], y: c[1], z: 0, v: h, own }); return out; };
@@ -42,10 +43,14 @@ export function stateOf(level, order) {
     legs.push({ kind: 'road', pts: [at, half(step.roadIn[step.roadIn.length - 1])] }, { kind: 'space', id: step.id, pts: step.path.map(half) });
     at = half(step.path[step.path.length - 1]); h = t.outH; }
   const pv = r.preview, end = pv.pts.length - (pv.goal ? 2 : 1);   // ゴールに届いたときは、ゴールのマスの手前の辺まで
-  roads.push(...cells(pv.pts, h, 'hero', end));
-  legs.push({ kind: 'road', pts: [at, half(pv.pts[end])] });
-  // まだ繋いでいないカメラ空間から伸びる道(初期配置。0038・0047)
+  if (pv.goal && goalLinked) {   // ゴールの映像まで繋いだ:ゴールまでの道が全部出る
+    roads.push(...cells(pv.pts, h, 'hero', end)); legs.push({ kind: 'road', pts: [at, half(pv.pts[end])] }); }
+  else {   // 自分が繋いでいる列の先:次の向きへ1マスだけ出し、先へ向かって透明にする。人物は、そのマスの真ん中まで歩く
+    const stub = cells(pv.pts, h, 'hero', Math.min(1, end)); stub.forEach(c => { c.fade = h; }); roads.push(...stub);
+    legs.push({ kind: 'road', pts: [at, stub.length ? [at[0] + h[0] * .5, at[1] + h[1] * .5] : at] }); }
+  // まだ繋いでいないカメラ空間から伸びる道(初期配置。0038・0047)。箱庭の端で止まった道は、端のマスだけ、端へ向かって透明にする
   for (const ir of initRoads(stage, derived)) { if (order.includes(ir.id)) continue; const t = derived.types[ir.id];
-    roads.push(...cells(ir.back.pts, [-t.inH[0], -t.inH[1]], ir.id), ...cells(ir.fwd.pts, t.outH, ir.id)); }
+    for (const [rd, v] of [[ir.back, [-t.inH[0], -t.inH[1]]], [ir.fwd, t.outH]]) { const cs = cells(rd.pts, v, ir.id);
+      if (rd.why === '箱庭の端' && cs.length) cs[cs.length - 1].fade = v; roads.push(...cs); } }
   return { ok: true, order, goal: r.goal, places, roads, legs, stopWhy: pv.why || '' };
 }

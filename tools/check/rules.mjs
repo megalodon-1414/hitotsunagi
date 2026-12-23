@@ -39,6 +39,14 @@ for (const f of readdirSync(new URL('../../src/data/stages/', import.meta.url)).
   const s0 = stateOf(L, []), s2 = stateOf(L, [0, 1]);
   ok(s0.ok && !s0.goal && s0.places.join(' ') === L.spaces.map(sp => sp.init).join(' '), '遊べる版:始めは初期配置');
   ok(s2.ok && s2.goal && s2.places.join(' ') === '5,0 -5,0', '遊べる版:設計の順でゴールに届く');
-  ok(!stateOf(L, [1]).ok, '遊べる版:向きの合わない映像は繋がらない'); }
+  ok(!stateOf(L, [1]).ok, '遊べる版:向きの合わない映像は繋がらない');
+  // 道の見せ方(0051):繋いでいる列の先は、1マスだけで、先へ向かって透明。ゴールの映像を繋ぐと、ゴールまで全部出る
+  const hero = st => st.roads.filter(c => c.own === 'hero');
+  ok(hero(s0).length === 1 && !!hero(s0)[0].fade, '遊べる版:始めは、スタートから1マスだけの道');
+  ok(hero(s2).filter(c => c.fade).length === 1, '遊べる版:ゴールに届いても、繋ぐまでは先の道は1マスだけ');
+  const s3 = stateOf(L, [0, 1], true); ok(hero(s3).length > hero(s2).length && hero(s3).every(c => !c.fade), '遊べる版:ゴールの映像を繋ぐと、ゴールまでの道が出る');
+  // まだ繋いでいない空間の道:箱庭の端で止まった道だけ、端のマスが透明になる
+  const other = s0.roads.filter(c => c.own !== 'hero'), M = L.size - 1, inBox = (x, y) => Math.abs(x) <= M && Math.abs(y) <= M && Math.abs(x - y) <= M;
+  ok(other.some(c => c.fade) && other.filter(c => c.fade).every(c => !inBox(c.x + c.fade[0], c.y + c.fade[1])), '遊べる版:端で止まった道の、端のマスだけが透明'); }
 console.log(bad ? `NG  rules  ${bad} 件` : 'OK  rules  ステージ1〜3:型の読み取り、設計の順、全部の順');
 process.exit(bad ? 1 : 0);
