@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node tools/check/docs.mjs && node tools/check/rules.mjs && node tools/check/smoke.mjs",
+    "check": "node tools/check/docs.mjs && node tools/check/rules.mjs && node tools/check/bridge.mjs && node tools/check/smoke.mjs",
     "check:docs": "node tools/check/docs.mjs"
   },
   "devDependencies": {

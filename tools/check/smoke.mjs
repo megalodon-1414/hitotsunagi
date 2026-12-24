@@ -18,11 +18,23 @@ const PAGES = [
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
+  { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
+  { name: 'bridge-set', file: 'prototypes/bridge-look/set.html', play: 'none', seconds: 2 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
 const PLAYERS = {
   none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
+  // 橋の見た目の実験:空間を繋ぐ(模様が滑る間も動くか)→ 設定をいくつか切り替える → 空間を回す
+  look: async (page, seconds, shot) => {
+    await page.waitForFunction(() => window.__look && window.__look.ready);
+    await page.waitForTimeout(seconds * 1000); await shot('start');
+    await page.click('#go'); await page.waitForTimeout(1700);
+    const st = await page.evaluate(() => window.__look.state()); if (st.moving || st.off[0] !== 0) await page.evaluate(m => console.error(m), `橋の見た目:繋いだ後、空間が道の先に着いていない ${JSON.stringify(st.off)}`);
+    await page.evaluate(() => { const L = window.__look; L.set('range', true); L.set('period', 2); L.set('line', 1); L.set('mode', 'overlay'); L.set('fixed', 'chunk'); });
+    await page.waitForTimeout(600); await shot('joined');
+    await page.click('#turn'); await page.click('#go'); await page.waitForTimeout(1700);
+  },
   // 遊べる版:ステージ1を、画面を押して最後まで通す。繋がらない組 → 巻き戻し → 正しい順 → ゴールの映像を繋ぐ → クリア
   play: async (page, seconds, shot) => {
     await page.waitForFunction(() => window.__play && window.__play.ready);

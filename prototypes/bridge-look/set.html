@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>橋の見た目:意地悪な並びの確認</title>
+<style>
+html,body{margin:0;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px}
+figure{margin:0;background:#efeadf;border-radius:6px;overflow:hidden}
+canvas{display:block;width:100%;aspect-ratio:1/1}
+figcaption{padding:3px 6px 5px;font-size:12px}
+p{margin:6px 10px}a{color:inherit}
+</style></head><body>
+<p><b>意地悪な並びの確認</b> 形の決まりを変えたら、ここで崩れを見る。<a href="index.html">実験ページへ</a></p>
+<div id="grid"></div>
+<script type="module">
+import { K } from '../../src/camera-space/base.js';
+import { build } from '../../src/bridge/rule.js';
+import { makeTextures } from '../../src/bridge/texture.js';
+import { paint } from '../../src/bridge/paint.js';
+const tex = makeTextures(), q = new URLSearchParams(location.search), line = +(q.get('line') || 0), mode = q.get('mode') || 'multiply';
+const run = (ax, n, at = 0) => Array.from({ length:n }, (_, i) => ax === 'x' ? { x:i, y:at } : { x:at, y:i });
+const SETS = [
+  ['A 1マスだけ(石・桁)', [{ theme:'arch', H:1.5, cells:[{x:0,y:2}], axis:'x' }, { theme:'girder', H:1.5, cells:[{x:2,y:0}], axis:'y' }], 1],
+  ['B 長い直線・足は2マスごと', [{ theme:'arch', H:1.5, cells:run('x', 5, 1) }], 2],
+  ['C 角(石)', [{ theme:'arch', H:1.5, cells:[{x:0,y:2},{x:1,y:2},{x:2,y:2},{x:2,y:1},{x:2,y:0}] }], 1],
+  ['D テーマの繋ぎ目(石 → 桁)', [{ theme:'arch', H:1.5, cells:[{x:1,y:0},{x:1,y:1}] }, { theme:'girder', H:1.5, cells:[{x:1,y:2},{x:1,y:3}] }], 1],
+  ['E 高さ違い(低い・高い)', [{ theme:'arch', H:1, cells:run('x', 3, 2) }, { theme:'girder', H:2.5, cells:run('x', 3, 0) }], 1],
+  ['F コの字(桁)・足は2マスごと', [{ theme:'girder', H:1.5, cells:[{x:0,y:0},{x:0,y:1},{x:0,y:2},{x:1,y:2},{x:2,y:2},{x:2,y:1},{x:2,y:0}] }], 2],
+  ['G 石の直線・足は3マスごと', [{ theme:'arch', H:2.5, cells:run('y', 5, 1) }], 3],
+  ['H 2本が並ぶ(手前と奥)', [{ theme:'girder', H:1.5, cells:run('x', 4, 0) }, { theme:'arch', H:1.5, cells:run('x', 4, 1) }], 1],
+];
+for (const [label, chunks, period] of SETS) { const f = document.createElement('figure'), cv = document.createElement('canvas'), cap = document.createElement('figcaption'); cap.textContent = label; f.append(cv, cap); document.getElementById('grid').append(f);
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth; cv.width = cv.height = W*dpr; const g = cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = '#efeadf'; g.fillRect(0,0,W,W);
+  const items = chunks.flatMap((c, i) => build(c, { period }).map(it => ({ ...it, theme:c.theme, seed:i*2.3 }))), xs = items.flatMap(it => [it.b.x0, it.b.x1]), ys = items.flatMap(it => [it.b.y0, it.b.y1]), zs = items.map(it => it.b.z1);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), z1 = Math.max(...zs), w = (x1-x0+y1-y0)*K, h = (x1-x0+y1-y0)/2+z1, sc = Math.min((W-16)/w, (W-16)/h);
+  g.translate(W/2-((x1-y0)+(x0-y1))/2*K*sc, (W-h*sc)/2-((x0+y0)/2-z1)*sc);
+  paint(g, sc, items, { tex, mode, strength:.6, texScale:2, two:true, line, fixed:'world' }); }
+window.__set = { ready:true };
+</script>
+</body></html>

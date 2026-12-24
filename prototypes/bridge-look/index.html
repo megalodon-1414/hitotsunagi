@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>橋の見た目の実験</title>
+<style>
+html,body{margin:0;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
+#box{display:block;width:100vw;height:min(100vw,56dvh);touch-action:manipulation}
+#ui{padding:6px 10px 20px}
+.row{display:flex;gap:5px;margin-bottom:6px;align-items:center;flex-wrap:wrap}
+.row>span:first-child{min-width:5.2em;font-weight:600}
+button{font:inherit;padding:6px 10px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;color:#2b2a27;min-height:34px}
+button.on{background:#2b2a27;color:#e9e4d8}
+#go{font-weight:700;padding:8px 16px}
+input[type=range]{flex:1;min-width:110px}
+small{opacity:.7}
+a{color:inherit}
+</style></head><body>
+<canvas id="box"></canvas>
+<div id="ui">
+  <div class="row"><button id="go"></button><button id="turn">空間を90度回す</button><span id="fps"></span></div>
+  <div class="row"><span>模様の重ね方</span><span id="mode"></span></div>
+  <div class="row"><span>模様の強さ</span><input type="range" id="strength" min="0" max="1" step="0.05"></div>
+  <div class="row"><span>模様の大きさ</span><input type="range" id="texScale" min="0.5" max="6" step="0.25"><small id="tsl"></small></div>
+  <div class="row"><span>模様の固定</span><span id="fixed"></span></div>
+  <div class="row"><span>繰り返し隠し</span><span id="two"></span><span style="margin-left:8px;font-weight:600">線</span><span id="line"></span></div>
+  <div class="row"><span>足の周期</span><span id="period"></span><span style="margin-left:8px;font-weight:600">高さ</span><span id="H"></span></div>
+  <div class="row"><span>道のテーマ</span><span id="roadTheme"></span></div>
+  <div class="row"><span>空間のテーマ</span><span id="spaceTheme"></span></div>
+  <div class="row"><span>石の模様</span><span id="texA"></span></div>
+  <div class="row"><span>桁の模様</span><span id="texG"></span></div>
+  <div class="row"><span>色の範囲</span><span id="range"></span></div>
+  <div class="row"><span>画面のざらつき</span><span id="grain"></span><span style="margin-left:8px;font-weight:600">水面</span><span id="water"></span></div>
+  <div class="row"><span>自分の画像</span><input type="file" id="file" accept="image/*"><small>読み込むと「石の模様」「桁の模様」で選べる(この端末の中だけで使う)</small></div>
+  <p><small>見た目はどれも仮。形の決まりは <code>src/bridge/</code>。意地悪な並びの確認は <a href="set.html">こちら</a>。</small></p>
+</div>
+<script type="module">
+import { K, C } from '../../src/camera-space/base.js';
+import { drawPiece } from '../../src/camera-space/draw-box.js';
+import { THEMES, build } from '../../src/bridge/rule.js';
+import { makeTextures, fromImage } from '../../src/bridge/texture.js';
+import { paint, cameraItems, PAPER } from '../../src/bridge/paint.js';
+
+const $ = id => document.getElementById(id), cv = $('box'), g = cv.getContext('2d'), tex = makeTextures();
+const S = { mode:'multiply', strength:.6, texScale:2, fixed:'world', two:true, line:0, period:1, H:1.5, roadTheme:'arch', spaceTheme:'girder', texA:'stone', texG:'concrete', range:false, grain:true, water:true, joined:false, axis:'y' };
+const OPT = { mode:[['none','なし'],['multiply','乗算'],['overlay','オーバーレイ']], fixed:[['world','ステージに固定(動くと滑る)'],['chunk','空間ごとに固定']], two:[[true,'あり'],[false,'なし']], line:[[0,'なし'],[1,'細い'],[2,'太い']],
+  period:[[1,'1マスごと'],[2,'2マスごと']], H:[[1,'低い'],[1.5,'中'],[2.5,'高い']], roadTheme:[['arch','石のアーチ橋'],['girder','桁橋']], spaceTheme:[['arch','石のアーチ橋'],['girder','桁橋']],
+  texA:[['stone','石積み'],['concrete','コンクリート'],['grain','ざらつき']], texG:[['concrete','コンクリート'],['stone','石積み'],['grain','ざらつき']], range:[[false,'全部に色'],[true,'カメラが映すマスだけ色']], grain:[[true,'あり'],[false,'なし']], water:[[true,'あり'],[false,'なし']] };
+function ui() { for (const k in OPT) { const el = $(k); el.innerHTML = ''; for (const [v, label] of OPT[k]) { const b = document.createElement('button'); b.textContent = label; b.className = S[k] === v ? 'on' : ''; b.onclick = () => { S[k] = v; ui(); rebuild(); }; el.append(b); } }
+  $('strength').value = S.strength; $('texScale').value = S.texScale; $('tsl').textContent = `1枚 = ${S.texScale}マス`; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; }
+$('strength').oninput = e => { S.strength = +e.target.value; }; $('texScale').oninput = e => { S.texScale = +e.target.value; ui(); };
+$('file').onchange = e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { tex.user = fromImage(im); for (const k of ['texA','texG']) if (!OPT[k].some(o => o[0] === 'user')) OPT[k].push(['user','自分の画像']); S.texA = 'user'; ui(); rebuild(); }; im.src = URL.createObjectURL(f); };
+
+// 並び:道(L字)と、1マスの空間。空間は右へ2マス離れた所から、道の先へ動いて繋がる
+const ROAD = [{x:0,y:3},{x:1,y:3},{x:2,y:3},{x:2,y:2},{x:2,y:1}], SPACE = [{x:2,y:0}], AWAY = 2;
+let items = [], off = [AWAY,0,0], mv = null, rev = 0;
+function rebuild() { THEMES.arch.tex = S.texA; THEMES.girder.tex = S.texG;
+  const road = build({ theme:S.roadTheme, H:S.H, cells:ROAD }, S).map(it => ({ ...it, theme:S.roadTheme, lit:!S.range, seed:0 }));
+  const space = build({ theme:S.spaceTheme, H:S.H, cells:SPACE, axis:S.axis }, S).map(it => ({ ...it, theme:S.spaceTheme, lit:true, off, seed:2.3 }));
+  const cam = cameraItems([3.4,1.0], [2.5,.5,S.H+.2], S.H+1.0).map(it => ({ ...it, off }));
+  items = [...road, ...space, ...cam]; rev++;
+  if (S.water) items.push({ kind:'box', part:'water', b:{ x0:-8, x1:12, y0:-8, y1:12, z0:-.3, z1:0 }, col:['#b4cdcd','#b4cdcd','#b4cdcd'], tex:'water' }); }
+$('go').onclick = () => { S.joined = !S.joined; mv = { t0:performance.now(), from:off[0], to:S.joined ? 0 : AWAY }; ui(); };
+$('turn').onclick = () => { S.axis = S.axis === 'y' ? 'x' : 'y'; rebuild(); };
+
+// 人物:道を行ったり来たり。空間が繋がっていれば、その先まで
+function walker(now) { const pts = [[.5,3.5],[2.5,3.5],[2.5,1.5]]; if (S.joined && !mv && S.axis === 'y') pts.push([2.5,.5]);
+  const seg = pts.slice(1).map((p, i) => Math.hypot(p[0]-pts[i][0], p[1]-pts[i][1])), len = seg.reduce((a, b) => a+b, 0); let d = (now/1000*.8) % (len*2), back = d > len; if (back) d = len*2-d;
+  for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length-1) { const a = pts[i], b = pts[i+1], t = Math.min(1, d/seg[i]), k = back ? -1 : 1;
+    return { x:a[0]+(b[0]-a[0])*t, y:a[1]+(b[1]-a[1])*t, z:S.H, fx:(b[0]-a[0])/seg[i]*k, fy:(b[1]-a[1])/seg[i]*k }; } d -= seg[i]; } }
+
+let frames = 0, last = performance.now();
+function frame(now) { if (window.__look.stop) return;
+  if (mv) { const t = Math.min(1, (now-mv.t0)/1400), e = t*t*(3-2*t); off[0] = mv.from+(mv.to-mv.from)*e; if (t >= 1) { off[0] = mv.to; mv = null; } }
+  draw(now); frames++; if (now-last > 1000) { $('fps').textContent = Math.round(frames*1000/(now-last))+' fps'; frames = 0; last = now; }
+  requestAnimationFrame(frame); }
+function draw(now) { const dpr = devicePixelRatio || 1, W = cv.clientWidth, Hh = cv.clientHeight; if (cv.width !== W*dpr || cv.height !== Hh*dpr) { cv.width = W*dpr; cv.height = Hh*dpr; }
+  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,Hh);
+  const sc = Math.min(W/(9.3*K), Hh/6.4); g.save(); g.translate(W/2-.5*K*sc, Hh/2-1.1*sc);
+  const A = walker(now), list = items.slice();
+  list.push({ kind:'fn', part:'hero', b:{ x0:A.x-.17, x1:A.x+.17, y0:A.y-.17, y1:A.y+.17, z0:S.H, z1:S.H+.62 }, draw:(c, s2) => drawPiece(c, s2, A, { ps:.6 }) });
+  paint(g, sc, list, { tex, mode:S.mode, strength:S.strength, texScale:S.texScale, two:S.two, line:S.line, fixed:S.fixed, rev });
+  g.restore();
+  if (S.grain) { g.save(); g.setTransform(1,0,0,1,0,0); g.globalCompositeOperation = 'multiply'; g.globalAlpha = .55; g.fillStyle = g.createPattern(tex.paper.light, 'repeat'); g.fillRect(0,0,cv.width,cv.height); g.restore(); } }
+
+window.__look = { ready:false, stop:false, set(k, v) { S[k] = v; ui(); rebuild(); }, state:() => ({ ...S, off:off.slice(), moving:!!mv, items:items.length }), draw:() => draw(performance.now()) };
+ui(); rebuild(); window.__look.ready = true; requestAnimationFrame(frame);
+</script>
+</body></html>
