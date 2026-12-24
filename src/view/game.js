@@ -58,10 +58,22 @@ function corridor(c, cell) { const k = cell.own === 'hero' ? .34 : .7, col = n =
   box({ x0: x, x1: x + 1, y0: y, y1: y + 1, z0: z, z1: z0 }, top, sd, sdD);
   for (const near of [false, true]) box(alongY ? { x0: near ? x + 1 - WALL : x, x1: near ? x + 1 : x + WALL, y0: y, y1: y + 1, z0, z1: z0 + h } : { y0: near ? y + 1 - WALL : y, y1: near ? y + 1 : y + WALL, x0: x, x1: x + 1, z0, z1: z0 + h }, cap, sd, sdD); }
 
+// 透明になっていく道のマス:小さな絵に描いてから、cell.fade の向きへ向かって消す
+const scratch = document.createElement('canvas');
+function corridorFade(c, cell) { const { x, y, z } = cell, v = cell.fade, top = z + FLOOR + .22, xs = [], ys = [];
+  for (const cx of [x, x + 1]) for (const cy of [y, y + 1]) for (const cz of [z, top]) { const p = project(cx, cy, cz, s); xs.push(p[0]); ys.push(p[1]); }
+  const x0 = Math.floor(Math.min(...xs)) - 2, y0 = Math.floor(Math.min(...ys)) - 2, w = Math.ceil(Math.max(...xs)) + 2 - x0, h = Math.ceil(Math.max(...ys)) + 2 - y0;
+  scratch.width = Math.ceil(w * dpr); scratch.height = Math.ceil(h * dpr); const t = scratch.getContext('2d'); t.setTransform(dpr, 0, 0, dpr, -x0 * dpr, -y0 * dpr);
+  corridor(t, cell);
+  const a = project(x + .5 - v[0] * .5, y + .5 - v[1] * .5, z + FLOOR, s), b = project(x + .5 + v[0] * .5, y + .5 + v[1] * .5, z + FLOOR, s), gr = t.createLinearGradient(a[0], a[1], b[0], b[1]);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(.12, 'rgba(0,0,0,1)'); gr.addColorStop(.95, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  t.globalCompositeOperation = 'destination-in'; t.fillStyle = gr; t.fillRect(x0, y0, w, h); t.globalCompositeOperation = 'source-over';
+  c.drawImage(scratch, x0, y0, scratch.width / dpr, scratch.height / dpr); }
+
 function rebuild(now) { const c = base.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = C.bg; c.fillRect(0, 0, W, H); c.translate(ox, oy);
   poly(c, hex, '#efeadf', null);
   const items = [], shown = grow ? Math.max(0, (now - grow.t0) / grow.dur) * grow.n : Infinity;
-  st.roads.forEach(r => { if (r.fresh != null && r.fresh > shown) return; items.push({ k: r.x + r.y + 1, f: () => corridor(c, r) }); });
+  st.roads.forEach(r => { if (r.fresh != null && r.fresh > shown) return; items.push({ k: r.x + r.y + 1, f: () => (r.fade ? corridorFade : corridor)(c, r) }); });
   ents.forEach(e => items.push({ k: e.pos.x + e.pos.y + 1.0005, f: () => blit(c, e, 'back') }));
   items.sort((a, b) => a.k - b.k).forEach(i => i.f());
   poly(c, hex, null, C.ink, 2); baseDirty = false; }
@@ -78,7 +90,7 @@ function ui() { bGo.disabled = phase !== 'play' || cand == null; bUndo.disabled 
 function select(key) { if (phase !== 'play') return; const e = ent(key); if (!e) return;
   if (e.kind === 'space' && !order.includes(key)) cand = key; else if (e.kind === 'goal' && st.goal) cand = 'goal'; else return; ui(); }
 function connect() { if (phase !== 'play' || cand == null) return; const now = clock();
-  if (cand === 'goal') { if (!st.goal) return; phase = 'clear'; phaseT0 = now; walk = buildWalk(true); walkT0 = now; videos.last = ent('start'); ui(); return; }
+  if (cand === 'goal') { if (!st.goal) return; phase = 'clear'; phaseT0 = now; setState(stateOf(L, order, true), true); walk = buildWalk(true); walkT0 = now; videos.last = ent('start'); return; }   // ゴールの映像を繋ぐと、ゴールまでの道が伸びる
   const ns = stateOf(L, order.concat(cand));
   if (!ns.ok) { phase = 'fail'; phaseT0 = now; ui(); return; }
   order.push(cand); cand = ns.goal ? 'goal' : null; setState(ns, true);
