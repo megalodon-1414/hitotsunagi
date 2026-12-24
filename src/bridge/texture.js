@@ -27,7 +27,14 @@ export function makeTextures() { const r = rnd(7), grainR = rnd(3), fine = Float
   const blotch = field((x, y) => f2(x, y));
   const wn = noise(8, 53), water = field((x, y) => { const v = Math.sin((y+wn(x, y)*18)/T*Math.PI*2*10); return (v > .82 ? .9 : 0) + f2(x, y)*.25; });
   const paper = field((x, y) => fine[y*T+x]*.7 + f1(x, y)*.35);
-  return { stone:toTex(stone), concrete:toTex(concrete), grain:toTex(grain), blotch:toTex(blotch, T, T, 90), water:toTex(water, T, T, 26), paper:toTex(paper, T, T, 46) }; }
+  // 印刷やペン画ふうのノイズ
+  const hn = noise(4, 61), halftone = field((x, y) => { const row = Math.floor(y/8), cx = (Math.floor((x-(row%2)*4)/8)+.5)*8+(row%2)*4, cy = (row+.5)*8, d = Math.hypot(x-cx, y-cy), rad = 2.1+1.5*hn(x, y); return d < rad ? -1 : d < rad+1 ? -(rad+1-d) : 0; });
+  const hw = noise(8, 67), hg = noise(16, 71), hatch = field((x, y) => { const d = ((x+y+hw(x, y)*5) % 8+8) % 8, on = hg(x*1.0, y*1.0) < .35; return on && d < 1.5 ? -1+(d > .8 ? (d-.8)/.7 : 0) : 0; });
+  const laid = field((x, y) => (y%4 < 1 ? -.55 : 0) + (x%64 < 1 ? -.3 : 0) + f1(x, y)*.3 + fine[y*T+x]*.3);
+  const sp = new Float32Array(T*T), sr = rnd(83); for (let i = 0; i < 520; i++) { const cx = Math.floor(sr()*T), cy = Math.floor(sr()*T), rad = sr() < .8 ? 1 : 2, v = sr() < .75 ? -1 : .9;
+    for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) if (dx*dx+dy*dy <= rad*rad && sr() < .8) sp[((cy+dy+T)%T)*T+(cx+dx+T)%T] = v; }
+  const speckle = field((x, y) => sp[y*T+x] + f2(x, y)*.15);
+  return { halftone:toTex(halftone, T, T, 60), hatch:toTex(hatch, T, T, 60), laid:toTex(laid, T, T, 55), speckle:toTex(speckle, T, T, 75), stone:toTex(stone), concrete:toTex(concrete), grain:toTex(grain), blotch:toTex(blotch, T, T, 90), water:toTex(water, T, T, 26), paper:toTex(paper, T, T, 46) }; }
 
 // 写真 → 模様。明るさだけにして、端を反対側となじませ、継ぎ目なしで並ぶようにする
 export function fromImage(img) { const m0 = 512/Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height), W = Math.max(64, Math.round((img.naturalWidth || img.width)*Math.min(1, m0))), H = Math.max(64, Math.round((img.naturalHeight || img.height)*Math.min(1, m0)));
