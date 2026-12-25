@@ -30,15 +30,16 @@ function stairScene() { const tag = a => a.map(it => ({ ...it, theme:'arch', see
   return meshOf([...tag(build({ theme:'arch', H:LG, cells:cells([1, 2, 3, 4]), axis:'x' }, { period:2 })), ...tag(build({ theme:'arch', H:LG+1, cells:cells([-1, 0]), axis:'x' }, { period:2 })), ...tag(st)], { chips:1 }); }
 const surf = s => s < 0 ? 0 : s >= 1 ? 1 : (Math.floor(s*NS+1e-9)+1)*RUN, rootZ = s => Math.min(1, Math.max(0, s+RUN/2));   // 床の高さ(段々)と、人物を置く高さ(段の真ん中を結んだ線)
 function useScene(k) { if (scene === k) return; scene = k; if (k === 'ring') { R.setLight([1.5, 1.5, -2], 6); R.shadow([{ mesh:M.bridge, off:[0, 0, -LG] }]); } else { R.setLight([1.5, .5, -2], 7); R.shadow([{ mesh:M[k], off:[0, 0, -LG] }]); sim = null; } }
-// ---- 跳ぶ・落ちる ---- 歩く → 跳ぶ(ため → 宙)→ 着地 → 歩く / 歩く → 端から落ちる → 着地 → 歩く。−x の向きへ進む
+// ---- 跳ぶ・落ちる ---- 歩く → 跳ぶ(ため → 宙)→ 着地 → 歩く / 歩く → 端で小さく跳ぶ → 着地するマスの真ん中の真上まで行く → まっすぐ落ちる → 着地 → 歩く。−x の向きへ進む
 const roadScene = chunks => meshOf(chunks.flatMap(([xs, z]) => build({ theme:'arch', H:LG+z, cells:xs.map(x => ({ x, y:0 })), axis:'x' }, { period:2 })).map(it => ({ ...it, theme:'arch', seed:0 })), { chips:1 });
-const GRAV = 7, JUMP_V = 2.5, JUMP_VX = 1.9, DROP_VX = .7, X0 = 4.75, lvl = (k, x) => k === 'drop' && x >= 3 ? 1 : 0;   // 重さ、跳び上がる速さ、宙での進む速さ(マス/秒)
+const GRAV = 7, JUMP_V = 2.5, JUMP_VX = 1.9, HOP_V = 1.98, HOP_TO = 2.5, X0 = 4.75, lvl = (k, x) => k === 'drop' && x >= 3 ? 1 : 0;   // 重さ、跳び上がる速さ、宙での進む速さ(マス/秒)、落ちる前の小さな跳びの速さ(高さ約 0.28 マス)、着地するマスの真ん中
 let sim = null;
 function simStep(k, dt) { const h = S.h; if (!sim || sim.k !== k) sim = { k, mode:'walk', tm:0, x:X0, z:lvl(k, X0), vz:0, ph:0, camZ:lvl(k, X0), o:{} };
   const m = sim; m.tm += dt; let sp = 0, o = { amp:1 };
-  if (m.mode === 'walk') { sp = 1; if (k === 'jump' && m.x < 3.3 && m.x > 3.1) { m.mode = 'pre'; m.tm = 0; } else if (k === 'drop' && m.x < 2.97 && m.z > .5) { m.mode = 'air'; m.tm = 0; m.vz = 0; } else if (m.x < -.75) { sim = null; return simStep(k, 0); } }
-  else if (m.mode === 'pre') { o = heroJump(m.tm); sp = o.speed; if (m.tm >= JUMP_T) { m.mode = 'air'; m.tm = 0; m.vz = JUMP_V; } }
-  if (m.mode === 'air') { const a = smooth(m.tm/(k === 'jump' ? .07 : .12)); m.vz -= GRAV*dt; m.z += m.vz*dt; m.x -= (k === 'jump' ? JUMP_VX : DROP_VX)*dt; o = { crouch:k === 'jump' ? 1-a : 0, air:a, vz:Math.max(-1, Math.min(1, m.vz/1.6)), amp:k === 'jump' ? 0 : 1-a };
+  if (m.mode === 'walk') { sp = 1; if (m.x < (k === 'jump' ? 3.3 : 3.22) && m.x > 3.05 && m.mode === 'walk') { m.mode = 'pre'; m.tm = 0; } else if (m.x < -.75) { sim = null; return simStep(k, 0); } }
+  else if (m.mode === 'pre') { o = heroJump(m.tm); sp = o.speed; if (m.tm >= JUMP_T) { m.mode = 'air'; m.tm = 0; m.vz = k === 'jump' ? JUMP_V : HOP_V; m.xa = m.x; } }
+  if (m.mode === 'air') { const a = smooth(m.tm/.07); m.vz -= GRAV*dt; m.z += m.vz*dt; o = { crouch:1-a, air:a, vz:Math.max(-1, Math.min(1, m.vz/1.6)), amp:0 };
+    if (k === 'jump') m.x -= JUMP_VX*dt; else { const u = Math.min(1, m.tm/(HOP_V/GRAV)); m.x = m.xa-(m.xa-HOP_TO)*(1-(1-u)*(1-u)); }   // 落ちる:跳びのてっぺんで、ちょうどマスの真ん中の真上に着く(横の動きは、そこで止まる)。あとは、まっすぐ落ちる
     const gz = lvl(k, m.x), over = k === 'jump' && m.x < 3 && m.x > 2; if (m.vz < 0 && m.z <= gz && !over) { m.z = gz; m.mode = 'land'; m.tm = 0; } }
   else if (m.mode === 'land') { o = heroLand(m.tm); sp = o.speed; if (m.tm >= LAND_T) m.mode = 'walk'; }
   m.x -= WALK*sp*dt; m.ph += WALK*sp*dt/(STEP*h); m.o = o; m.camZ += ((m.mode === 'air' && k === 'jump' ? m.camZ : m.z)-m.camZ)*Math.min(1, dt*5); return m; }
