@@ -78,3 +78,8 @@
 4. 低性能スマホ向けの3Dゲーム:https://dev.to/brian_darlianto/how-we-made-a-3d-multiplayer-browser-game-run-on-low-end-phones-2709
 5. Firefox の不具合 1163426:https://bugzilla.mozilla.org/show_bug.cgi?id=1163426
 6. PlayCanvas の最適化の指針:https://developer.playcanvas.com/user-manual/optimization/guidelines/
+
+
+## 取り入れた結果(2026-12-26、デザインの会話)
+
+1〜4 を `play3d/` に入れた。中身と、まだ確かめていないことは `../reports/2026-12-26-0800-design.md`。実機での効き目は、左上の数字を押して前後を見比べる。
