@@ -1,24 +1,49 @@
 // 橋の部品(rule.js)から、3D で描くための三角形を作る(画面なし)。
-//   1つの頂点 = 位置3 + 面の向き3 + 色3 + 素材3(模様の種類 0 なし・1 石・2 金属 / 模様の強さ / 塗り方 0 面ごとの決まった色・1 光で丸く塗る)。合わせて 12 個の数。
+//   1つの頂点 = 位置3 + 面の向き3 + 色3 + 素材3(模様の種類 0 なし・1 石・2 金属 / 模様の強さ / 塗り方)。合わせて 12 個の数。
+//   塗り方:0 面ごとの決まった色(道・手すり)、2 同じく決まった色で、汚しが付く(足・桁)、1 光で丸く塗る(人物・カメラ)、3 自分で光る(ランプ)
 //   面の色は 2D の描き方(paint.js)と同じ決まり:上の面・左下の面・右下の面で、テーマの色を使い分ける。
-import { THEMES } from './rule.js';
+import { THEMES, U } from './rule.js';
+import { rng, seedOf } from './detail.js';
 export const STRIDE = 12;
 const TONE = { lamp:['cap','cap','cap',0], deck:['walk','side','sideD',0], rail:['cap','rail','railD',.6], post:['cap','rail','railD',.6], pier:['cap','side','sideD',.6], girder:['cap','side','sideD',.6] };
-const KIND = { stone:1, concrete:2 };
+const KIND = { stone:1, concrete:2 }, E = 1e-7;
 const rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255);
 export const isTop = it => ['deck','rail','post','lamp'].includes(it.part);   // 道と手すり(映像に映る部分)。それ以外(足、桁)は下の付属物
 
-export function meshOf(items) { const out = [], push = (p, n, c, m) => out.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], m[0], m[1], m[2]);
+// 欠け:箱の角・縁・面を、小さな直方体の形に欠けさせる。場所は箱の位置から決めた乱数で決まる(同じ箱はいつも同じ欠け)。amount は量
+export function chipsFor(it, amount = 1) { if (it.kind !== 'box' || amount <= 0) return []; const b = it.b, dx = b.x1-b.x0, dy = b.y1-b.y0, dz = b.z1-b.z0, r = rng(seedOf(b.x0, b.y0, b.z0, 7)), out = [], q = U/8, snap = v => Math.round(v/q)*q;
+  const add = c => { for (const k of ['x','y','z']) if (c[k+'1']-c[k+'0'] < E) return; if (out.some(o => c.x0 < o.x1+q && o.x0 < c.x1+q && c.y0 < o.y1+q && o.y0 < c.y1+q && c.z0 < o.z1+q && o.z0 < c.z1+q)) return; out.push(c); };
+  const pick = lim => { const c = [U/2, U/4, U/4, U/8][Math.floor(r()*4)]; return c <= lim+E ? c : (U/8 <= lim+E ? U/8 : 0); };
+  if (it.part === 'pier' || it.part === 'girder') { const lim = Math.min(dx, dy)/2, k = it.part === 'pier' ? 1 : .4;
+    for (const [sx, sy, w] of [[1,1,1.3],[1,0,.7],[0,1,.7],[0,0,.3]]) for (let i = 0, n = Math.floor(dz*w*k*amount+r()*.9); i < n; i++) { const c = pick(lim), h = c*(1+Math.floor(r()*2)); if (!c || dz < h*3) continue;   // 縦の角
+      const z = snap(b.z0+q+r()*(dz-h-2*q)); add({ x0:sx ? b.x1-c : b.x0, x1:sx ? b.x1 : b.x0+c, y0:sy ? b.y1-c : b.y0, y1:sy ? b.y1 : b.y0+c, z0:z, z1:z+h }); }
+    for (const [ax, side, w] of [['x',1,1],['y',1,1],['x',0,.4],['y',0,.4]]) { const len = ax === 'x' ? dy : dx, th = ax === 'x' ? dx : dy;   // 面の小さなくぼみ
+      for (let i = 0, n = Math.floor(len*dz*.7*w*k*amount+r()*.7); i < n; i++) { const cw = [U/4, U/2, U/4][Math.floor(r()*3)], ch = [U/4, U/2, U/8][Math.floor(r()*3)], d = Math.min(U/4, th/2); if (len < cw+4*q || dz < ch+4*q) continue;
+        const u = snap((ax === 'x' ? b.y0 : b.x0)+2*q+r()*(len-cw-4*q)), z = snap(b.z0+2*q+r()*(dz-ch-4*q)), a0 = ax === 'x' ? b.x0 : b.y0, a1 = ax === 'x' ? b.x1 : b.y1, lo = side ? a1-d : a0, hi = side ? a1 : a0+d;
+        add(ax === 'x' ? { x0:lo, x1:hi, y0:u, y1:u+cw, z0:z, z1:z+ch } : { x0:u, x1:u+cw, y0:lo, y1:hi, z0:z, z1:z+ch }); } } }
+  if (it.part === 'rail' && dz > U*.9) { const along = dx > dy ? 'x' : 'y', len = Math.max(dx, dy);   // 手すりの上の縁:厚みいっぱいの切り欠き
+    for (let i = 0, n = Math.floor(len*2.2*amount+r()*.6); i < n; i++) { const cw = [U/4, U/8, U/8][Math.floor(r()*3)], ch = [U/4, U/8][Math.floor(r()*2)]; if (len < cw+2*q) continue; const u = snap((along === 'x' ? b.x0 : b.y0)+q+r()*(len-cw-2*q));
+      add(along === 'x' ? { x0:u, x1:u+cw, y0:b.y0, y1:b.y1, z0:b.z1-ch, z1:b.z1 } : { x0:b.x0, x1:b.x1, y0:u, y1:u+cw, z0:b.z1-ch, z1:b.z1 }); } }
+  return out; }
+
+export function meshOf(items, opt = {}) { const out = [], push = (p, n, c, m) => out.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], m[0], m[1], m[2]);
   const quad = (a, b, c, d, n, col, m) => { for (const p of [a, b, c, a, c, d]) push(p, n, col, m); };
   for (const it of items) { if (it.kind === 'fn') continue;
-    const th = it.theme && THEMES[it.theme], t = TONE[it.part] || TONE.pier, kind = th ? (KIND[th.tex] || 1) : 0;
+    const th = it.theme && THEMES[it.theme], t = TONE[it.part] || TONE.pier, kind = th ? (KIND[th.tex] || 1) : 0, leg = th && !isTop(it) ? 2 : 0;
     const cz = it.col ? rgb(it.col[0]) : rgb(th.col[t[0]]), cy = it.col ? rgb(it.col[1]) : rgb(th.col[t[1]]), cx = it.col ? rgb(it.col[2]) : rgb(th.col[t[2]]), kz = it.col ? 0 : t[3], ks = it.col ? 0 : 1;
-    if (it.kind === 'box') { const { x0, x1, y0, y1, z0, z1 } = it.b;
-      quad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[0,0,1], cz, [kind,kz,0]); quad([x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[0,0,-1], cx, [kind,ks,0]);
-      quad([x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1],[1,0,0], cx, [kind,ks,0]); quad([x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1],[-1,0,0], cy, [kind,ks,0]);
-      quad([x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1],[0,1,0], cy, [kind,ks,0]); quad([x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[0,-1,0], cx, [kind,ks,0]); continue; }
-    // アーチ:u は橋に沿った向き、c はそれと直角の向き。手前と奥の面(アーチの形)、下の面(曲面と足の面)、両端の切り口
-    const ax = it.axis === 'x', at = (u, c, z) => ax ? [u, c, z] : [c, u, z], c0 = ax ? it.y : it.x, u0 = ax ? it.x : it.y, P = it.prof, zb = it.zb, m = [kind,1,0];
+    if (it.kind === 'box') { const b = it.b, chips = th ? chipsFor(it, opt.chips || 0) : [], pt = (A, at, u, v) => A === 'x' ? [at, u, v] : A === 'y' ? [u, at, v] : [u, v, at];
+      const FACES = [['z',1,'x','y',cz,kz],['z',0,'x','y',cx,ks],['x',1,'y','z',cx,ks],['x',0,'y','z',cy,ks],['y',1,'x','z',cy,ks],['y',0,'x','z',cx,ks]];
+      for (const [A, hi, Ua, Va, col, k] of FACES) { const at = b[A+hi], n = [0,0,0]; n['xyz'.indexOf(A)] = hi ? 1 : -1; const m = [kind, k, leg];
+        const holes = chips.filter(c => Math.abs(c[A+hi]-at) < E); if (!holes.length) { quad(pt(A, at, b[Ua+0], b[Va+0]), pt(A, at, b[Ua+1], b[Va+0]), pt(A, at, b[Ua+1], b[Va+1]), pt(A, at, b[Ua+0], b[Va+1]), n, col, m); continue; }
+        const cut = ax => [...new Set([b[ax+0], b[ax+1], ...holes.flatMap(c => [c[ax+0], c[ax+1]])].map(v => Math.round(v*1e6)/1e6))].sort((p, q2) => p-q2), us = cut(Ua), vs = cut(Va);   // 面を、欠けの縁で格子に切って、欠けの所だけ抜く
+        for (let i = 0; i < us.length-1; i++) for (let j = 0; j < vs.length-1; j++) { const mu = (us[i]+us[i+1])/2, mv = (vs[j]+vs[j+1])/2; if (holes.some(c => mu > c[Ua+0] && mu < c[Ua+1] && mv > c[Va+0] && mv < c[Va+1])) continue;
+          quad(pt(A, at, us[i], vs[j]), pt(A, at, us[i+1], vs[j]), pt(A, at, us[i+1], vs[j+1]), pt(A, at, us[i], vs[j+1]), n, col, m); } }
+      for (const c of chips) for (const [A, hi, Ua, Va] of FACES) { if (Math.abs(c[A+hi]-b[A+hi]) < E) continue;   // 欠けの中に見える面(向きは、欠けの内側へ)。少し暗くする
+        const n = [0,0,0]; n['xyz'.indexOf(A)] = hi ? -1 : 1; const base = A === 'z' ? (hi ? cx : cz) : A === 'x' ? (hi ? cy : cx) : (hi ? cx : cy), col = base.map(v => v*.86), at = c[A+hi];
+        quad(pt(A, at, c[Ua+0], c[Va+0]), pt(A, at, c[Ua+1], c[Va+0]), pt(A, at, c[Ua+1], c[Va+1]), pt(A, at, c[Ua+0], c[Va+1]), n, col, [kind, A === 'z' && !hi ? kz : ks, leg]); }
+      continue; }
+    // アーチ:u は橋に沿った向き、c はそれと直角の向き。手前と奥の面(アーチの形)、下の面(曲面)、両端の切り口
+    const ax = it.axis === 'x', at = (u, c, z) => ax ? [u, c, z] : [c, u, z], c0 = ax ? it.y : it.x, u0 = ax ? it.x : it.y, P = it.prof, zb = it.zb, m = [kind, 1, leg];
     const nA = ax ? [0,1,0] : [1,0,0], nB = ax ? [0,-1,0] : [-1,0,0], colA = ax ? cy : cx, colB = ax ? cx : cy;
     for (let i = 0; i < P.length-1; i++) { const a = P[i], b = P[i+1], du = b[0]-a[0], dz = b[1]-a[1];
       if (du > 1e-9) { quad(at(a[0],c0+1,a[1]), at(b[0],c0+1,b[1]), at(b[0],c0+1,zb), at(a[0],c0+1,zb), nA, colA, m); quad(at(a[0],c0,a[1]), at(b[0],c0,b[1]), at(b[0],c0,zb), at(a[0],c0,zb), nB, colB, m); }
@@ -36,3 +61,44 @@ export function heroMesh(ps = .6) { const out = [], body = rgb('#e8702a'), eye =
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) for (const [a, b] of [[i,j],[i+1,j],[i+1,j+1],[i,j],[i+1,j+1],[i,j+1]]) { const [p, n] = pt(a, b); out.push(p[0]*k, p[1]*k, p[2]*k, n[0], n[1], n[2], col[0], col[1], col[2], 0, 0, 1); } };
   ball(0, 0, .2, .125, .125, .18, body); ball(0, 0, .49, .11, .11, .11, body); ball(.02, .15, .24, .04, .04, .04, body, 8, 6); ball(.02, -.15, .24, .04, .04, .04, body, 8, 6); ball(.085, .035, .51, .032, .032, .032, eye, 8, 6);
   return new Float32Array(out); }
+
+// 監視カメラ(仮の形):多角形の柱 → 横に張り出した腕 → 首(左右と上下の2つの軸)→ ひさしの付いた箱。コード、どこからでも見えるランプ。
+//   c:{ size 大きさの倍率(頭は size 倍、柱と腕の太さはその半分の割合で太る), base [x,y] 柱の足元, top 腕の高さ, armYaw 腕の向き(度。+x から +y へ回る), armLen 腕の長さ, target [x,y,z] 映したい所, pan・tilt 向きの手直し(度) }
+//   返すもの:{ data 頂点, eye レンズの位置, dir 向き, lamp ランプの位置 }
+export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,0,3];
+  const add = (v, s, k) => [v[0]+s[0]*k, v[1]+s[1]*k, v[2]+s[2]*k], cr = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]], nm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v/l); };
+  const tri = (pts, n, col, m) => { for (const p of pts) out.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], m[0], m[1], m[2]); }, quad = (a, b, cc, d, n, col, m = LIT) => tri([a, b, cc, a, cc, d], n, col, m);
+  const obox = (ct, f, r, u, hf, hr, hu, hex, m = LIT) => { const col = rgb(hex), P = (i, j, k) => add(add(add(ct, f, i*hf), r, j*hr), u, k*hu), neg = v => v.map(x => -x);
+    quad(P(1,-1,-1), P(1,1,-1), P(1,1,1), P(1,-1,1), f, col, m); quad(P(-1,-1,-1), P(-1,1,-1), P(-1,1,1), P(-1,-1,1), neg(f), col, m); quad(P(-1,1,-1), P(1,1,-1), P(1,1,1), P(-1,1,1), r, col, m);
+    quad(P(-1,-1,-1), P(1,-1,-1), P(1,-1,1), P(-1,-1,1), neg(r), col, m); quad(P(-1,-1,1), P(1,-1,1), P(1,1,1), P(-1,1,1), u, col, m); quad(P(-1,-1,-1), P(1,-1,-1), P(1,1,-1), P(-1,1,-1), neg(u), col, m); };
+  const prism = (x, y, z0, z1, rad, n, hex) => { const col = rgb(hex), pt = (i, z) => { const a = (i+.5)/n*Math.PI*2; return [x+Math.cos(a)*rad, y+Math.sin(a)*rad, z]; };
+    for (let i = 0; i < n; i++) { const a = (i+1)/n*Math.PI*2; quad(pt(i, z0), pt(i+1, z0), pt(i+1, z1), pt(i, z1), [Math.cos(a), Math.sin(a), 0], col, [0,0,1]); tri([[x, y, z1], pt(i, z1), pt(i+1, z1)], [0,0,1], col, LIT); } };
+  const tube = (pts, rad, hex) => { const col = rgb(hex); for (let i = 0; i < pts.length-1; i++) { const a = pts[i], b = pts[i+1], d = nm([b[0]-a[0], b[1]-a[1], b[2]-a[2]]), s1 = nm(cr(d, Math.abs(d[2]) > .9 ? [1,0,0] : [0,0,1])), s2 = cr(d, s1);
+      for (const [n, t] of [[s1, s2], [s2, s1.map(v => -v)], [s1.map(v => -v), s2.map(v => -v)], [s2.map(v => -v), s1]]) { const o = v => add(add(v, n, rad), t, rad), o2 = v => add(add(v, n, rad), t, -rad); quad(o2(a), o(a), o(b), o2(b), n, col); } } };
+  const ball = (ct, rad, hex, m) => { const col = rgb(hex), nu = 10, nv = 6, pt = (i, j) => { const a = i/nu*Math.PI*2, b = j/nv*Math.PI, n = [Math.sin(b)*Math.cos(a), Math.sin(b)*Math.sin(a), Math.cos(b)]; return [add(ct, n, rad), n]; };
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) for (const [a, b] of [[i,j],[i+1,j],[i+1,j+1],[i,j],[i+1,j+1],[i,j+1]]) { const [p, n] = pt(a, b); tri([p], n, col, m); } };
+  const k = c.size || 1, pk = 1+(k-1)*.5, X = [1,0,0], Y = [0,1,0], Z = [0,0,1], [bx, by] = c.base, zt = c.top, ya = c.armYaw*Math.PI/180, a = [Math.cos(ya), Math.sin(ya), 0], side = [-a[1], a[0], 0];
+  // 柱(八角形)、根元の輪、腕の付け根の輪、頭の輪、黄色い札
+  prism(bx, by, 0, zt+.16, .05*pk, 8, '#50565a'); prism(bx, by, 0, .1, .075*pk, 8, '#3d4245'); prism(bx, by, zt-.06, zt+.06, .064*pk, 8, '#3d4245'); prism(bx, by, zt+.16, zt+.2, .06*pk, 8, '#3d4245');
+  obox([bx, by+.058*pk, zt-.55], X, Y, Z, .11*pk, .008, .11*pk, '#f4c21f'); obox([bx, by+.058*pk+.009, zt-.55], X, Y, Z, .075*pk, .002, .012*pk, '#2b2a27');
+  // 腕(横に張り出す)と、斜めの支え
+  const E0 = add([bx, by, zt], a, c.armLen); obox(add([bx, by, zt], a, c.armLen/2), a, side, Z, c.armLen/2+.02, .024*pk, .024*pk, '#5b6064');
+  const br0 = [bx, by, zt-.22], br1 = add([bx, by, zt-.02], a, c.armLen*.55), bd = nm([br1[0]-br0[0], br1[1]-br0[1], br1[2]-br0[2]]), bl = Math.hypot(br1[0]-br0[0], br1[1]-br0[1], br1[2]-br0[2]); obox(add(br0, bd, bl/2), bd, side, nm(cr(bd, side)), bl/2, .012*pk, .012*pk, '#5b6064');
+  // 首:軸1(左右に回る円い台)、軸2(上下に振る受け)
+  const h0 = out.length, piv = [E0[0], E0[1], zt+.024*pk];   // ここから頭:後で、腕の先を中心に size 倍する
+  prism(E0[0], E0[1], zt+.024, zt+.07, .04, 8, '#3d4245'); const J = [E0[0], E0[1], zt+.115];
+  const f0 = nm([c.target[0]-J[0], c.target[1]-J[1], c.target[2]-J[2]]), yaw = Math.atan2(f0[1], f0[0])+(c.pan || 0)*Math.PI/180, pit = Math.asin(f0[2])+(c.tilt || 0)*Math.PI/180;
+  const f = [Math.cos(pit)*Math.cos(yaw), Math.cos(pit)*Math.sin(yaw), Math.sin(pit)], r = nm(cr(f, Z)), u = cr(r, f), hz = [Math.cos(yaw), Math.sin(yaw), 0];
+  obox([E0[0], E0[1], zt+.085], hz, r, Z, .03, .05, .016, '#50565a'); obox(add([E0[0], E0[1], zt+.115], r, .056), hz, r, Z, .028, .007, .04, '#50565a'); obox(add([E0[0], E0[1], zt+.115], r, -.056), hz, r, Z, .028, .007, .04, '#50565a');
+  // 箱、ひさし、前の枠とレンズ、後ろのふた、下のうね
+  const Hc = add(J, f, .03); obox(Hc, f, r, u, .17, .05, .05, '#ece8dd'); obox(add(add(Hc, u, .058), f, .035), f, r, u, .215, .066, .008, '#faf7f0'); obox(add(add(Hc, u, .046), f, .03), f, r, u, .2, .058, .005, '#cfcabf');
+  obox(add(Hc, f, .172), f, r, u, .006, .05, .05, '#d8d3c7'); obox(add(Hc, f, .18), f, r, u, .003, .038, .036, '#17191c'); obox(add(add(add(Hc, f, .184), r, .012), u, .01), f, r, u, .001, .011, .009, '#5d8196');
+  obox(add(Hc, f, -.182), f, r, u, .014, .042, .04, '#8d9296'); obox(add(Hc, u, -.054), f, r, u, .12, .03, .006, '#bdb8ac');
+  // ランプ(ひさしの上。どの向きからも見える)と台
+  const lamp = add(add(Hc, u, .088), f, -.11); obox(add(lamp, u, -.016), f, r, u, .022, .022, .008, '#50565a'); ball(lamp, .024, '#ff4a36', GLOW);
+  const grow = v => [0,1,2].map(i => piv[i]+(v[i]-[E0[0], E0[1], zt+.024][i])*k); for (let i = h0; i < out.length; i += STRIDE) { const v = grow([out[i], out[i+1], out[i+2]]); out[i] = v[0]; out[i+1] = v[1]; out[i+2] = v[2]; }
+  const lampK = grow(lamp), eyeK = grow(add(Hc, f, .185));
+  // コード:箱の後ろ → たるんで腕の下 → 柱へ
+  const p0 = grow(add(add(Hc, f, -.196), u, -.01)), p1 = add([E0[0], E0[1], zt-.03*pk], a, -.06), p2 = add([bx, by, zt-.3], a, .05*pk), bez = (A, B, Cc, n) => Array.from({ length:n+1 }, (_, i) => { const t = i/n; return [0,1,2].map(k => A[k]*(1-t)*(1-t)+2*B[k]*t*(1-t)+Cc[k]*t*t); });
+  tube(bez(p0, [(p0[0]+p1[0])/2-f[0]*.1, (p0[1]+p1[1])/2-f[1]*.1, Math.min(p0[2], p1[2])-.13*pk], p1, 8), .006*pk, '#26282b'); tube(bez(p1, [(p1[0]+p2[0])/2, (p1[1]+p2[1])/2, p2[2]-.1], p2, 8), .006*pk, '#26282b'); tube([p2, [bx+a[0]*.05*pk, by+a[1]*.05*pk, zt-.62]], .006*pk, '#26282b');
+  return { data:new Float32Array(out), eye:eyeK, dir:f, lamp:lampK, lampR:.024*k }; }
