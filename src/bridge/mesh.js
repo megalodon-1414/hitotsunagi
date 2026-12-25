@@ -155,10 +155,12 @@ export function droneMesh(c) { const out = [], pr = [], k = c.size || 1, r = .13
 
 // 扉(スタートとゴール。仮の形):マスの奥の辺(side:'nx' か 'ny')に立つ、石の枠と2枚の戸。crown は上の飾り
 //   返すもの:meshOf に渡す箱の一覧
-export function doorItems({ x, y, side, H, leaf = ['#4f8f86', '#3f7f78', '#2f615c'], crown = true }) { const it = [], ny = side === 'ny', d0 = .02;
+//   window:true は窓(戸なし。腰壁と窓台が付く。視線のカメラ空間の試し)
+export function doorItems({ x, y, side, H, leaf = ['#4f8f86', '#3f7f78', '#2f615c'], crown = true, window = false }) { const it = [], ny = side === 'ny', d0 = .02;
   const B = (u0, u1, n0, n1, z0, z1, extra) => it.push({ kind:'box', b:ny ? { x0:x+.5+u0, x1:x+.5+u1, y0:y+d0+n0, y1:y+d0+n1, z0:H+z0, z1:H+z1 } : { x0:x+d0+n0, x1:x+d0+n1, y0:y+.5+u0, y1:y+.5+u1, z0:H+z0, z1:H+z1 }, ...extra });
   const st = { part:'post', theme:'arch' }, lf = { part:'door', col:leaf }, kn = { part:'door', col:['#f3d98a', '#f3d98a', '#c9a94e'] };
   B(-.38, -.27, 0, .13, 0, 1, st); B(.27, .38, 0, .13, 0, 1, st); B(-.38, .38, 0, .13, 1, 1.1, st);
   if (crown) { B(-.4, -.25, -.01, .14, 1.1, 1.19, st); B(.25, .4, -.01, .14, 1.1, 1.19, st); B(-.25, .25, .01, .12, 1.1, 1.16, st); B(-.14, .14, .01, .12, 1.16, 1.23, st); }
+  if (window) { B(-.27, .27, .01, .12, 0, .3, st); B(-.31, .31, -.02, .15, .3, .36, st); return it; }
   B(-.27, -.008, .04, .09, 0, 1, lf); B(.008, .27, .04, .09, 0, 1, lf); B(-.075, -.04, .09, .105, .47, .505, kn); B(.04, .075, .09, .105, .47, .505, kn);
   return it; }
