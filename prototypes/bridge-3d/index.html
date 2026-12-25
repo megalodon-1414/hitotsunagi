@@ -170,9 +170,9 @@ function buildScene(H) { const o = { chips:L.chip }, bush = (items, n) => bushMe
     // B 曲がる
     add('b', road([[-4, -1]], 0, { links:['py', 'nx'] })); add('b2', [...road([[-4, 0]], 0, { axis:'y' }), ...road([[-5, -1]], 0, { axis:'x' })], true); labels.push({ t:'B 曲がる', s:[-5.2, -3.7] });
     // C 階段:踊り場(1マス)+階段(1マスで1段上がる。8段)。上の道は、高さ +1(見た目では、左上へ1マスずれた所)
-    const steps = []; for (let i = 0; i < 8; i++) { const x0 = 1-(i+1)/8, x1 = 1-i/8, z1 = LG+(i+1)/8; steps.push({ kind:'box', part:'floor', b:{ x0, x1, y0:0, y1:1, z0:LG, z1 } });
-      for (const y0 of [0, 1-rt]) steps.push({ kind:'box', part:'rail', b:{ x0, x1, y0, y1:y0+rt, z0:z1, z1:z1+rh } }); }
-    add('c', [...road([[1, 0], [0, 0]].reverse(), 0), ...tag(steps, 2)]); add('c2', [...road([[2, 0]], 0, { axis:'x' }), ...road([[-1, 0]], 1, { axis:'x' })], true); labels.push({ t:'C 階段(踊り場+8段)', s:[-2.6, -2.75] });
+    const stairs = (cx, zb) => { const out = []; for (let i = 0; i < 8; i++) { const x0 = cx+1-(i+1)/8, x1 = cx+1-i/8, z0 = LG+zb, z1 = z0+(i+1)/8; out.push({ kind:'box', part:'floor', b:{ x0, x1, y0:0, y1:1, z0, z1 } }, { kind:'box', part:'rail', b:{ x0:x1-.02, x1:x1+.004, y0:rt, y1:1-rt, z0:z1-1/8, z1:z1-.004 } });   // 段の立ち上がりに、石の色の面を付ける(段が見えるように)
+      for (const y0 of [0, 1-rt]) out.push({ kind:'box', part:'rail', b:{ x0, x1, y0, y1:y0+rt, z0:z1, z1:z1+rh } }); } return out; }, steps = stairs(0, 0);
+    add('c', [...road([[1, 0], [0, 0]].reverse(), 0), ...tag(steps, 2)]); add('c2', [...road([[2, 0]], 0, { axis:'x' }), ...road([[-1, 0]], 1, { axis:'x' }), ...tag(stairs(-1, 1), 2)], true);   // 階段の側の延長は、階段のまま続く labels.push({ t:'C 階段(踊り場+8段)', s:[-2.6, -2.75] });
     // D 視線(案):壁は作らず、橋の縁に窓の枠だけを立てる。2つは形を変え、間を1マス空けて向かい合う
     add('d', [...road([[4, 3]], 0, { links:['nx', 'px'] }), ...road([[4, 5]], 0, { links:['nx', 'px'] })], false, [...doorItems({ x:4, y:3.85, side:'ny', H:LG, window:true, crown:false }), ...doorItems({ x:4, y:5, side:'ny', H:LG, window:true, crown:true })].map(it => ({ ...it, seed:5 })));
     add('d2', [[3, 3], [5, 3], [3, 5], [5, 5]].flatMap(c => road([c], 0, { axis:'x' })), true); labels.push({ t:'D 視線(案:窓の枠だけ)', s:[-5.2, 3.2] });
@@ -262,11 +262,11 @@ function draw(now) { const [dpr, W, Hh] = size(cv), [d2] = size(vid), H = L.H, s
   // 映像:同じ立体を、監視カメラの位置から遠近つきで撮る。マスの外は、色を白へ寄せて溶かす
   vg.setTransform(1,0,0,1,0,0); vg.fillStyle = '#fff'; vg.fillRect(0,0,vid.width,vid.height);
   if (R && SC && !SC.cams.length) { const s = S.shot; if (s && glc.width >= vid.width && glc.height >= vid.height) { const col = o => ({ ...o, grey:0 });   // 部品の見本:画角の案(angles.json)で撮る
-      R.draw([...top3.map(col), ...bush3.map(col), ...(s.heroes || []).map(h => ({ mesh:M.hero, off:[h.x, h.y, h.z || 0], rot:h.f || [1, 0] }))], { vp:perspVP(s.eye, s.target, s.fov || 52, 1, .1, 60, true), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:s.clip, fade:L.video.fade, look });
+      R.draw([...top3.map(col), ...legs3.map(col), ...bush3.map(col), ...(s.heroes || []).map(h => ({ mesh:M.hero, off:[h.x, h.y, h.z || 0], rot:h.f || [1, 0] }))], { vp:perspVP(s.eye, s.target, s.fov || 52, 1, .1, 60, true), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:s.clip, fade:L.video.fade, look:{ ...look, bg:[1,1,1] } });   // 映像には橋の足も映す。下は白へ溶ける
       vg.drawImage(glc, 0, glc.height-vid.height, vid.width, vid.height, 0, 0, vid.width, vid.height); screenGrain(vid, vg); } }
   else if (R && SC && glc.width >= vid.width && glc.height >= vid.height) { const cm = SC.cams[SC.sel], CAM = cm.info, off = cm.off, cx = cm.cell[0]+off[0], cy = cm.cell[1]+off[1], eye = [CAM.eye[0]+off[0]-CAM.dir[0]*L.video.back, CAM.eye[1]+off[1]-CAM.dir[1]*L.video.back, CAM.eye[2]+off[2]-CAM.dir[2]*L.video.back+L.video.lift], target = [eye[0]+CAM.dir[0], eye[1]+CAM.dir[1], eye[2]+CAM.dir[2]];   // 映像は、カメラの箱のレンズの位置と向きから撮る
     const col = o => ({ ...o, grey:0 });   // 映像の中は、全部色つき
-    R.draw(mode === 'C' ? [...top3.map(col), ...bush3.map(col), hero3] : [...top3.map(col), hero3], { vp:perspVP(eye, target, L.video.fov, 1, .1, 60, true), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:[cx, cx+1, cy, cy+1], fade:L.video.fade, look });
+    R.draw(mode === 'C' ? [...top3.map(col), ...legs3.map(col), ...bush3.map(col), hero3] : [...top3.map(col), hero3], { vp:perspVP(eye, target, L.video.fov, 1, .1, 60, true), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:[cx, cx+1, cy, cy+1], fade:L.video.fade, look:{ ...look, bg:[1,1,1] } });
     vg.drawImage(glc, 0, glc.height-vid.height, vid.width, vid.height, 0, 0, vid.width, vid.height); screenGrain(vid, vg); }
   else { vg.fillStyle = '#2b2a27'; vg.font = `${11*d2}px sans-serif`; vg.fillText('3Dが使えません', 8*d2, 24*d2); } }
 
