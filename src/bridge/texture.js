@@ -45,3 +45,6 @@ export function fromImage(img) { const m0 = 512/Math.max(img.naturalWidth || img
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const t = y < my ? y/my : 1; o[y*w+x] = a[y*w+x]*t + (y < my ? a[(y+h)*w+x]*(1-t) : 0); }
   let mean = 0; for (const k of o) mean += k; mean /= o.length; let sd = 0; for (const k of o) sd += (k-mean)**2; sd = Math.sqrt(sd/o.length) || 1;
   return toTex(o.map(k => (k-mean)/sd*.5), w, h); }
+
+// 継ぎ目なしの素材 → 模様。明るさをそのまま使う(乗算で重ねると、3D の描き方 gl.js と同じ結果になる)。size は1辺の画素数
+export function rawTex(img, size = 512) { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'); g.drawImage(img, 0, 0, size, size); return { mid:c, light:c, size }; }

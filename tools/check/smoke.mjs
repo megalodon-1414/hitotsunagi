@@ -19,12 +19,25 @@ const PAGES = [
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
+  { name: 'bridge-3d', file: 'prototypes/bridge-3d/index.html', play: 'look3d', seconds: 2 },
   { name: 'bridge-set', file: 'prototypes/bridge-look/set.html', play: 'none', seconds: 2 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
 const PLAYERS = {
   none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
+  // 橋を3Dで描く実験:3つの描き方を切り替える → 空間を繋ぐ(足が消えて、着いてから現れるか)→ 回す
+  look3d: async (page, seconds, shot) => {
+    await page.waitForFunction(() => window.__look3d && window.__look3d.ready);
+    if (!await page.evaluate(() => window.__look3d.gl)) await page.evaluate(() => console.error('橋を3Dで描く実験:この環境では WebGL2 が使えず、3D を確かめられない'));
+    await page.waitForTimeout(seconds * 1000); await shot('start');
+    for (const m of ['A', 'C', 'B']) { await page.evaluate(k => window.__look3d.set('mode', k), m); await page.waitForTimeout(400); }
+    await page.click('#go'); await page.waitForTimeout(700);
+    const mid = await page.evaluate(() => window.__look3d.state()); if (mid.legA > .05) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:動いている間に、足が消えていない(${mid.legA})`);
+    await page.waitForTimeout(1500);
+    const st = await page.evaluate(() => window.__look3d.state()); if (st.moving || st.off[0] !== 0 || st.legA < .95) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:着いた後の状態がおかしい ${JSON.stringify([st.off, st.legA])}`);
+    await shot('joined'); await page.click('#turn'); await page.waitForTimeout(700);
+  },
   // 橋の見た目の実験:空間を繋ぐ(模様が滑る間も動くか)→ 設定をいくつか切り替える → 空間を回す
   look: async (page, seconds, shot) => {
     await page.waitForFunction(() => window.__look && window.__look.ready);

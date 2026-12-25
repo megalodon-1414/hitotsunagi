@@ -1,6 +1,6 @@
 // 橋の部品を、箱庭と同じ並行投影で描く(2D)。面の模様は、面の向きごとに傾けて貼る。
 //   paint(ctx, scale, items, view)
-//   items:rule.js の部品に、off [dx,dy,dz](かたまりの今のずれ)、grp(かたまりの名前。影を落とし合う仲間)、theme、lit(色を付けるか)、col(色の差し替え)を足したもの。{ kind:'fn', b, draw(ctx, scale, P) } は自前で描くもの(カメラ、人物)
+//   items:rule.js の部品に、ghost(描かないが水面に影は落とす。3D で別に描く部品)、alpha(透け具合)、noShadow(影を落とさない)、off [dx,dy,dz](かたまりの今のずれ)、grp(かたまりの名前。影を落とし合う仲間)、theme、lit(色を付けるか)、col(色の差し替え)を足したもの。{ kind:'fn', b, draw(ctx, scale, P) } は自前で描くもの(カメラ、人物)
 //   view:{ rev 模様の中身を変えたら増やす番号, cache false なら毎コマ描き直す, tex 模様の一覧, mode 重ね方('none'|'multiply'|'overlay'|'soft-light'|'hard-light'|'color-burn'), strength 0〜1, texScale 模様1枚が占めるマスの数,
 //          two 大きさの違う模様をもう1枚重ねる, line 線の太さ(0 はなし), fixed 'world' ステージに固定 | 'chunk' かたまりに固定,
 //          det 細部(detail.js の D), shadow { on 'none'|'water' 水面だけ|'all' 水面と床, style 'solid'|'hatch'|'dots'|'grain', alpha 濃さ, cool 青みか } }
@@ -100,10 +100,10 @@ function sprite(it, T, sprites) { const o = it.off || ZERO, world = V.fixed === 
   const main = g; g = cv.getContext('2d'); g.setTransform(T.a, 0, 0, T.d, T.e-ox, T.f-oy); drawItem(it, o); g = main;
   sp = { sig, cv, ox, oy, at:P(...o) }; sprites.set(it, sp); return sp; }
 // 水面(高さ0)に落ちる影:すべての部品の形を、光の向きに沿って水面へ写す。重なっても濃くならないよう、いったん別の紙に真っ黒で描いてから、色や模様を付けて重ねる
-function groundShadow(items, T, C) { const sh = V.shadow, W = g.canvas.width, H = g.canvas.height, sig = [s, T.a, T.e, T.f, W, H, sh.style, sh.cool, items.map(it => it.kind === 'fn' || it.part === 'water' ? '' : (it.off || ZERO).join()).join(';'), items.length].join('|');
+function groundShadow(items, T, C) { const sh = V.shadow, W = g.canvas.width, H = g.canvas.height, sig = [s, T.a, T.e, T.f, W, H, sh.style, sh.cool, items.map(it => it.kind === 'fn' || it.part === 'water' || it.noShadow ? '' : (it.off || ZERO).join()).join(';'), items.length].join('|');
   if (!C.sh || C.sh.sig !== sig) { const cv = (C.sh && C.sh.cv) || document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'); c.setTransform(T.a, 0, 0, T.d, T.e, T.f); c.fillStyle = '#000';
     const poly = pts => { c.beginPath(); pts.forEach((p, i) => { const q = P(p[0], p[1], 0); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.closePath(); c.fill(); }, dn = (x, y, z) => [x+SUN[0]*z, y+SUN[1]*z];
-    for (const it of items) { if (it.kind === 'fn' || it.part === 'water') continue; const o = it.off || ZERO, b = it.b;
+    for (const it of items) { if (it.kind === 'fn' || it.part === 'water' || it.noShadow) continue; const o = it.off || ZERO, b = it.b;
       if (it.kind === 'box') { const pts = []; for (const z of [b.z0, b.z1]) for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) pts.push(dn(x+o[0], y+o[1], z+o[2])); poly(hull(pts)); continue; }
       const ring = [[it.axis === 'x' ? it.x : it.y, it.zb], [(it.axis === 'x' ? it.x : it.y)+1, it.zb], ...it.prof.slice().reverse()], at = (u, v, z) => it.axis === 'x' ? dn(u+o[0], v+o[1], z+o[2]) : dn(v+o[0], u+o[1], z+o[2]), c0 = it.axis === 'x' ? it.y : it.x;
       poly(ring.map(p => at(p[0], c0, p[1]))); poly(ring.map(p => at(p[0], c0+1, p[1])));   // アーチ:形の両端と、その間をつなぐ帯
@@ -113,11 +113,11 @@ function groundShadow(items, T, C) { const sh = V.shadow, W = g.canvas.width, H 
 export function paint(ctx, scale, items, view) { g = ctx; s = scale; V = view; const T = g.getTransform(); V.key = JSON.stringify([V.det || 0, V.shadow || 0]);
   let C = caches.get(ctx); if (!C) caches.set(ctx, C = { sprites:new WeakMap() });
   GR = new Map(); for (const it of items) if (it.kind === 'box' && it.part !== 'water' && it.grp) { if (!GR.has(it.grp)) GR.set(it.grp, []); GR.get(it.grp).push(it.b); }
-  const shadow = V.shadow && V.shadow.on !== 'none' && V.shadow.alpha > 0, list = order(items), hasWater = list.some(it => it.part === 'water');
+  const shadow = V.shadow && V.shadow.on !== 'none' && V.shadow.alpha > 0, list = order(items.filter(it => !it.ghost)), hasWater = list.some(it => it.part === 'water');
   if (shadow && !hasWater) groundShadow(items, T, C);
   for (const it of list) { const o = it.off || ZERO;
     if (it.kind === 'fn' || view.cache === false) drawItem(it, o);
-    else { const sp = sprite(it, T, C.sprites), now = P(...o); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(sp.cv, sp.ox+T.a*(now[0]-sp.at[0]), sp.oy+T.d*(now[1]-sp.at[1])); g.restore(); }
+    else { const sp = sprite(it, T, C.sprites), now = P(...o); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); if (it.alpha !== undefined) g.globalAlpha = it.alpha; g.drawImage(sp.cv, sp.ox+T.a*(now[0]-sp.at[0]), sp.oy+T.d*(now[1]-sp.at[1])); g.restore(); }
     if (shadow && it.part === 'water') groundShadow(items, T, C); } }
 export function project(x, y, z, scale) { return [(x-y)*K*scale, ((x+y)*.5-z)*scale]; }
 
