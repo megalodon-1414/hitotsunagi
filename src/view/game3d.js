@@ -98,7 +98,8 @@ const P2 = (x, y, z) => [(x-y)*K*geo.sc, ((x+y)/2-z)*geo.sc];
 function rectOf(e) { const pts = [], pad = V.frame.pad*geo.sc; for (const x of [e.pos[0], e.pos[0]+1]) for (const y of [e.pos[1], e.pos[1]+1]) for (const z of [0, V.frame.h]) pts.push(P2(x, y, z));
   return { X0:Math.min(...pts.map(p => p[0]))-pad, X1:Math.max(...pts.map(p => p[0]))+pad, Y0:Math.min(...pts.map(p => p[1]))-pad, Y1:Math.max(...pts.map(p => p[1]))+pad }; }
 const eyeOf = e => [e.cam.info.eye[0]+e.pos[0]-e.ref[0], e.cam.info.eye[1]+e.pos[1]-e.ref[1], e.cam.info.eye[2]-LG];
-function frame(now) { const dt = Math.min(.1, (now-prev)/1000); prev = now; tick(now, dt);
+let tickN = 0, blankR = true, cost = 0, lowered = 0;
+function frame(now) { const t0 = performance.now(), dt = Math.min(.1, (now-prev)/1000); prev = now; tick(now, dt);
   const [dpr, W, H] = size(bx), PT = PAT[pat], sc = Math.min(W*(1-2*PT.margin)/(2*N*K), (H-$('bottom').offsetHeight)/(2*N+2.6)), tx = W/2, ty = (N+.8)*sc; geo = { sc, tx, ty };   // 箱庭の下に、カメラが出られる余白を空ける
   if (glc.width !== bx.width || glc.height !== bx.height) { glc.width = bx.width; glc.height = bx.height; }
   const look = { strength:[V.strength, V.strength], texScale:[V.texScale, V.texScale], bump:V.bump, shadow:V.shadow.alpha, shadowCol:rgb(V.shadow.color), shadowWalk:V.shadow.walk, soft:V.shadow.soft, dither:false, grain:V.grain, grainSize:dpr, grainDark:V.grainDark,
@@ -126,7 +127,9 @@ function frame(now) { const dt = Math.min(.1, (now-prev)/1000); prev = now; tick
     R.draw(all, { vp:perspVP(eye, [eye[0]+dir[0], eye[1]+dir[1], eye[2]+dir[2]], V.video.fov, 1, .1, 60, true), viewport:[0, 0, cv.width, cv.height], clear:[1,1,1,1], clip:[e.pos[0], e.pos[0]+1, e.pos[1], e.pos[1]+1], fade:V.video.fade, look:{ ...look, bg:[1,1,1], frames:[] } });
     c.drawImage(glc, 0, glc.height-cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height); grain(cv, c); };
   if (phase === 'clear' || phase === 'done') { const here = ents.find(e => w.x >= e.pos[0] && w.x <= e.pos[0]+1 && w.y >= e.pos[1] && w.y <= e.pos[1]+1); if (here) frame.follow = here; video(cvL, frame.follow || last); video(cvR, null); }   // 通しで歩く人物を、その場所のカメラが映す
-  else { video(cvL, last); video(cvR, right); }
+  else if (!right) { video(cvL, last); if (blankR) { video(cvR, null); blankR = false; } } else { blankR = true; if (tickN++ % 2) video(cvL, last); else video(cvR, right); }   // 映像が2つあるときは、1コマおきに交代で撮る(軽くするため)
+  // 重い端末では、画面の細かさを自動で下げる
+  cost = cost*.8+(performance.now()-t0)*.2; if (cost > 45 && V.quality > 1 && now-lowered > 1500) { V.quality = Math.max(1, V.quality-.5); lowered = now; cost = 0; }
   requestAnimationFrame(frame); }
 // 枠(画面の上に平らに描く):左の映像の空間は実線、右の候補は点線、まだ繋いでいない空間は細い線。レンズから出る光が、枠の幅まで開く
 function marks() { const F = V.frame, rgbv = [1,3,5].map(i => parseInt(F.color.slice(i, i+2), 16)).join(','); if (phase === 'done') return;
