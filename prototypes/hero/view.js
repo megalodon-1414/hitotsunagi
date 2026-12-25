@@ -8,7 +8,7 @@ import { createRenderer, orthoVP, perspVP } from '../../src/bridge/gl.js';
 import { heroParts, heroPose, heroBake, heroWalkFrames, walkPhase, walkFrame, OTHER } from '../../src/character/hero.js';
 
 const $ = id => document.getElementById(id), rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255), BG = '#e2e5ff', LG = 14, WALK = 1.1, NF = 16;
-const S = { act:'walk', view:'turn', eye:'ring', head:'sketch', h:.75 };
+const S = { act:'walk', view:'turn', eye:'ring', head:'sketch', sole:'none', h:.75 };
 const glc = document.createElement('canvas'); let R, parts, M = {}, yaw = 2.2, pitch = .22, amp = 1, lookA = 0, dist = 0, prev = 0, freeze = null;
 const LOOK = { strength:[.5, .5], texScale:[1.5, 1.5], bump:.35, shadow:.46, shadowCol:rgb('#006e73'), shadowWalk:.2, soft:2.3, grain:.08, grainSize:1, grainDark:.2, cell:{ mode:6, strength:.5, color:rgb('#8a8f96'), len:.34 }, bg:rgb(BG), leg:[.5, 2.5, .9] };
 
@@ -17,9 +17,9 @@ const CELLS = [[0,0],[1,0],[2,0],[2,1],[2,2],[1,2],[0,2],[0,1]], RC = .22, SIDE 
 function path(d) { d = ((d%LOOP)+LOOP)%LOOP; const i = Math.floor(d/(SIDE+ARC)), k = d-i*(SIDE+ARC), cs = [[.5,.5],[2.5,.5],[2.5,2.5],[.5,2.5]], a = i*Math.PI/2, f = [Math.cos(a), Math.sin(a)], r = [-f[1], f[0]], p0 = cs[i];
   if (k < SIDE) return { x:p0[0]+f[0]*(RC+k), y:p0[1]+f[1]*(RC+k), a }; const b = (k-SIDE)/RC, u = RC+SIDE+Math.sin(b)*RC, v = (1-Math.cos(b))*RC; return { x:p0[0]+f[0]*u+r[0]*v, y:p0[1]+f[1]*u+r[1]*v, a:a+b }; }
 
-function rebuild() { parts = heroParts({ eye:S.eye, head:S.head }); M.other = heroWalkFrames({ ...OTHER, eye:S.eye, head:S.head }, S.h, NF).map((d, i) => R.mesh(d, M.other && M.other[i])); $('hv').textContent = S.h.toFixed(2)+' マス'; }
+function rebuild() { parts = heroParts({ eye:S.eye, head:S.head, sole:S.sole }); M.other = heroWalkFrames({ ...OTHER, eye:S.eye, head:S.head, sole:S.sole }, S.h, NF).map((d, i) => R.mesh(d, M.other && M.other[i])); $('hv').textContent = S.h.toFixed(2)+' マス'; }
 function sync() { for (const row of document.querySelectorAll('[data-k]')) for (const b of row.querySelectorAll('button')) b.setAttribute('aria-pressed', S[row.dataset.k] === b.dataset.v); }
-for (const row of document.querySelectorAll('[data-k]')) row.addEventListener('click', e => { const v = e.target.dataset.v; if (!v) return; const k = row.dataset.k; S[k] = v; sync(); if (k === 'eye' || k === 'head') rebuild(); if (k === 'view') { pitch = v === 'top' ? 1.5 : .12; if (v === 'turn') pitch = .22; else yaw = { front:0, side:Math.PI/2, back:Math.PI, top:0 }[v]; } });
+for (const row of document.querySelectorAll('[data-k]')) row.addEventListener('click', e => { const v = e.target.dataset.v; if (!v) return; const k = row.dataset.k; S[k] = v; sync(); if (k === 'eye' || k === 'head' || k === 'sole') rebuild(); if (k === 'view') { pitch = v === 'top' ? 1.5 : .12; if (v === 'turn') pitch = .22; else yaw = { front:0, side:Math.PI/2, back:Math.PI, top:0 }[v]; } });
 $('h').value = S.h; $('h').addEventListener('input', e => { S.h = +e.target.value; rebuild(); });
 { let p = null; const c = $('big'); c.addEventListener('pointerdown', e => { p = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); }); c.addEventListener('pointermove', e => { if (!p) return; if (S.view) { S.view = ''; sync(); } yaw += (e.clientX-p[0])*.011; pitch = Math.min(1.5, Math.max(-.1, pitch+(e.clientY-p[1])*.008)); p = [e.clientX, e.clientY]; }); for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, () => p = null); }
 

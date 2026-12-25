@@ -8,11 +8,12 @@ import { STRIDE } from '../bridge/mesh.js';
 
 // 赤橙は、画面全体の色の仕上げ(彩度とコントラストを上げる)を通った後に、赤橙に見える値
 // part は、ひさしと横の出っ張り(頭と同じ赤橙だと、日陰で形が消えるので、少し暗く)
-export const HERO = { red:'#d65c32', redDark:'#9a3a20', part:'#ab4426', black:'#242326', white:'#fffaf0', ground:'#c3d2d6',
+export const HERO = { red:'#d65c32', part:'#ab4426', black:'#242326', white:'#fffaf0', ground:'#c3d2d6',
   eye:'ring',        // 目:'ring' 白い縁+黒+白い瞳、'sketch' 黒+白い瞳(スケッチのまま)、'white' 白+黒い瞳
   head:'sketch',     // 頭:'sketch' 片側だけ下へすぼまる、'even' 左右とも同じだけすぼまる
+  sole:'none',       // 靴底:'none' なし、'sneaker' 白くて丸い底(スニーカー風)
   blob:true };       // 足元の影(離れた部品が、床に立って見えるように)
-export const OTHER = { red:'#a9a7a0', redDark:'#85837d', part:'#8b8983', black:'#5d5c59' };   // ほかの空間の人物(灰色)
+export const OTHER = { red:'#a9a7a0', part:'#8b8983', black:'#5d5c59' };   // ほかの空間の人物(灰色)
 export const STEP = .92;                                                      // 歩き1周(2歩)で進む距離。背の高さを 1 として
 
 const rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255), LIT = 1, FLAT = 5, EYE_Z = .749, EYE_R = .1;
@@ -44,7 +45,9 @@ export function heroParts(opt = {}) { const C = { ...HERO, ...opt }, parts = {},
     rbox(o, [0, 0, HZ], [HD, HW, HH], .03, C.red, ([x, y, z]) => { const k = lerp(.68, 1, (x+HD)/(2*HD)), lo = (HH-z)/(2*HH), t = C.head === 'even' ? .18 : y > 0 ? .34 : .02, sd = smooth(y/HW*.5+.5), taper = C.head === 'even' ? .18 : lerp(.02, .34, sd), up = Math.pow(clamp(1-lo, 0, 1), 3);
       return [x, y*k*(1-taper*lo), z-up*(.036*(y/HW)**2+.02*((HD-x)/(2*HD))**2)]; }, 2);
     rbox(o, [.015, -.152, .757], [.056, .036, .062], .016, C.part, ([x, y, z]) => [x, y-x*.38, z*(1-.12*clamp(-y/.036, 0, 1))]);   // 横の出っ張り(本人の左。正面から見て右)
-    const rim = C.eye === 'ring' ? C.white : C.black, r = EYE_R;                              // 目:縁の筒、ふくらんだ面、瞳、小さな光
+  });
+  // 目(頭とは別の部品。まばたきのとき、ひさしと一緒につぶれる):縁の筒、ふくらんだ面、瞳、小さな光
+  mk('eye', o => { const rim = C.eye === 'ring' ? C.white : C.black, r = EYE_R;
     tubeX(o, F-.01, F+.016, 0, EYE_Z, r, r, rim); if (C.eye === 'ring') { lens(o, F+.016, 0, EYE_Z, r, .002, C.white, FLAT); lens(o, F+.0175, 0, EYE_Z, r*.79, .016, C.black, LIT); }
     else lens(o, F+.016, 0, EYE_Z, r, .018, C.eye === 'white' ? C.white : C.black, C.eye === 'white' ? FLAT : LIT);
     lens(o, F+.0335, 0, EYE_Z-.004, r*(C.eye === 'white' ? .46 : .34), .004, C.eye === 'white' ? '#17161a' : C.white, FLAT, 16);
@@ -56,12 +59,14 @@ export function heroParts(opt = {}) { const C = { ...HERO, ...opt }, parts = {},
     surf(o, 20, 8, (u, v) => { u = clamp(u, 0, 1); const { a, k, L } = sec(u), b = v*Math.PI*2, r = R0+sp(Math.cos(b), .6)*.0165*k, x = F-.006+L/2+sp(Math.sin(b), .5)*L/2*lerp(.8, 1, k); return [x, -Math.cos(a)*r, EYE_Z+Math.sin(a)*r]; }, (u) => mid(clamp(u, 0, 1)), C.part); });
   // 体:とがった先が上の、丸みのある円すい
   mk('body', o => { const prof = [[0,.548],[.012,.545],[.02,.53],[.05,.4],[.078,.285],[.086,.245],[.08,.222],[.06,.212],[0,.208]]; surf(o, 16, prof.length-1, (u, v) => { const s = clamp(v, 0, 1)*(prof.length-1), i = Math.min(prof.length-2, Math.floor(s)), k = s-i, r = lerp(prof[i][0], prof[i+1][0], k), a = u*Math.PI*2; return [Math.cos(a)*r, Math.sin(a)*r, lerp(prof[i][1], prof[i+1][1], k)]; }, () => [0, 0, .32], C.black); });
-  // 手:ミトン。親指は、内側の上・前寄り。s は +1 が本人の右、-1 が左
-  const hand = s => o => { ball(o, [0, 0, 0], [.064, .05, .067], C.black, 14, 8); ball(o, [.032, -s*.024, .06], [.026, .024, .036], C.black, 8, 5); };
+  // 手:まん丸の球
+  const hand = () => o => ball(o, [0, 0, 0], [.062, .062, .062], C.black, 14, 8);
   mk('handR', hand(1)); mk('handL', hand(-1));
-  // 足:長靴。つま先、筒、靴底。原点は、足首の下の床
-  const boot = o => { rbox(o, [.032, 0, .083], [.092, .058, .062], .036, C.red, ([x, y, z]) => [x, y*lerp(.9, 1.08, smooth((x+.09)/.18)), z-.02*smooth((x+.01)/.1)*clamp((z+.062)/.124, 0, 1)]);
-    rbox(o, [-.022, 0, .118], [.048, .05, .07], .022, C.red); rbox(o, [.032, 0, .014], [.098, .064, .014], .01, C.redDark, ([x, y, z]) => [x, y*lerp(.86, 1.05, smooth((x+.098)/.196)), z]); };
+  // 足:長靴。つま先と筒。靴底は sole で選ぶ。原点は、足首の下の床
+  const sn = C.sole === 'sneaker', bz = sn ? .083 : .064, bh = sn ? .062 : .064;
+  const boot = o => { rbox(o, [.032, 0, bz], [.092, .058, bh], .036, C.red, ([x, y, z]) => [x, y*lerp(.9, 1.08, smooth((x+.09)/.18)), z-.02*smooth((x+.01)/.1)*clamp((z+bh)/(2*bh), 0, 1)]);
+    rbox(o, [-.022, 0, .118], [.048, .05, .07], .022, C.red);
+    if (sn) rbox(o, [.032, 0, .019], [.096, .062, .019], .017, C.white, ([x, y, z]) => [x, y*lerp(.9, 1.08, smooth((x+.09)/.18)), z]); };   // スニーカー風:靴と同じ輪郭の、白くて丸い底
   mk('footR', boot); mk('footL', boot);
   if (C.blob) mk('blob', o => { const c = rgb(C.ground), m = 20, pt = i => [Math.cos(i/m*Math.PI*2)*.15, Math.sin(i/m*Math.PI*2)*.19, .008]; for (let i = 0; i < m; i++) for (const p of [[0,0,.008], pt(i), pt(i+1)]) push(o, p, [0,0,1], c, LIT); });
   return parts; }
@@ -81,8 +86,8 @@ export function heroPose({ phase = 0, amp = 1, t = 0, look = 0, nod = 0 } = {}) 
   const root = all(T(0, sway*.014, bob+breath*.004), RX(-sway*.05), RY(.07*amp)), sq = 1+(-Cc(phase*2*w+.5))*.03*amp+breath*.012;
   P.body = all(root, T(0, 0, .21), RZ(-Cc(phase*w)*.18*amp), SC(1/Math.sqrt(sq), 1/Math.sqrt(sq), sq), T(0, 0, -.21));
   const lag = -Cc(phase*2*w-.75)*.017*amp, hd = all(T(.012*amp, sway*.02, lag+breath*.007), about(0, 0, .56, all(RZ(look+Cc(phase*w)*.05*amp), RX(sway*.045), RY(nod+S(phase*2*w-.6)*.045*amp+breath*.012))));   // 頭:体より少し遅れて付いてくる
-  P.head = hd; const bt = ((t+1.1)%3.7)/.24, blink = bt < 1 ? S(bt*Math.PI) : 0;                  // まばたき:ひさしが下がる
-  P.visor = all(hd, T(0, 0, -blink*.05), about(.132, 0, EYE_Z, RY(blink*.22)));
+  P.head = hd; const bt = ((t+1.1)%3.7)/.24, blink = bt < 1 ? S(bt*Math.PI) : 0;                  // まばたき:ひさしが下がり、目が細くなる
+  P.visor = all(hd, T(0, 0, -blink*.07)); P.eye = all(hd, about(0, 0, EYE_Z-EYE_R, SC(1, 1, 1-blink*.4)));   // 目は、下の端を支えに、ひさしが下がった分だけつぶれる(ひさしの上へ、はみ出さない)。ひさしは傾けない(顔との間にすき間が開いて、上から目の縁が見えるので)
   const arm = (ph, s) => { const q = Cc(ph*w)*amp; return all(T(q*.15+.012, s*(.2-.03*Math.abs(q)), .355+q*.018+Math.abs(q)*.022+bob*.6+S(t*2.1-.5)*.007*id), RX(-s*.12), RY(-q*.75), RZ(-s*.15)); };   // 手:足と逆に振る
   P.handR = arm(phase+.5, 1); P.handL = arm(phase, -1); P.blob = all(T(0, sway*.01, 0), SC(1+.12*amp, 1, 1)); return P; }
 
