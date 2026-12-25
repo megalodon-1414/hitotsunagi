@@ -4,32 +4,38 @@
 <title>hitotsunagi(新しい見た目)</title>
 <style>
 html,body{margin:0;height:100%;background:#e9e4d8;color:#2b2a27;font:15px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
-main{position:relative;max-width:480px;margin:0 auto;--w:min(100vw,480px)}
-#box{display:block;width:var(--w);height:min(calc(var(--w)*1.155),58dvh);touch-action:manipulation}
+main{position:relative;max-width:480px;margin:0 auto;height:100dvh;overflow:hidden;--w:min(100vw,480px)}
+canvas{filter:saturate(1.25) brightness(.98) contrast(1.18)}
+#box{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:manipulation}
+#bottom{position:absolute;left:0;right:0;bottom:0;padding-top:8px}
+main.panel #bottom{background:#e9e4d8;border-top:1.5px solid #2b2a27}
 #cams{display:flex;justify-content:center;align-items:center;gap:10px;padding:2px 10px 0}
 .cam{line-height:0;border:3px solid #2b2a27;border-radius:6px;background:#fff;transition:opacity .15s}
 .cam+.cam{border-style:dashed}
-.cam canvas{display:block;width:min(calc(var(--w)*.45),25dvh);aspect-ratio:1/1;border-radius:3px}
-canvas{filter:saturate(1.25) brightness(.98) contrast(1.18)}
+.cam canvas{display:block;width:min(calc(var(--w)*.4),22dvh);aspect-ratio:1/1;border-radius:3px}
 .cam.dim{opacity:.4}
 .cam.off{opacity:.25}
 .cam.empty{border-color:#a9a497}
 .cam.shake{animation:shake .14s linear 3}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
-#ui{display:flex;justify-content:center;gap:10px;padding:12px 10px calc(14px + env(safe-area-inset-bottom))}
+#ui{display:flex;justify-content:center;gap:10px;padding:10px 10px calc(12px + env(safe-area-inset-bottom))}
 button{font:inherit;font-weight:700;padding:11px 20px;border:2px solid #2b2a27;border-radius:10px;background:#e9e4d8;color:#2b2a27;min-height:46px;touch-action:manipulation}
 #go{background:#2b2a27;color:#e9e4d8;min-width:42%}
 button:disabled{opacity:.3}
 #ui[hidden],#done[hidden],#msg[hidden]{display:none}
-#done{display:flex;justify-content:center;align-items:center;gap:16px;padding:12px 10px calc(14px + env(safe-area-inset-bottom))}
+#done{display:flex;justify-content:center;align-items:center;gap:16px;padding:10px 10px calc(12px + env(safe-area-inset-bottom))}
 #done b{font-size:20px;letter-spacing:.2em}
 #done button{background:#e8702a;border-color:#e8702a;color:#fff}
 #msg{position:absolute;left:10px;right:10px;top:10px;padding:8px 10px;border:1.5px solid #2b2a27;border-radius:8px;background:#fbf8f0;font-size:13px}
+#pat{position:absolute;right:8px;top:8px;min-height:0;padding:5px 10px;font-size:12px;border-width:1.5px;background:rgba(255,255,255,.75)}
 </style></head><body><main>
 <canvas id="box"></canvas>
+<button id="pat">見え方</button>
+<div id="bottom">
 <div id="cams"><div class="cam"><canvas id="camL"></canvas></div><div class="cam"><canvas id="camR"></canvas></div></div>
 <div id="ui"><button id="undo">巻き戻し</button><button id="go">繋げる</button></div>
 <div id="done" hidden><b>ひとつなぎ</b><button id="again">もう一度</button></div>
+</div>
 <div id="msg" hidden></div>
 </main>
 <script type="module" src="../src/view/game3d.js"></script>
