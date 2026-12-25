@@ -94,14 +94,14 @@ export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,
       for (const [n, t] of [[s1, s2], [s2, s1.map(v => -v)], [s1.map(v => -v), s2.map(v => -v)], [s2.map(v => -v), s1]]) { const o = v => add(add(v, n, rad), t, rad), o2 = v => add(add(v, n, rad), t, -rad); quad(o2(a), o(a), o(b), o2(b), n, col); } } };
   const ball = (ct, rad, hex, m) => { const col = rgb(hex), nu = 10, nv = 6, pt = (i, j) => { const a = i/nu*Math.PI*2, b = j/nv*Math.PI, n = [Math.sin(b)*Math.cos(a), Math.sin(b)*Math.sin(a), Math.cos(b)]; return [add(ct, n, rad), n]; };
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) for (const [a, b] of [[i,j],[i+1,j],[i+1,j+1],[i,j],[i+1,j+1],[i,j+1]]) { const [p, n] = pt(a, b); tri([p], n, col, m); } };
-  const k = c.size || 1, pk = 1+(k-1)*.5, X = [1,0,0], Y = [0,1,0], Z = [0,0,1], [bx, by] = c.base, zt = c.top, ya = c.armYaw*Math.PI/180, a = [Math.cos(ya), Math.sin(ya), 0], side = [-a[1], a[0], 0];
+  const k = c.size || 1, pk = 1+(k-1)*.5, PR = (c.pole || .05)*pk, X = [1,0,0], Y = [0,1,0], Z = [0,0,1], [bx, by] = c.base, zt = c.top, ya = c.armYaw*Math.PI/180, a = [Math.cos(ya), Math.sin(ya), 0], side = [-a[1], a[0], 0];
   // 柱(八角形)、根元の輪、腕の付け根の輪、頭の輪、黄色い札
-  prism(bx, by, 0, zt+.16, .05*pk, 8, '#50565a'); prism(bx, by, 0, .1, .075*pk, 8, '#3d4245'); prism(bx, by, zt-.06, zt+.06, .064*pk, 8, '#3d4245'); prism(bx, by, zt+.16, zt+.2, .06*pk, 8, '#3d4245');
+  prism(bx, by, 0, zt+.16, PR, 8, '#50565a'); prism(bx, by, 0, .1, PR*1.5, 8, '#3d4245'); prism(bx, by, zt-.06, zt+.06, PR*1.28, 8, '#3d4245'); prism(bx, by, zt+.16, zt+.2, PR*1.2, 8, '#3d4245');
   // 丸い標識(目の印)。手前(見る人の側)を向く。影も光も付けない平らな色
-  { const n = [Math.SQRT1_2, Math.SQRT1_2, 0], rt = [Math.SQRT1_2, -Math.SQRT1_2, 0], R0 = .15*pk, ct = add([bx, by, zt-.52], n, .05*pk+.014), FLAT = [0,0,5];
+  { const n = [Math.SQRT1_2, Math.SQRT1_2, 0], rt = [Math.SQRT1_2, -Math.SQRT1_2, 0], R0 = .15*pk, ct = add([bx, by, zt-.52], n, PR+.014), FLAT = [0,0,5];
     const fan = (pts, lift, hex) => { const col = rgb(hex), c0 = add(ct, n, lift), P2 = p => add(add(c0, rt, p[0]), Z, p[1]); for (let i = 0; i < pts.length; i++) tri([c0, P2(pts[i]), P2(pts[(i+1)%pts.length])], n, col, FLAT); };
     const circ = (r, cx = 0, cy = 0, m = 20) => Array.from({ length:m }, (_, i) => [cx+Math.cos(i/m*6.2832)*r, cy+Math.sin(i/m*6.2832)*r]), lens = (a2, h) => [...Array.from({ length:11 }, (_, i) => { const x = -a2+2*a2*i/10; return [x, h*(1-(x/a2)**2)]; }), ...Array.from({ length:9 }, (_, i) => { const x = a2-2*a2*(i+1)/10; return [x, -h*(1-(x/a2)**2)]; })];
-    obox(add([bx, by, zt-.52], n, .05*pk+.005), n, rt, Z, .008, .03*pk, .03*pk, '#3d4245');
+    obox(add([bx, by, zt-.52], n, PR+.005), n, rt, Z, .008, .03*pk, .03*pk, '#3d4245');
     fan(circ(R0), 0, '#f4c21f'); fan(lens(R0*.8, R0*.46), .003, '#ffffff'); fan(lens(R0*.56, R0*.25), .006, '#f4c21f'); fan(circ(R0*.2), .009, '#ffffff'); }   // 黄色地に、白い太い線の目
   // 腕(横に張り出す)と、斜めの支え
   const E0 = add([bx, by, zt], a, c.armLen); obox(add([bx, by, zt], a, c.armLen/2), a, side, Z, c.armLen/2+.02, .024*pk, .024*pk, '#5b6064');
@@ -123,6 +123,6 @@ export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,
   const grow = v => [0,1,2].map(i => piv[i]+(v[i]-[E0[0], E0[1], zt+.024][i])*k); for (let i = h0; i < out.length; i += STRIDE) { const v = grow([out[i], out[i+1], out[i+2]]); out[i] = v[0]; out[i+1] = v[1]; out[i+2] = v[2]; }
   const lampK = grow(lamp), eyeK = grow(add(Hc, f, .185));
   // コード:箱の後ろ → たるんで腕の下 → 柱へ
-  const p0 = grow(add(port, f, -.004)), p1 = add([E0[0], E0[1], zt-.03*pk], a, -.06), p2 = add([bx, by, zt-.3], a, .05*pk), bez = (A, B, Cc, n) => Array.from({ length:n+1 }, (_, i) => { const t = i/n; return [0,1,2].map(k => A[k]*(1-t)*(1-t)+2*B[k]*t*(1-t)+Cc[k]*t*t); });
-  tube(bez(p0, [(p0[0]+p1[0])/2-f[0]*.1, (p0[1]+p1[1])/2-f[1]*.1, Math.min(p0[2], p1[2])-.13*pk], p1, 8), .006*pk, '#26282b'); tube(bez(p1, [(p1[0]+p2[0])/2, (p1[1]+p2[1])/2, p2[2]-.1], p2, 8), .006*pk, '#26282b'); tube([p2, [bx+a[0]*.05*pk, by+a[1]*.05*pk, zt-.62]], .006*pk, '#26282b');
+  const p0 = grow(add(port, f, -.004)), p1 = add([E0[0], E0[1], zt-.03*pk], a, -.06), p2 = add([bx, by, zt-.3], a, PR), bez = (A, B, Cc, n) => Array.from({ length:n+1 }, (_, i) => { const t = i/n; return [0,1,2].map(k => A[k]*(1-t)*(1-t)+2*B[k]*t*(1-t)+Cc[k]*t*t); });
+  tube(bez(p0, [(p0[0]+p1[0])/2-f[0]*.1, (p0[1]+p1[1])/2-f[1]*.1, Math.min(p0[2], p1[2])-.13*pk], p1, 8), .006*pk, '#26282b'); tube(bez(p1, [(p1[0]+p2[0])/2, (p1[1]+p2[1])/2, p2[2]-.1], p2, 8), .006*pk, '#26282b'); tube([p2, [bx+a[0]*PR, by+a[1]*PR, zt-.62]], .006*pk, '#26282b');
   return { data:new Float32Array(out), eye:eyeK, dir:f, lamp:lampK, lampR:.024*k }; }
