@@ -4,7 +4,7 @@
 //   const m = R.mesh(Float32Array)            // mesh.js の頂点
 //   R.shadow(list)                            // 影の地図を作り直す。list:[{ mesh, off, rot }]
 //   list の部品に blend:true, alpha を付けると、奥行きを書かずに透かして描く(格子の面。最後に並べる)
-//   draw の keep:true は、前の絵を消さずに上へ描く。list の部品の grey は、彩度を落とす強さ(0〜1)。edge:[x, y, dx, dy] は、その点から (dx,dy) の向きへ1マスかけて、地の色に溶かす(道の先)
+//   draw の keep:true は、前の絵を消さずに上へ描く。list の部品の grey は、彩度を落とす強さ(0〜1)。look の frames(画面の四角 [x0,y0,x1,y1] を4つまで。左下が原点の画素)の中では落とさない。edge:[x, y, dx, dy] は、その点から (dx,dy) の向きへ1マスかけて、地の色に溶かす(道の先)
 //   R.draw(list, { vp, viewport:[x,y,w,h], clear:[r,g,b,a], clip:[x0,x1,y0,y1], fade 範囲の外で白へ溶ける幅, look })   // list:[{ mesh, off, texO, rot }]
 //   look:{ strength [石, 金属] 模様の強さ, texScale [石, 金属] 模様1枚が占めるマス, bump 凹凸の強さ, shadow 影の濃さ, shadowCol [r,g,b], shadowWalk 歩く面に落ちる影の濃さ, soft 影の縁のぼかし, dither 縁を粒でぼかすか, grain 粒のノイズの強さ, grainSize 粒の大きさ(画素), grainDark 暗い所に寄せる度合い,
 //          veg { color [r,g,b], amount 量, size 四角の大きさ, alpha 濃さ }(面に貼り付く苔。動かない), bush { alpha 濃さ, time 時刻, amp 揺れ幅 }(面から浮く茂み), grid { stage [x0,x1,y0,y1], hex 六角形の箱庭の大きさ(0 は四角), mode 1 線・2 十字・3 点・4 ひし形, len 印の大きさ, color, w 線の幅 }(格子の面), bg 地の色, leg [溶け始める深さ, 長さ, 強さ](高さ0より下を地の色に溶かす), cell { mode 1 線・2 角の印・3 市松・4 内側の枠・5 中心の点, strength, color }(歩く面のマスの見せ方), lamp ランプの明るさ(0〜1),
@@ -29,7 +29,8 @@ precision highp float; precision highp sampler2DShadow;
 in vec3 vW, vT, vN, vC, vM, vP; in vec4 vL; out vec4 o;
 uniform vec3 uVegCol, uCellCol, uGridCol, uBg, uLeg; uniform vec4 uStage; uniform float uGridW, uAlpha, uGridMode, uGridLen, uHexN, uCellLen, uGrey; uniform vec4 uEdge;
 uniform float uVeg, uVegSize, uVegAlpha, uLamp, uBushAlpha, uCell, uCellStr;
-vec3 grey(vec3 c) { return mix(c, vec3(dot(c, vec3(.3, .59, .11))), uGrey); }   // 部品ごとに、彩度を落とす(カメラ空間から延びる道)
+uniform vec4 uFr[4]; uniform int uFrN;
+vec3 grey(vec3 c) { if (uGrey <= 0.) return c; for (int i = 0; i < 4; i++) if (i < uFrN && gl_FragCoord.x >= uFr[i].x && gl_FragCoord.x <= uFr[i].z && gl_FragCoord.y >= uFr[i].y && gl_FragCoord.y <= uFr[i].w) return c; return mix(c, vec3(dot(c, vec3(.3, .59, .11))), uGrey); }   // 部品ごとに、彩度を落とす(カメラ空間から延びる道)
 uniform vec3 uStainCol; uniform float uStainLow, uStainLowH, uStainTop, uStainTopH, uStainStep, uTopZ;
 uniform sampler2D uStone, uStoneN, uMetal; uniform sampler2DShadow uSh;
 uniform float uBump, uShadow, uShadowWalk, uUseClip, uFade, uGrain, uGrainSize, uGrainDark, uDither, uSoft; uniform vec2 uStr, uScl; uniform vec3 uShCol, uSun; uniform vec4 uClip;
@@ -123,5 +124,5 @@ export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', 
       const st = L.stain || {}; gl.uniform3fv(u.uStainCol, st.color || [0,0,0]); gl.uniform1f(u.uStainLow, st.low || 0); gl.uniform1f(u.uStainLowH, st.lowH || 0); gl.uniform1f(u.uStainTop, st.top || 0); gl.uniform1f(u.uStainTopH, st.topH || 0); gl.uniform1f(u.uStainStep, st.step || 0); gl.uniform1f(u.uTopZ, st.topZ || 0); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
       gl.uniform1f(u.uUseClip, o.clip ? 1 : 0); if (o.clip) gl.uniform4fv(u.uClip, o.clip);
       for (const [i, name, t] of [[0,'uStone',tex.stone || white],[1,'uStoneN',tex.stoneN || flat],[2,'uMetal',tex.metal || white],[3,'uSh',shTex]]) { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); }
-      const gd = L.grid || {}; gl.uniform4fv(u.uStage, gd.stage || [0,0,0,0]); gl.uniform3fv(u.uGridCol, gd.color || [0,0,0]); gl.uniform1f(u.uGridW, gd.w || .01); gl.uniform1f(u.uGridMode, gd.mode || 1); gl.uniform1f(u.uGridLen, gd.len || .1); gl.uniform1f(u.uHexN, gd.hex || 0); gl.uniform3fv(u.uBg, L.bg || [1,1,1]); gl.uniform3fv(u.uLeg, L.leg || [0,1,0]);
+      const gd = L.grid || {}; gl.uniform4fv(u.uStage, gd.stage || [0,0,0,0]); gl.uniform3fv(u.uGridCol, gd.color || [0,0,0]); gl.uniform1f(u.uGridW, gd.w || .01); gl.uniform1f(u.uGridMode, gd.mode || 1); gl.uniform1f(u.uGridLen, gd.len || .1); gl.uniform1f(u.uHexN, gd.hex || 0); gl.uniform3fv(u.uBg, L.bg || [1,1,1]); { const fr = (L.frames || []).slice(0, 4), fl = new Float32Array(16); fr.forEach((r, i) => fl.set(r, i*4)); gl.uniform1i(u.uFrN, fr.length); if (u['uFr[0]']) gl.uniform4fv(u['uFr[0]'], fl); } gl.uniform3fv(u.uLeg, L.leg || [0,1,0]);
       each(list, main, it => { gl.uniform3fv(u.uTexO, it.texO || it.off || [0,0,0]); gl.uniform4fv(u.uEdge, it.edge || [0,0,0,0]); gl.uniform1f(u.uGrey, it.grey || 0); gl.uniform1f(u.uAlpha, it.alpha === undefined ? 1 : it.alpha); gl.depthMask(!it.blend); }); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); } }; }
