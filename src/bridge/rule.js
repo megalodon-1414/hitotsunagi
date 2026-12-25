@@ -15,9 +15,10 @@ export const THEMES = {
 const SIDES = ['px','nx','py','ny'], OPP = { px:'nx', nx:'px', py:'ny', ny:'py' };
 const dirOf = (dx, dy) => dx > 0 ? 'px' : dx < 0 ? 'nx' : dy > 0 ? 'py' : 'ny';
 
-// マスごとの、繋がる向き。道筋の順に並んだマスから決める。両端は、そのまままっすぐ先へ続くものとして開ける。1マスだけのときは axis('x'|'y')で決める
+// マスごとの、繋がる向き。道筋の順に並んだマスから決める。両端は、そのまままっすぐ先へ続くものとして開ける。1マスだけのときは axis('x'|'y')か、links(向きの一覧。曲がる空間は ['py','nx'] など)で決める
 export function linksOf(chunk) { const cs = chunk.cells, n = cs.length;
   return cs.map((c, i) => { const L = new Set();
+    if (n === 1 && chunk.links) { chunk.links.forEach(k => L.add(k)); return L; }
     if (n === 1) { (chunk.axis === 'x' ? ['px','nx'] : ['py','ny']).forEach(k => L.add(k)); return L; }
     for (const j of [i-1, i+1]) if (cs[j]) L.add(dirOf(cs[j].x-c.x, cs[j].y-c.y));
     if (i === 0 || i === n-1) L.add(OPP[[...L][0]]);

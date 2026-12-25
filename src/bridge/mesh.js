@@ -98,11 +98,11 @@ export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,
   // 柱(八角形)、根元の輪、腕の付け根の輪、頭の輪、黄色い札
   prism(bx, by, 0, zt+.16, .05*pk, 8, '#50565a'); prism(bx, by, 0, .1, .075*pk, 8, '#3d4245'); prism(bx, by, zt-.06, zt+.06, .064*pk, 8, '#3d4245'); prism(bx, by, zt+.16, zt+.2, .06*pk, 8, '#3d4245');
   // 丸い標識(目の印)。手前(見る人の側)を向く。影も光も付けない平らな色
-  { const n = [Math.SQRT1_2, Math.SQRT1_2, 0], rt = [Math.SQRT1_2, -Math.SQRT1_2, 0], R0 = .13*pk, ct = add([bx, by, zt-.52], n, .05*pk+.014), FLAT = [0,0,5];
+  { const n = [Math.SQRT1_2, Math.SQRT1_2, 0], rt = [Math.SQRT1_2, -Math.SQRT1_2, 0], R0 = .15*pk, ct = add([bx, by, zt-.52], n, .05*pk+.014), FLAT = [0,0,5];
     const fan = (pts, lift, hex) => { const col = rgb(hex), c0 = add(ct, n, lift), P2 = p => add(add(c0, rt, p[0]), Z, p[1]); for (let i = 0; i < pts.length; i++) tri([c0, P2(pts[i]), P2(pts[(i+1)%pts.length])], n, col, FLAT); };
     const circ = (r, cx = 0, cy = 0, m = 20) => Array.from({ length:m }, (_, i) => [cx+Math.cos(i/m*6.2832)*r, cy+Math.sin(i/m*6.2832)*r]), lens = (a2, h) => [...Array.from({ length:11 }, (_, i) => { const x = -a2+2*a2*i/10; return [x, h*(1-(x/a2)**2)]; }), ...Array.from({ length:9 }, (_, i) => { const x = a2-2*a2*(i+1)/10; return [x, -h*(1-(x/a2)**2)]; })];
     obox(add([bx, by, zt-.52], n, .05*pk+.005), n, rt, Z, .008, .03*pk, .03*pk, '#3d4245');
-    fan(circ(R0), 0, '#22252a'); fan(circ(R0*.88), .002, '#f7f4ec'); fan(lens(R0*.7, R0*.36), .004, '#22252a'); fan(lens(R0*.62, R0*.29), .006, '#f7f4ec'); fan(circ(R0*.27), .008, '#22252a'); fan(circ(R0*.19), .01, '#f7f4ec'); fan(circ(R0*.15), .012, '#22252a'); fan(circ(R0*.05, R0*.06, R0*.06, 10), .014, '#f7f4ec'); }
+    fan(circ(R0), 0, '#f4c21f'); fan(lens(R0*.8, R0*.46), .003, '#ffffff'); fan(lens(R0*.56, R0*.25), .006, '#f4c21f'); fan(circ(R0*.2), .009, '#ffffff'); }   // 黄色地に、白い太い線の目
   // 腕(横に張り出す)と、斜めの支え
   const E0 = add([bx, by, zt], a, c.armLen); obox(add([bx, by, zt], a, c.armLen/2), a, side, Z, c.armLen/2+.02, .024*pk, .024*pk, '#5b6064');
   const br0 = [bx, by, zt-.22], br1 = add([bx, by, zt-.02], a, c.armLen*.55), bd = nm([br1[0]-br0[0], br1[1]-br0[1], br1[2]-br0[2]]), bl = Math.hypot(br1[0]-br0[0], br1[1]-br0[1], br1[2]-br0[2]); obox(add(br0, bd, bl/2), bd, side, nm(cr(bd, side)), bl/2, .012*pk, .012*pk, '#5b6064');
