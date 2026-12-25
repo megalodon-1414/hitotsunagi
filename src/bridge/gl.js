@@ -41,7 +41,7 @@ vec2 tri(vec3 a, float sc, out vec3 T, out vec3 B) {                            
 float hash(vec2 p) { p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash(i), hash(i+vec2(1., 0.)), f.x), mix(hash(i+vec2(0., 1.)), hash(i+vec2(1., 1.)), f.x), f.y); }
 float steps(float u, float q, float sd) { return floor((hash(vec2(floor(u/(q*5.)), sd))*.5+hash(vec2(floor(u/(q*2.)), sd+3.1))*.32+hash(vec2(floor(u/q), sd+9.7))*.18)*7.)/7.; }   // かくかくした縁の高さ(0〜1)
-void main() { float fade = 0., lf = uLeg.z*clamp((-vW.z-uLeg.x)/max(uLeg.y, .001), 0., 1.); if (uEdge.z != 0. || uEdge.w != 0.) lf = max(lf, clamp(dot(vW.xy-uEdge.xy, uEdge.zw), 0., 1.)); vec2 gc = floor(gl_FragCoord.xy/uGrainSize);   // gc:粒のます目(画面に固定)
+void shade() { float fade = 0., lf = uLeg.z*clamp((-vW.z-uLeg.x)/max(uLeg.y, .001), 0., 1.); if (uEdge.z != 0. || uEdge.w != 0.) lf = max(lf, clamp(dot(vW.xy-uEdge.xy, uEdge.zw), 0., 1.)); vec2 gc = floor(gl_FragCoord.xy/uGrainSize);   // gc:粒のます目(画面に固定)
   if (uUseClip > .5) { float d = max(max(uClip.x-vW.x, vW.x-uClip.y), max(uClip.z-vW.y, vW.y-uClip.w)); if (d > uFade) discard; if (uFade > 0.) fade = smoothstep(0., uFade, d); }   // 映像:範囲の外は切り落とす。少し外までは、色を白へ寄せて溶かす(透けさせない)
   if (lf > .995 && vM.z < 5.5) { o = vec4(mix(uBg, vec3(1.), fade), 1.); return; }   // 溶けきった所は、地の色だけ(計算を省く)
   vec3 n = normalize(vN), a = abs(n), col = vC, T, B; float lit = dot(n, uSun);
@@ -76,7 +76,9 @@ void main() { float fade = 0., lf = uLeg.z*clamp((-vW.z-uLeg.x)/max(uLeg.y, .001
     col = mix(col, uShCol, (walk ? uShadowWalk : uShadow)*(1.-s)); }                         // 光が当たる面にだけ、落ちる影。uSoft で縁をぼかす
   if (uGrain > 0. && vM.x > .5 && !(a.z > .5 && vM.y < .01)) { float g = hash(gc)+hash(gc+31.7)-1., lum = dot(col, vec3(.3, .59, .11));   // 粒のノイズ(橋の側面だけ。水面・歩く面・人物・カメラにはかけない)。暗い所ほど強くもできる
     col += g*uGrain*mix(1., 2.*(1.-lum), uGrainDark); }
-  o = vec4(mix(mix(grey(col), uBg, lf), vec3(1.), fade), 1.); }`;   // lf:歩く面(高さ0)より下は、下へ行くほど地の色に溶ける(透けさせない)
+  o = vec4(mix(mix(grey(col), uBg, lf), vec3(1.), fade), 1.); }
+uniform vec3 uTone;   // 色の調子(彩度、明るさ、コントラスト)。画面全体のフィルターの代わりに、ここで計算する
+void main() { shade(); vec3 c = mix(vec3(dot(o.rgb, vec3(.213, .715, .072))), o.rgb, uTone.x)*uTone.y; o.rgb = clamp((c-.5)*uTone.z+.5, 0., 1.); }`;   // lf:歩く面(高さ0)より下は、下へ行くほど地の色に溶ける(透けさせない)
 const DVS = `#version 300 es
 in vec3 aPos; uniform mat4 uLight; uniform vec3 uOff; uniform vec2 uRot;
 void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z); gl_Position = uLight*vec4(p+uOff, 1.); }`;
@@ -126,5 +128,5 @@ export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', 
       const st = L.stain || {}; gl.uniform3fv(u.uStainCol, st.color || [0,0,0]); gl.uniform1f(u.uStainLow, st.low || 0); gl.uniform1f(u.uStainLowH, st.lowH || 0); gl.uniform1f(u.uStainTop, st.top || 0); gl.uniform1f(u.uStainTopH, st.topH || 0); gl.uniform1f(u.uStainStep, st.step || 0); gl.uniform1f(u.uTopZ, st.topZ || 0); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
       gl.uniform1f(u.uUseClip, o.clip ? 1 : 0); if (o.clip) gl.uniform4fv(u.uClip, o.clip);
       for (const [i, name, t] of [[0,'uStone',tex.stone || white],[1,'uStoneN',tex.stoneN || flat],[2,'uMetal',tex.metal || white],[3,'uSh',shTex]]) { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); }
-      const gd = L.grid || {}; gl.uniform4fv(u.uStage, gd.stage || [0,0,0,0]); gl.uniform3fv(u.uGridCol, gd.color || [0,0,0]); gl.uniform1f(u.uGridW, gd.w || .01); gl.uniform1f(u.uGridMode, gd.mode || 1); gl.uniform1f(u.uGridLen, gd.len || .1); gl.uniform1f(u.uHexN, gd.hex || 0); gl.uniform2fv(u.uGridFade, gd.fade || [0, 0]); gl.uniform3fv(u.uBg, L.bg || [1,1,1]); { const fr = (L.frames || []).slice(0, 4), fl = new Float32Array(16); fr.forEach((r, i) => fl.set(r, i*4)); gl.uniform1i(u.uFrN, fr.length); if (u['uFr[0]']) gl.uniform4fv(u['uFr[0]'], fl); } gl.uniform3fv(u.uLeg, L.leg || [0,1,0]);
+      const gd = L.grid || {}; gl.uniform4fv(u.uStage, gd.stage || [0,0,0,0]); gl.uniform3fv(u.uGridCol, gd.color || [0,0,0]); gl.uniform1f(u.uGridW, gd.w || .01); gl.uniform1f(u.uGridMode, gd.mode || 1); gl.uniform1f(u.uGridLen, gd.len || .1); gl.uniform1f(u.uHexN, gd.hex || 0); gl.uniform2fv(u.uGridFade, gd.fade || [0, 0]); gl.uniform3fv(u.uBg, L.bg || [1,1,1]); gl.uniform3fv(u.uTone, L.tone || [1,1,1]); { const fr = (L.frames || []).slice(0, 4), fl = new Float32Array(16); fr.forEach((r, i) => fl.set(r, i*4)); gl.uniform1i(u.uFrN, fr.length); if (u['uFr[0]']) gl.uniform4fv(u['uFr[0]'], fl); } gl.uniform3fv(u.uLeg, L.leg || [0,1,0]);
       each(list, main, it => { gl.uniform3fv(u.uTexO, it.texO || it.off || [0,0,0]); gl.uniform4fv(u.uEdge, it.edge || [0,0,0,0]); gl.uniform1f(u.uGrey, it.grey || 0); gl.uniform1f(u.uAlpha, it.alpha === undefined ? 1 : it.alpha); gl.depthMask(!it.blend); }); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); } }; }
