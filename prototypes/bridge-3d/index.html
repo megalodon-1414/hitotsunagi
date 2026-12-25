@@ -46,7 +46,7 @@ import { drawPiece } from '../../src/camera-space/draw-box.js';
 import { THEMES, build } from '../../src/bridge/rule.js';
 import { makeTextures, rawTex } from '../../src/bridge/texture.js';
 import { paint, cameraItems, SUN } from '../../src/bridge/paint.js';
-import { meshOf, heroMesh, cameraMesh, isTop } from '../../src/bridge/mesh.js';
+import { meshOf, heroMesh, cameraMesh, bushMesh, isTop } from '../../src/bridge/mesh.js';
 import { createRenderer, orthoVP, perspVP } from '../../src/bridge/gl.js';
 
 const $ = id => document.getElementById(id), cv = $('box'), g = cv.getContext('2d'), vid = $('vid'), vg = vid.getContext('2d'), tex = makeTextures();
@@ -54,22 +54,24 @@ const glc = document.createElement('canvas'); let R = null; try { R = createRend
 const S = { joined:false, axis:'y' };   // 見た目ではない状態
 // 見た目の設定(書き出す対象)。どれも仮の値
 // 既定の値:ユーザーが 2026-12-25 に書き出した設定(2回目。「こんな感じが素敵かな」)。手すり・汚し・欠け・カメラは、その後に足した項目(仮の値)
-const DEF = () => ({ mode:R ? 'C' : 'A', H:3.75, arch:{ walk:'#ffffff', cap:'#ecaf99', side:'#ecaf99', rail:'#ecaf99', strength:.5, texScale:1.5 }, girder:{ walk:'#f2f1ec', cap:'#dfe2e0', side:'#b8c2c1', rail:'#c0563c', strength:.6, texScale:2 },
+const DEF = () => ({ mode:R ? 'C' : 'A', H:3.75, arch:{ walk:'#ffffff', cap:'#ecaf99', side:'#ecaf99', rail:'#ecaf99', strength:.5, texScale:1.5, bush:1 }, girder:{ walk:'#f2f1ec', cap:'#dfe2e0', side:'#b8c2c1', rail:'#c0563c', strength:.6, texScale:2, bush:0 },
   shade:{ color:'#00171a', amount:.5 }, bump:.35, water:'#e2e5ff', fixed:'world', rail:{ h:.1875, t:.0625 },
   shadow:{ color:'#006e73', alpha:.46, walk:.2, len:.76, angle:11, soft:2.3, dither:false }, noise:{ grain:.08, grainSize:1, grainDark:.2, screen:'laid', screenStr:.4 },
-  stain:{ color:'#5f7f86', low:.45, lowH:.7, top:.3, topH:.8, step:.0625 }, chip:1, veg:{ color:'#6f9a4c', amount:.3, size:.045, alpha:.6, speed:1 }, legIn:.0625,
-  cam:{ size:1.6, x:3.85, y:1.1, top:1.15, armYaw:180, armLen:.7, pan:0, tilt:0 },
+  stain:{ color:'#5f7f86', low:.45, lowH:.7, top:.3, topH:.8, step:.0625 }, chip:1, veg:{ color:'#6f9a4c', amount:.3, size:.045, alpha:.6 }, bush:{ color:'#5f9440', size:.07, alpha:.8, speed:1, amp:.012 }, legIn:.0625, cell:{ mode:1, strength:.25, color:'#8a8f96' },
+  cam:{ color:'#ece8dd', size:1.6, x:4, y:1, top:1.15, armYaw:180, armLen:.85, pan:0, tilt:0 },
   tone:{ sat:1.25, bright:.98, contrast:1.18 }, video:{ fov:64, fade:.5 } });
 let L = DEF();
 const NOISES = [['none','なし'],['paper','紙'],['grain','ざらつき'],['speckle','かすれ粒'],['halftone','網点'],['hatch','ハッチ'],['laid','紙のすじ']], YN = [[false,'なめらか'],[true,'粒']];
-const themeRows = t => [[t+'.walk','歩く面の色','color'],[t+'.cap','上の面の色','color'],[t+'.side','側面の色','color'],[t+'.rail','手すりの色','color'],[t+'.strength','模様の強さ','range',0,1,.05],[t+'.texScale','模様の大きさ','range',.5,4,.25]];
+const themeRows = t => [[t+'.walk','歩く面の色','color'],[t+'.cap','上の面の色','color'],[t+'.side','側面の色','color'],[t+'.rail','手すりの色','color'],[t+'.strength','模様の強さ','range',0,1,.05],[t+'.texScale','模様の大きさ','range',.5,4,.25],[t+'.bush','茂みの量','range',0,3,.25]];
 const PANEL = [
   ['テーマ:石のアーチ橋(道)', true, themeRows('arch')],
   ['テーマ:桁橋(空間)', true, themeRows('girder')],
   ['汚し(かくかく)と欠け', true, [['stain.color','汚しの色','color'],['stain.low','水際の濃さ','range',0,1,.05],['stain.lowH','水際の高さ','range',0,2,.05],['stain.top','上から垂れる濃さ','range',0,1,.05],['stain.topH','垂れる長さ','range',0,2,.05],['stain.step','かくかくの大きさ','range',.03125,.25,.03125],['chip','欠けの量','range',0,3,.25]]],
-  ['植物(ざわざわ)', true, [['veg.color','色','color'],['veg.amount','量','range',0,.8,.02],['veg.size','四角の大きさ','range',.02,.12,.005],['veg.alpha','濃さ','range',0,1,.05],['veg.speed','ざわざわの速さ','range',0,3,.1]]],
+  ['マスの見せ方(歩く面)', true, [['cell.mode','表し方','choice',[[0,'なし'],[1,'A 境目の線'],[2,'B 角の印'],[3,'C 市松'],[4,'D 内側の枠'],[5,'E 中心の点']]],['cell.strength','濃さ','range',0,1,.05],['cell.color','色','color']]],
+  ['苔(面に貼り付く。動かない)', true, [['veg.color','色','color'],['veg.amount','量','range',0,.8,.02],['veg.size','四角の大きさ','range',.02,.12,.005],['veg.alpha','濃さ','range',0,1,.05]]],
+  ['茂み(面から浮く。ざわざわ)※量はテーマごと', true, [['bush.color','色','color'],['bush.size','四角の大きさ','range',.03,.14,.005],['bush.alpha','濃さ(透け)','range',.3,1,.05],['bush.speed','ざわざわの速さ','range',0,3,.1],['bush.amp','揺れ幅','range',0,.04,.002]]],
   ['手すりと足のずれ', true, [['rail.h','手すりの高さ','range',.0625,.375,.03125],['rail.t','手すりの厚み','range',.03125,.125,.03125],['legIn','足を内側へ','range',0,.1875,.03125]]],
-  ['監視カメラ', true, [['cam.size','大きさ','range',1,2.5,.1],['cam.x','柱の位置(右下へ)','range',2.6,4.6,.05],['cam.y','柱の位置(左下へ)','range',-.4,2.2,.05],['cam.top','腕の高さ','range',.5,2,.05],['cam.armYaw','腕の向き','range',0,360,5],['cam.armLen','腕の長さ','range',.15,1.2,.05],['cam.pan','首を左右に','range',-40,40,1],['cam.tilt','首を上下に','range',-30,30,1]]],
+  ['監視カメラ(柱はマスの頂点に立つ)', true, [['cam.color','本体の色','color'],['cam.size','大きさ','range',1,2.5,.1],['cam.x','柱の頂点(右下へ)','range',3,5,1],['cam.y','柱の頂点(左下へ)','range',-1,3,1],['cam.top','腕の高さ','range',.5,2,.05],['cam.armYaw','腕の向き','range',0,360,5],['cam.armLen','腕の長さ','range',.15,1.2,.05],['cam.pan','首を左右に','range',-40,40,1],['cam.tilt','首を上下に','range',-30,30,1]]],
   ['陰の面(右下を向く面)と凹凸', true, [['shade.color','陰の色','color'],['shade.amount','陰の濃さ','range',0,1,.01],['bump','石の凹凸','range',0,1.5,.05]]],
   ['落ちる影', true, [['shadow.color','色','color'],['shadow.alpha','濃さ(側面・水面)','range',0,.8,.02],['shadow.walk','濃さ(歩く面)','range',0,.8,.02],['shadow.dither','縁のぼかし方','choice',YN],['shadow.len','長さ','range',.2,1.6,.01],['shadow.angle','向き','range',-40,40,1],['shadow.soft','縁のぼかし','range',0,3,.1]]],
   ['ノイズ(立体にだけかかる粒)', true, [['noise.grain','粒の強さ','range',0,.5,.01],['noise.grainSize','粒の大きさ','range',1,4,.5],['noise.grainDark','暗い所に寄せる','range',0,1,.05],['noise.screen','画面全体(おまけ)','choice',NOISES],['noise.screenStr','画面全体の強さ','range',0,1,.05]]],
@@ -94,7 +96,7 @@ function apply(k = '') { for (const t of ['arch','girder']) Object.assign(THEMES
   const an = (-45+L.shadow.angle)*Math.PI/180; SUN[0] = L.shadow.len*Math.cos(an); SUN[1] = L.shadow.len*Math.sin(an); if (R) R.setSun();
   const f = `saturate(${L.tone.sat}) brightness(${L.tone.bright}) contrast(${L.tone.contrast})`; cv.style.filter = vid.style.filter = f;
   water2d.col = [L.water, L.water, L.water];
-  if (!k || /\.walk$|cap|side|rail|shade|water|^H$|chip|cam|legIn/.test(k)) rebuild(); rev++; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; }
+  if (!k || /\.walk$|cap|side|rail|shade|water|^H$|chip|cam|legIn|bush/.test(k)) rebuild(); rev++; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; }
 
 // 並び:道(L字、石のアーチ橋)と、1マスの空間(桁橋)。空間は右へ2マス離れた所から、道の先へ動いて繋がる
 const ROAD = [{x:0,y:3},{x:1,y:3},{x:2,y:3},{x:2,y:2},{x:2,y:1}], SPACE = [{x:2,y:0}], AWAY = 2, SEED = 2.3;
@@ -105,7 +107,8 @@ function rebuild() { const H = L.H, road = build({ theme:'arch', H, cells:ROAD }
   const cam = cameraItems([3.4,1.0], [2.5,.5,H+.2], H+1.0).map(it => ({ ...it, off, grp:'space' })), ghost = a => a.map(it => ({ ...it, ghost:true }));
   it2 = { all:[...road, ...space, ...cam, water2d], roadLegs:road.filter(it => !isTop(it)), spaceLegs:space.filter(it => !isTop(it)), ghosts:[...ghost(road.filter(isTop)), ...ghost(space.filter(isTop))], cam };
   if (R) { const o = { chips:L.chip }; M.roadTop = R.mesh(meshOf(road.filter(isTop), o), M.roadTop); M.roadLegs = R.mesh(meshOf(it2.roadLegs, o), M.roadLegs); M.spaceTop = R.mesh(meshOf(space.filter(isTop), o), M.spaceTop); M.spaceLegs = R.mesh(meshOf(it2.spaceLegs, o), M.spaceLegs);
-    CAM = cameraMesh({ size:L.cam.size, base:[L.cam.x, L.cam.y], top:H+L.cam.top, armYaw:L.cam.armYaw, armLen:L.cam.armLen, target:[2.5, .5, H+.12], pan:L.cam.pan, tilt:L.cam.tilt }); M.cam = R.mesh(CAM.data, M.cam);   // カメラは空間に付いて動く(位置は空間が道に繋がった時の座標)
+    M.roadBush = R.mesh(bushMesh(road, L.arch.bush, L.bush.size, L.bush.color), M.roadBush); M.spaceBush = R.mesh(bushMesh(space, L.girder.bush, L.bush.size, L.bush.color), M.spaceBush);
+    CAM = cameraMesh({ color:L.cam.color, size:L.cam.size, base:[L.cam.x, L.cam.y], top:H+L.cam.top, armYaw:L.cam.armYaw, armLen:L.cam.armLen, target:[2.5, .5, H+.12], pan:L.cam.pan, tilt:L.cam.tilt }); M.cam = R.mesh(CAM.data, M.cam);   // カメラは空間に付いて動く(位置は空間が道に繋がった時の座標)
     M.hero = M.hero || R.mesh(heroMesh()); M.water = R.mesh(meshOf([{ kind:'box', part:'water', b:{ x0:-12, x1:16, y0:-12, y1:16, z0:-.3, z1:0 }, col:[L.water, L.water, L.water] }]), M.water); }
   rev++; }
 $('go').onclick = () => { S.joined = !S.joined; mv = { t0:performance.now(), from:off[0], to:S.joined ? 0 : AWAY }; legT = 0; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; };
@@ -138,24 +141,24 @@ function frame(now) { if (window.__look3d.stop) return; const dt = Math.min(.1, 
   requestAnimationFrame(frame); }
 function draw(now) { const [dpr, W, Hh] = size(cv), [d2] = size(vid), H = L.H, A = walker(now), sc = Math.min(W/(9.3*K), Hh/(6.2+(H-1.5)*.8)), tx = W/2-.5*K*sc, ty = Hh/2+(H-1.5)*.42*sc-1.1*sc, mode = R ? L.mode : 'A';
   const look = { strength:[L.arch.strength, L.girder.strength], texScale:[L.arch.texScale, L.girder.texScale], bump:L.bump, shadow:L.shadow.alpha, shadowCol:rgb(L.shadow.color), shadowWalk:L.shadow.walk, soft:L.shadow.soft, dither:L.shadow.dither, grain:L.noise.grain, grainSize:L.noise.grainSize*dpr, grainDark:L.noise.grainDark,
-    veg:{ color:rgb(L.veg.color), amount:L.veg.amount, size:L.veg.size, alpha:L.veg.alpha, time:now/1000*L.veg.speed }, lamp:now % 1700 < 1350 ? 1 : .3,   // ランプ:にじませず、ぱっと点いたり消えたりする
+    veg:{ color:rgb(L.veg.color), amount:L.veg.amount, size:L.veg.size, alpha:L.veg.alpha }, bush:{ alpha:L.bush.alpha, time:now/1000*L.bush.speed, amp:L.bush.amp }, cell:{ mode:L.cell.mode, strength:L.cell.strength, color:rgb(L.cell.color) }, lamp:now % 1700 < 1350 ? 1 : .3,   // ランプ:にじませず、ぱっと点いたり消えたりする
     stain:{ color:rgb(L.stain.color), low:L.stain.low, lowH:L.stain.lowH, top:L.stain.top, topH:L.stain.topH, step:L.stain.step, topZ:H-.16 } };
   const texO = L.fixed === 'chunk' ? [-SEED, -SEED*.6, 0] : off, zero = [0,0,0];
-  const hero3 = { mesh:M.hero, off:[A.x, A.y, H], rot:[A.fx, A.fy] }, top3 = [{ mesh:M.roadTop, off:zero, texO:zero }, { mesh:M.spaceTop, off, texO }], legs3 = [{ mesh:M.roadLegs, off:zero, texO:zero }, { mesh:M.spaceLegs, off, texO }], cam3 = { mesh:M.cam, off };
+  const hero3 = { mesh:M.hero, off:[A.x, A.y, H], rot:[A.fx, A.fy] }, top3 = [{ mesh:M.roadTop, off:zero, texO:zero }, { mesh:M.spaceTop, off, texO }], legs3 = [{ mesh:M.roadLegs, off:zero, texO:zero }, { mesh:M.spaceLegs, off, texO }], bush3 = [{ mesh:M.roadBush, off:zero }, { mesh:M.spaceBush, off }], cam3 = { mesh:M.cam, off };
   g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,Hh);
-  if (R) { if (glc.width !== cv.width || glc.height !== cv.height) { glc.width = cv.width; glc.height = cv.height; } R.shadow(mode === 'C' ? [...top3, ...legs3, hero3, cam3] : [...top3, hero3, cam3]); }
+  if (R) { if (glc.width !== cv.width || glc.height !== cv.height) { glc.width = cv.width; glc.height = cv.height; } R.shadow(mode === 'C' ? [...top3, ...legs3, ...bush3, hero3, cam3] : [...top3, hero3, cam3]); }
   const to2 = () => { g.setTransform(dpr,0,0,dpr,0,0); g.translate(tx, ty); };
   if (mode === 'A') { to2(); paint(g, sc, [...it2.all, { kind:'fn', part:'hero', b:{ x0:A.x-.17, x1:A.x+.17, y0:A.y-.17, y1:A.y+.17, z0:H, z1:H+.62 }, draw:(c, s2) => drawPiece(c, s2, A, { ps:.6 }) }], view2('all')); }
   else { const vp = orthoVP(sc, tx, ty, W, Hh), vpt = [0, 0, glc.width, glc.height];
     if (mode === 'B') { for (const it of it2.spaceLegs) { it.alpha = legA; it.noShadow = legA < .5; }   // 後ろ:水面、水面の影、2D の足 → 3D の道と手すり → 手前:カメラの柱
       to2(); paint(g, sc, [water2d, ...it2.ghosts, ...it2.roadLegs, ...(legA > .01 ? it2.spaceLegs : [])], view2('water')); R.draw([...top3, hero3, cam3], { vp, viewport:vpt, look }); }
-    else R.draw([{ mesh:M.water, off:zero }, ...top3, ...legs3, hero3, cam3], { vp, viewport:vpt, look });
+    else R.draw([{ mesh:M.water, off:zero }, ...top3, ...legs3, ...bush3, hero3, cam3], { vp, viewport:vpt, look });
     g.setTransform(1,0,0,1,0,0); g.drawImage(glc, 0, 0); }
   screenGrain(cv, g);
   // 映像:同じ立体を、監視カメラの位置から遠近つきで撮る。マスの外は、色を白へ寄せて溶かす
   vg.setTransform(1,0,0,1,0,0); vg.fillStyle = '#fff'; vg.fillRect(0,0,vid.width,vid.height);
   if (R && glc.width >= vid.width && glc.height >= vid.height) { const eye = [CAM.eye[0]+off[0], CAM.eye[1], CAM.eye[2]], target = [eye[0]+CAM.dir[0], eye[1]+CAM.dir[1], eye[2]+CAM.dir[2]];   // 映像は、カメラの箱のレンズの位置と向きから撮る
-    R.draw([...top3, hero3], { vp:perspVP(eye, target, L.video.fov, 1), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:[2+off[0], 3+off[0], 0, 1], fade:L.video.fade, look });
+    R.draw(mode === 'C' ? [...top3, ...bush3, hero3] : [...top3, hero3], { vp:perspVP(eye, target, L.video.fov, 1), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:[2+off[0], 3+off[0], 0, 1], fade:L.video.fade, look });
     vg.drawImage(glc, 0, glc.height-vid.height, vid.width, vid.height, 0, 0, vid.width, vid.height); screenGrain(vid, vg); }
   else { vg.fillStyle = '#2b2a27'; vg.font = `${11*d2}px sans-serif`; vg.fillText('3Dが使えません', 8*d2, 24*d2); } }
 
