@@ -11,6 +11,7 @@ import { SUN } from '../bridge/paint.js';
 import { meshOf, heroMesh, droneMesh, doorItems, bushMesh, gridPlane, isTop } from '../bridge/mesh.js';
 import { createRenderer, orthoVP, perspVP } from '../bridge/gl.js';
 import { buildLevel, stateOf } from './level.js';
+import { snow } from './snow.js';
 
 const V = { walk:'#ffffff', side:'#ecaf99', shade:'#00171a', shadeAmount:.5, strength:.5, texScale:1.5, bushAmount:1, bump:.35, bg:'#e2e5ff', rail:{ h:.1875, t:.0625 }, legIn:.0625, period:2, chip:1,
   shadow:{ color:'#006e73', alpha:.46, walk:.2, len:.76, angle:11, soft:2.3 }, grain:.08, grainDark:.2, screenStr:.4,
@@ -97,13 +98,12 @@ function actorAt(e, now) { const c = [e.pos[0]+.5, e.pos[1]+.5], x = ext[e.key] 
 //   ・毎コマ描くのは、人物とドローンだけ(中の層。3D の画面をそのまま見せる。写し直さない)。枠・引出し線・パルス・砂嵐は、上の層に線で描く
 //   ・映像は毎秒12コマ。2つあるときは、半コマずらして交代で撮る
 //   ・色の調子(彩度・明るさ・コントラスト)は、画面全体のフィルターではなく、描くときに計算する
-const main = document.querySelector('main'), over = document.createElement('canvas'), og = over.getContext('2d'), noise = document.createElement('canvas');
+const main = document.querySelector('main'), over = document.createElement('canvas'), og = over.getContext('2d');
 for (const c of [glc, over]) { c.className = 'layer'; main.insertBefore(c, $('fps')); }
-{ noise.width = noise.height = 96; const c = noise.getContext('2d'), im = c.createImageData(96, 96); for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() < .5 ? 40+Math.random()*60 : 170+Math.random()*80; im.data[i] = im.data[i+1] = im.data[i+2] = v; im.data[i+3] = 255; } c.putImageData(im, 0, 0); }
 const TONE = [1.25, .98, 1.18], toneCss = hex => { const c = rgb(hex), l = c[0]*.213+c[1]*.715+c[2]*.072; return 'rgb('+c.map(v => Math.round(255*Math.max(0, Math.min(1, ((l+(v-l)*TONE[0])*TONE[1]-.5)*TONE[2]+.5)))).join(',')+')'; };
 function size(c, sq) { const dpr = Math.min(devicePixelRatio || 1, V.quality), W = c.clientWidth, H = sq ? W : c.clientHeight; if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); } return [dpr, W, H]; }
 function grain(c, ctx) { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = V.screenStr; ctx.fillStyle = ctx.createPattern(tex.laid.light, 'repeat'); ctx.fillRect(0, 0, c.width, c.height); ctx.restore(); }
-function snow(ctx, x, y, w, h) { const k = 3, sw = Math.min(96, w/k), sh = Math.min(96, h/k); ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(noise, Math.random()*(96-sw), Math.random()*(96-sh), sw, sh, x, y, w, h); ctx.restore(); }   // 砂嵐
+const SNOWK = +(new URLSearchParams(location.search).get('snow') ?? localStorage.getItem('hito-snow') ?? 3);   // 砂嵐の見え方(prototypes/snow/ で選ぶ)
 function tick(now, dt) {
   for (const e of ents) if (e.slide) { const k = Math.min(1, (now-e.slide.t0)/SLIDE), q = k*k*(3-2*k); e.pos = [e.slide.from[0]+(e.slide.to[0]-e.slide.from[0])*q, e.slide.from[1]+(e.slide.to[1]-e.slide.from[1])*q]; if (k >= 1) { e.pos = e.slide.to; e.slide = null; } }
   const clear = phase === 'clear'; walkD += dt*WALK*(clear ? FAST : 1);
@@ -147,7 +147,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
     to2(g); g.beginPath(); g.rect(-tx, -ty, W, H); hexPath(); g.fillStyle = `rgba(255,255,255,${PT.veil})`; g.fill('evenodd');   // 箱庭(六角形)の外は、白っぽくする
     if (PT.line) { g.beginPath(); hexPath(); g.strokeStyle = '#2b2a27'; g.lineWidth = 1.2; g.stroke(); } grain(bx, g); if (baseKey === lastBase) rbCost = performance.now()-r0; lastBase = baseKey; }
   // 2 映像:毎秒12コマ。マスの外は白へ溶ける
-  const col = o => ({ ...o, grey:0 }), video = (cv, e, sn) => { size(cv, true); const c = cv.getContext('2d'); c.setTransform(1,0,0,1,0,0); if (!e) { c.fillStyle = '#ded8ca'; c.fillRect(0, 0, cv.width, cv.height); return; } if (sn) { snow(c, 0, 0, cv.width, cv.height); return; }
+  const col = o => ({ ...o, grey:0 }), video = (cv, e, sn) => { size(cv, true); const c = cv.getContext('2d'); c.setTransform(1,0,0,1,0,0); if (!e) { c.fillStyle = '#ded8ca'; c.fillRect(0, 0, cv.width, cv.height); return; } if (sn) { snow(c, 0, 0, cv.width, cv.height, SNOWK, now); return; }
     const eye = eyeOf(e), dir = e.cam.info.dir; eye[2] += V.video.lift;   // カメラのレンズの位置と向きから撮る
     R.draw([...top3.map(col), ...legs3.map(col), ...bush3.map(col), ...people], { vp:perspVP(eye, [eye[0]+dir[0], eye[1]+dir[1], eye[2]+dir[2]], V.video.fov, 1, .1, 60, true), viewport:[0, 0, cv.width, cv.height], clear:[1,1,1,1], clip:[e.pos[0], e.pos[0]+1, e.pos[1], e.pos[1]+1], fade:V.video.fade, look:{ ...look, bg:[1,1,1], frames:[] } });
     c.drawImage(glc, 0, glc.height-cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height); grain(cv, c); };
@@ -170,21 +170,23 @@ function route(a, b, obs, W, tx) { const hit = (p, q, r) => Math.max(p[0], q[0])
   for (const x of [-tx+12, W-tx-12]) for (let y = Math.max(a[1], b[1]-60); y < b[1]-6; y += 10) cands.push([a, [x, a[1]], [x, y], [b[0], y], b]);   // 横(画面の端へ)→ 縦 → 横 → 縦
   let best = null, bs = 1e9; for (const c of cands) { let s = 0; for (let i = 1; i < c.length; i++) { s += (Math.abs(c[i][0]-c[i-1][0])+Math.abs(c[i][1]-c[i-1][1]))*.01; for (const r of obs) if (hit(c[i-1], c[i], r)) s += 10; } if (s < bs) { bs = s; best = c; } } return best || [a, [a[0], b[1]-8], [b[0], b[1]-8], b]; }
 // 枠(上の層に平らに描く):左の映像の空間は太い線と角の印、選択中は太い線と映像の枠への引出し線、まだ繋いでいない空間は細い線。レンズから出る光が、枠の幅まで開く
-function marks(c, now, W, H) { const F = V.frame, rgbv = [1,3,5].map(i => parseInt(F.color.slice(i, i+2), 16)).join(','); if (phase === 'done') return;
+function marks(c, now, W, H) { const F = V.frame, INK = '#2b2a27', rv = hex => [1,3,5].map(i => parseInt(hex.slice(i, i+2), 16)).join(','); if (phase === 'done') return;
   const last = lastEnt(), right = cand != null ? ent(cand) : null, rects = new Map(ents.map(e => [e, rectOf(e)]));
   for (const e of ents) { const on = e === last || e === right; if (!on && connected(e)) continue; const { X0, X1, Y0, Y1 } = rects.get(e), eye = P2(...eyeOf(e));
-    c.save(); c.globalAlpha = on ? 1 : .5;
+    const colr = e === last ? INK : F.color, rgbv = rv(colr); c.save(); c.globalAlpha = on ? 1 : .5;   // 左の映像の組(空間の枠・引出し線・映像の枠)は黒、選択中の組は赤
     { const out = eye[0] < X0 || eye[0] > X1 || eye[1] < Y0 || eye[1] > Y1, cx = (X0+X1)/2-eye[0], cy = (Y0+Y1)/2-eye[1]; let pa, pb;
       if (out) { const cs = [[X0,Y0],[X1,Y0],[X1,Y1],[X0,Y1]].map(p => ({ p, a:Math.atan2(cx*(p[1]-eye[1])-cy*(p[0]-eye[0]), cx*(p[0]-eye[0])+cy*(p[1]-eye[1])) })).sort((u, v) => u.a-v.a); pa = cs[0].p; pb = cs[3].p; } else { pa = [X0, Y0]; pb = [X1, Y0]; }
       const gr = c.createLinearGradient(eye[0], eye[1], (pa[0]+pb[0])/2, (pa[1]+pb[1])/2); gr.addColorStop(0, `rgba(${rgbv},${F.fan})`); gr.addColorStop(1, `rgba(${rgbv},${F.fan*.15})`); c.fillStyle = gr; c.beginPath(); c.moveTo(...eye); c.lineTo(...pa); c.lineTo(...pb); c.closePath(); c.fill(); }
-    if (e === right && selSnow) snow(c, X0, Y0, X1-X0, Y1-Y0);   // 選択中:繰り返すたびに、枠の中が一瞬砂嵐になる
-    c.strokeStyle = c.fillStyle = F.color; const lw = F.w*(on ? 1.5 : .7); c.lineWidth = lw; c.strokeRect(X0, Y0, X1-X0, Y1-Y0);
+    if (e === right && selSnow) snow(c, X0, Y0, X1-X0, Y1-Y0, SNOWK, now);   // 選択中:繰り返すたびに、枠の中が一瞬砂嵐になる
+    c.strokeStyle = c.fillStyle = colr; const lw = F.w*(on ? 1.5 : .7); c.lineWidth = lw; c.strokeRect(X0, Y0, X1-X0, Y1-Y0);
     if (e === last) { const t = Math.max(3, (X1-X0)*.07), L2 = Math.max(6, (X1-X0)*.17); for (const [cx, cy, sx, sy] of [[X0,Y0,1,1],[X1,Y1,-1,-1]]) { c.lineWidth = lw*2; c.beginPath(); c.moveTo(cx+sx*L2, cy); c.lineTo(cx, cy); c.lineTo(cx, cy+sy*L2); c.stroke(); c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx+sx*t, cy); c.lineTo(cx, cy+sy*t); c.closePath(); c.fill(); } }
     if (!on && e.kind === 'space' && phase === 'play') { const p = ((now/1000+e.key*1.3) % 3.6)/.9; if (p < 1) { const d = p*14; c.globalAlpha = (1-p)*.6; c.lineWidth = 1.2; c.strokeRect(X0-d, Y0-d, X1-X0+2*d, Y1-Y0+2*d); } }   // ときどき、枠から外へパルスが出る(押せる、の合図)
     c.restore(); }
-  if (right && phase !== 'clear') { const b = cvR.parentElement.getBoundingClientRect(), m = main.getBoundingClientRect(), eye = P2(...eyeOf(right)), end = [b.left-m.left+b.width/2-geo.tx, b.top-m.top-geo.ty];   // 選択中:ドローンから、右の映像の枠へ引出し線
-    const obs = ents.filter(e => e !== right).flatMap(e => { const r = rects.get(e), q = P2(...eyeOf(e)); return [{ X0:r.X0-4, X1:r.X1+4, Y0:r.Y0-4, Y1:r.Y1+4 }, { X0:q[0]-12, X1:q[0]+12, Y0:q[1]-12, Y1:q[1]+16 }]; });
-    const path = route([eye[0], eye[1]+10], end, obs, W, geo.tx); c.save(); c.strokeStyle = c.fillStyle = F.color; c.lineWidth = F.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); c.fillRect(path[0][0]-3, path[0][1]-3, 6, 6); c.restore(); } }
+  // ドローンから、映像の枠へ引出し線(左:最後に繋いだ空間 → 左の枠。右:選択中 → 右の枠)
+  const lead = (e, cv, colr) => { const b = cv.parentElement.getBoundingClientRect(), m = main.getBoundingClientRect(), eye = P2(...eyeOf(e)), end = [b.left-m.left+b.width/2-geo.tx, b.top-m.top-geo.ty];
+    const obs = ents.filter(o => o !== e).flatMap(o => { const r = rects.get(o), q = P2(...eyeOf(o)); return [{ X0:r.X0-4, X1:r.X1+4, Y0:r.Y0-4, Y1:r.Y1+4 }, { X0:q[0]-12, X1:q[0]+12, Y0:q[1]-12, Y1:q[1]+16 }]; });
+    const path = route([eye[0], eye[1]+10], end, obs, W, geo.tx); c.save(); c.strokeStyle = c.fillStyle = colr; c.lineWidth = F.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); c.fillRect(path[0][0]-3, path[0][1]-3, 6, 6); c.restore(); };
+  if (phase !== 'clear') { lead(last, cvL, INK); if (right) lead(right, cvR, F.color); } }
 
 // ---- 操作 ----
 bx.addEventListener('pointerdown', ev => { if (!L) return; const r = bx.getBoundingClientRect(), x = ev.clientX-r.left-geo.tx, y = ev.clientY-r.top-geo.ty;
