@@ -7,7 +7,7 @@ export const mod = (a, n) => ((a % n) + n) % n;
 
 // テーマ:空間や道が持つ、橋の形と色(どれも仮)。under 下の形、pw 足の半分の幅、rail 手すりの形、rt・rh 手すりの厚みと高さ(高さは一律)、lamp 街灯の周期(0 はなし)、tex 側面の模様
 export const THEMES = {
-  arch:   { name:'石のアーチ橋', under:'arch', pw:U, crown:U, ins:U/2, rail:'solid', rt:U/2, rh:1.5*U, lamp:2, tex:'stone',
+  arch:   { name:'石のアーチ橋', under:'arch', pw:U, crown:U, ins:U/2, rail:'solid', rt:U/2, rh:1.5*U, lamp:0, tex:'stone',
             col:{ walk:'#f4efe3', cap:'#e9dfca', side:'#cdb999', sideD:'#a8926f', rail:'#d6c4a5', railD:'#b29c79' } },
   girder: { name:'桁橋', under:'girder', pw:U, gd:2*U, gin:U, rail:'post', rt:U/4, rh:1.5*U, lamp:0, tex:'concrete',
             col:{ walk:'#f2f1ec', cap:'#dfe2e0', side:'#b8c2c1', sideD:'#8c999a', rail:'#c0563c', railD:'#98402b' } },

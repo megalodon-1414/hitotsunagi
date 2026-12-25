@@ -38,7 +38,7 @@ const PLAYERS = {
     const st = await page.evaluate(() => window.__look3d.state()); if (st.moving || st.off[0] !== 0 || st.legA < .95) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:着いた後の状態がおかしい ${JSON.stringify([st.off, st.legA])}`);
     await shot('joined'); await page.click('#turn'); await page.waitForTimeout(700);
     // 調整パネル:設定を変える → 書き出す → 読み込む、で同じ設定に戻るか
-    const same = await page.evaluate(() => { const L = window.__look3d; L.set('H', 3); L.set('arch.side', '#8fa3b5'); L.set('shadow.soft', 2); L.set('shadow.angle', 20); L.set('noise.grain', .3); L.set('shadow.dither', true); L.set('shade.color', '#203060'); L.set('video.fade', 1); L.set('chip', 2); L.set('veg.amount', .6); L.set('legIn', .125); L.set('rail.h', .25); L.set('cam.armYaw', 200); L.set('cam.tilt', -8); L.set('stain.step', .125); const a = L.dump(); L.load(JSON.parse(a)); return L.dump() === a; });
+    const same = await page.evaluate(() => { const L = window.__look3d; L.set('H', 3); L.set('arch.side', '#8fa3b5'); L.set('shadow.soft', 2); L.set('shadow.angle', 20); L.set('noise.grain', .3); L.set('shadow.dither', true); L.set('shade.color', '#203060'); L.set('video.fade', 1); L.set('chip', 2); L.set('veg.amount', .6); L.set('arch.bush', 2); L.set('cell.mode', 2); L.set('cam.color', '#c8d2e0'); L.set('cam.x', 4); L.set('cam.y', 2); L.set('legIn', .125); L.set('rail.h', .25); L.set('cam.armYaw', 200); L.set('cam.tilt', -8); L.set('stain.step', .125); const a = L.dump(); L.load(JSON.parse(a)); return L.dump() === a; });
     if (!same) await page.evaluate(() => console.error('橋を3Dで描く実験:書き出した設定を読み込んでも、同じ設定に戻らない'));
     await page.waitForTimeout(500); await shot('tuned');
   },

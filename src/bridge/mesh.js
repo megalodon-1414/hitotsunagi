@@ -1,6 +1,6 @@
 // 橋の部品(rule.js)から、3D で描くための三角形を作る(画面なし)。
 //   1つの頂点 = 位置3 + 面の向き3 + 色3 + 素材3(模様の種類 0 なし・1 石・2 金属 / 模様の強さ / 塗り方)。合わせて 12 個の数。
-//   塗り方:0 面ごとの決まった色(道・手すり)、2 同じく決まった色で、汚しが付く(足・桁)、1 光で丸く塗る(人物・カメラ)、3 自分で光る(ランプ)
+//   塗り方:0 面ごとの決まった色(道・手すり)、2 同じく決まった色で、汚しが付く(足・桁)、1 光で丸く塗る(人物・カメラ)、3 自分で光る(ランプ)、4 茂みの四角(素材の2つ目は、揺れの種)
 //   面の色は 2D の描き方(paint.js)と同じ決まり:上の面・左下の面・右下の面で、テーマの色を使い分ける。
 import { THEMES, U } from './rule.js';
 import { rng, seedOf } from './detail.js';
@@ -55,6 +55,20 @@ export function meshOf(items, opt = {}) { const out = [], push = (p, n, c, m) =>
     quad(at(u0,c0,zS), at(u0,c0+1,zS), at(u0,c0+1,zb), at(u0,c0,zb), ax ? [-1,0,0] : [0,-1,0], ax ? cy : cx, m); }
   return new Float32Array(out); }
 
+// 茂み:面から少し浮いた、緑の小さな四角の集まり。足・桁・床の側面に、かたまりで付く(手すりには付けない)。場所は部品の位置から決めた乱数で決まる
+//   amount 量, size 四角の大きさ, hex 色。四角は面と平行で、面の縁からはみ出してよい
+export function bushMesh(items, amount, size, hex) { const out = [], base = rgb(hex); if (amount <= 0) return new Float32Array(0);
+  const blob = (r, at, n, u0, u1, v0, v1, ok) => { const cnt = Math.floor((u1-u0)*(v1-v0)*.55*amount+r()*.8);
+    for (let k = 0; k < cnt; k++) { const cu = u0+r()*(u1-u0), cv = v1-r()*r()*(v1-v0), R = .07+r()*.14, m = 10+Math.floor(r()*14); if (ok && !ok(cu, cv)) continue;
+      for (let i = 0; i < m; i++) { const a = r()*6.283, d = Math.sqrt(r())*R, u = cu+Math.cos(a)*d*1.3, v = cv+Math.sin(a)*d, h = size*(.55+r()*.9)/2, lift = .012+r()*.075, sh = .45+r()*.85, col = [base[0]*sh*(.85+r()*.3), base[1]*sh, base[2]*sh*(.8+r()*.4)], seed = r();
+        const P = [at(u-h, v-h, lift), at(u+h, v-h, lift), at(u+h, v+h, lift), at(u-h, v+h, lift)], nrm = n; for (const j of [0,1,2,0,2,3]) out.push(P[j][0], P[j][1], P[j][2], nrm[0], nrm[1], nrm[2], col[0], col[1], col[2], 0, seed, 4); } } };
+  for (const it of items) { if (it.kind === 'fn' || !it.theme || ['rail','post','lamp'].includes(it.part)) continue; const b = it.b, r = rng(seedOf(b.x0, b.y0, b.z0, 23));
+    if (it.kind === 'box') { if (it.part === 'deck') { blob(r, (u, v, l) => [u, b.y1+l, v], [0,1,0], b.x0, b.x1, b.z0-.1, b.z1); blob(r, (u, v, l) => [b.x1+l, u, v], [1,0,0], b.y0, b.y1, b.z0-.1, b.z1); continue; }
+      blob(r, (u, v, l) => [u, b.y1+l, v], [0,1,0], b.x0, b.x1, b.z0, b.z1); blob(r, (u, v, l) => [b.x1+l, u, v], [1,0,0], b.y0, b.y1, b.z0, b.z1); blob(r, (u, v, l) => [u, b.y0-l, v], [0,-1,0], b.x0, b.x1, b.z0, b.z1); blob(r, (u, v, l) => [b.x0-l, u, v], [-1,0,0], b.y0, b.y1, b.z0, b.z1); continue; }
+    const ax = it.axis === 'x', ins = it.ins || 0, c0 = (ax ? it.y : it.x)+ins, c1 = c0+1-2*ins, u0 = ax ? it.x : it.y, P = it.prof, sof = u => { for (let i = 0; i < P.length-1; i++) if (u <= P[i+1][0]+1e-9) return Math.max(P[i][1], P[i+1][1]); return P[P.length-1][1]; }, ok = (u, v) => u > u0 && u < u0+1 && v > sof(u)+.04;
+    blob(r, (u, v, l) => ax ? [u, c1+l, v] : [c1+l, u, v], ax ? [0,1,0] : [1,0,0], u0, u0+1, b.z0, it.zb, ok); blob(r, (u, v, l) => ax ? [u, c0-l, v] : [c0-l, u, v], ax ? [0,-1,0] : [-1,0,0], u0, u0+1, b.z0, it.zb, ok); }
+  return new Float32Array(out); }
+
 // 人物(仮の形):胴・頭・手・目。前は +x。足元が原点。光で丸く塗る
 export function heroMesh(ps = .6) { const out = [], body = rgb('#e8702a'), eye = [.1,.1,.1], k = ps/.6;
   const ball = (cx, cy, cz, rx, ry, rz, col, nu = 12, nv = 8) => { const pt = (i, j) => { const a = i/nu*Math.PI*2, b = j/nv*Math.PI, n = [Math.sin(b)*Math.cos(a), Math.sin(b)*Math.sin(a), Math.cos(b)]; return [[cx+n[0]*rx, cy+n[1]*ry, cz+n[2]*rz], n]; };
@@ -63,7 +77,7 @@ export function heroMesh(ps = .6) { const out = [], body = rgb('#e8702a'), eye =
   return new Float32Array(out); }
 
 // 監視カメラ(仮の形):多角形の柱 → 横に張り出した腕 → 首(左右と上下の2つの軸)→ ひさしの付いた箱。コード、どこからでも見えるランプ。
-//   c:{ size 大きさの倍率(頭は size 倍、柱と腕の太さはその半分の割合で太る), base [x,y] 柱の足元, top 腕の高さ, armYaw 腕の向き(度。+x から +y へ回る), armLen 腕の長さ, target [x,y,z] 映したい所, pan・tilt 向きの手直し(度) }
+//   c:{ color 箱の色, size 大きさの倍率(頭は size 倍、柱と腕の太さはその半分の割合で太る), base [x,y] 柱の足元, top 腕の高さ, armYaw 腕の向き(度。+x から +y へ回る), armLen 腕の長さ, target [x,y,z] 映したい所, pan・tilt 向きの手直し(度) }
 //   返すもの:{ data 頂点, eye レンズの位置, dir 向き, lamp ランプの位置 }
 export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,0,3];
   const add = (v, s, k) => [v[0]+s[0]*k, v[1]+s[1]*k, v[2]+s[2]*k], cr = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]], nm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v/l); };
@@ -90,17 +104,17 @@ export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,
   const f0 = nm([c.target[0]-J[0], c.target[1]-J[1], c.target[2]-J[2]]), yaw = Math.atan2(f0[1], f0[0])+(c.pan || 0)*Math.PI/180, pit = Math.asin(f0[2])+(c.tilt || 0)*Math.PI/180;
   const f = [Math.cos(pit)*Math.cos(yaw), Math.cos(pit)*Math.sin(yaw), Math.sin(pit)], r = nm(cr(f, Z)), u = cr(r, f);
   obox([E0[0], E0[1], zt+.075], f, r, u, .016, .016, .02, '#50565a');
-  // 箱、フード(上の板の両端を下へ折る。前へ少し張り出す)、前の枠とレンズ
-  const Hc = add(J, f, .03), HOOD = '#f6f3ea', lip = sgn => { const d = nm([0,1,2].map(i => r[i]*sgn*.58-u[i]*.81)), n = nm(cr(f, d)); obox(add(add(add(Hc, u, .063), r, sgn*.064), d, .017), f, d, n, .215, .019, .005, HOOD); };
-  obox(Hc, f, r, u, .17, .05, .05, '#ece8dd'); obox(add(add(Hc, u, .058), f, .035), f, r, u, .215, .064, .006, HOOD); lip(1); lip(-1);
-  obox(add(Hc, f, .172), f, r, u, .006, .05, .05, '#d8d3c7'); obox(add(Hc, f, .18), f, r, u, .003, .038, .036, '#17191c'); obox(add(add(add(Hc, f, .184), r, .012), u, .01), f, r, u, .001, .011, .009, '#5d8196');
-  // 後ろの下の小さな段(ここからコードが出る)
-  const stepC = add(add(Hc, f, -.178), u, -.024); obox(stepC, f, r, u, .014, .036, .024, '#3d4245');
+  // 箱、フード(箱に沿わせて小さく。上の板の両端を少し下へ折る)、前の枠とレンズ。後ろは平らで、下寄りの小さな口からコードが出る
+  const Hc = add(J, f, .03), BODY = c.color || '#ece8dd', tint = (hex, k2) => '#'+[1,3,5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i+2), 16)*k2+(k2 > 1 ? 255*(k2-1)*.6 : 0)))).toString(16).padStart(2, '0')).join(''), HOOD = tint(BODY, 1.06);
+  const lip = sgn => { const d = nm([0,1,2].map(i => r[i]*sgn*.5-u[i]*.87)), n = nm(cr(f, d)); obox(add(add(add(Hc, u, .054), r, sgn*.054), d, .011), f, d, n, .188, .012, .004, HOOD); };
+  obox(Hc, f, r, u, .17, .05, .05, BODY); obox(add(add(Hc, u, .054), f, .018), f, r, u, .188, .054, .004, HOOD); lip(1); lip(-1);
+  obox(add(Hc, f, .172), f, r, u, .006, .05, .05, tint(BODY, .9)); obox(add(Hc, f, .18), f, r, u, .003, .038, .036, '#17191c'); obox(add(add(add(Hc, f, .184), r, .012), u, .01), f, r, u, .001, .011, .009, '#5d8196');
+  const port = add(add(Hc, f, -.171), u, -.022); obox(port, f, r, u, .002, .018, .012, '#2b2d30');
   // ランプ(フードの上の後ろ寄り。どの向きからも見える)と台
-  const lamp = add(add(Hc, u, .084), f, -.1); obox(add(lamp, u, -.014), f, r, u, .024, .024, .007, '#50565a'); ball(lamp, .024, '#ff4a36', GLOW);
+  const lamp = add(add(Hc, u, .078), f, -.1); obox(add(lamp, u, -.014), f, r, u, .022, .022, .006, '#50565a'); ball(lamp, .022, '#ff4a36', GLOW);
   const grow = v => [0,1,2].map(i => piv[i]+(v[i]-[E0[0], E0[1], zt+.024][i])*k); for (let i = h0; i < out.length; i += STRIDE) { const v = grow([out[i], out[i+1], out[i+2]]); out[i] = v[0]; out[i+1] = v[1]; out[i+2] = v[2]; }
   const lampK = grow(lamp), eyeK = grow(add(Hc, f, .185));
   // コード:箱の後ろ → たるんで腕の下 → 柱へ
-  const p0 = grow(add(stepC, f, -.014)), p1 = add([E0[0], E0[1], zt-.03*pk], a, -.06), p2 = add([bx, by, zt-.3], a, .05*pk), bez = (A, B, Cc, n) => Array.from({ length:n+1 }, (_, i) => { const t = i/n; return [0,1,2].map(k => A[k]*(1-t)*(1-t)+2*B[k]*t*(1-t)+Cc[k]*t*t); });
+  const p0 = grow(add(port, f, -.004)), p1 = add([E0[0], E0[1], zt-.03*pk], a, -.06), p2 = add([bx, by, zt-.3], a, .05*pk), bez = (A, B, Cc, n) => Array.from({ length:n+1 }, (_, i) => { const t = i/n; return [0,1,2].map(k => A[k]*(1-t)*(1-t)+2*B[k]*t*(1-t)+Cc[k]*t*t); });
   tube(bez(p0, [(p0[0]+p1[0])/2-f[0]*.1, (p0[1]+p1[1])/2-f[1]*.1, Math.min(p0[2], p1[2])-.13*pk], p1, 8), .006*pk, '#26282b'); tube(bez(p1, [(p1[0]+p2[0])/2, (p1[1]+p2[1])/2, p2[2]-.1], p2, 8), .006*pk, '#26282b'); tube([p2, [bx+a[0]*.05*pk, by+a[1]*.05*pk, zt-.62]], .006*pk, '#26282b');
   return { data:new Float32Array(out), eye:eyeK, dir:f, lamp:lampK, lampR:.024*k }; }
