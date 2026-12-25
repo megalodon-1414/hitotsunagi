@@ -5,7 +5,7 @@ import { rawTex } from '../../src/bridge/texture.js';
 import { SUN } from '../../src/bridge/paint.js';
 import { meshOf } from '../../src/bridge/mesh.js';
 import { createRenderer, orthoVP, perspVP } from '../../src/bridge/gl.js';
-import { heroParts, heroPose, heroBake, heroWalkFrames, walkPhase, walkFrame, climbPhase, STEP, OTHER } from '../../src/character/hero.js';
+import { heroParts, heroPose, heroBake, heroWalkFrames, walkPhase, walkFrame, climbPhase, heroJump, heroLand, JUMP_T, LAND_T, STEP, OTHER } from '../../src/character/hero.js';
 
 const $ = id => document.getElementById(id), rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255), BG = '#e2e5ff', LG = 14, WALK = 1.1, NF = 16;
 const S = { act:'walk', view:'turn', eye:'ring', head:'sketch', sole:'none', h:.75 };
@@ -29,7 +29,26 @@ function stairScene() { const tag = a => a.map(it => ({ ...it, theme:'arch', see
   for (let i = 0; i < NS; i++) { const x0 = 2-(i+1)*RUN, x1 = 2-i*RUN, z1 = LG+(i+1)*RUN; st.push({ kind:'box', part:'deck', b:{ x0, x1, y0:0, y1:1, z0:LG-.01, z1 } }); for (const y0 of [0, 1-rt]) st.push({ kind:'box', part:'rail', b:{ x0, x1, y0, y1:y0+rt, z0:z1, z1:z1+rh } }); }
   return meshOf([...tag(build({ theme:'arch', H:LG, cells:cells([1, 2, 3, 4]), axis:'x' }, { period:2 })), ...tag(build({ theme:'arch', H:LG+1, cells:cells([-1, 0]), axis:'x' }, { period:2 })), ...tag(st)], { chips:1 }); }
 const surf = s => s < 0 ? 0 : s >= 1 ? 1 : (Math.floor(s*NS+1e-9)+1)*RUN, rootZ = s => Math.min(1, Math.max(0, s+RUN/2));   // 床の高さ(段々)と、人物を置く高さ(段の真ん中を結んだ線)
-function useScene(k) { if (scene === k) return; scene = k; if (k === 'stairs') { R.setLight([1.5, .5, -2], 7); R.shadow([{ mesh:M.stairs, off:[0, 0, -LG] }]); } else { R.setLight([1.5, 1.5, -2], 6); R.shadow([{ mesh:M.bridge, off:[0, 0, -LG] }]); } }
+function useScene(k) { if (scene === k) return; scene = k; if (k === 'ring') { R.setLight([1.5, 1.5, -2], 6); R.shadow([{ mesh:M.bridge, off:[0, 0, -LG] }]); } else { R.setLight([1.5, .5, -2], 7); R.shadow([{ mesh:M[k], off:[0, 0, -LG] }]); sim = null; } }
+// ---- 跳ぶ・落ちる ---- 歩く → 跳ぶ(ため → 宙)→ 着地 → 歩く / 歩く → 端から落ちる → 着地 → 歩く。−x の向きへ進む
+const roadScene = chunks => meshOf(chunks.flatMap(([xs, z]) => build({ theme:'arch', H:LG+z, cells:xs.map(x => ({ x, y:0 })), axis:'x' }, { period:2 })).map(it => ({ ...it, theme:'arch', seed:0 })), { chips:1 });
+const GRAV = 7, JUMP_V = 2.5, JUMP_VX = 1.9, DROP_VX = .7, X0 = 4.75, lvl = (k, x) => k === 'drop' && x >= 3 ? 1 : 0;   // 重さ、跳び上がる速さ、宙での進む速さ(マス/秒)
+let sim = null;
+function simStep(k, dt) { const h = S.h; if (!sim || sim.k !== k) sim = { k, mode:'walk', tm:0, x:X0, z:lvl(k, X0), vz:0, ph:0, camZ:lvl(k, X0), o:{} };
+  const m = sim; m.tm += dt; let sp = 0, o = { amp:1 };
+  if (m.mode === 'walk') { sp = 1; if (k === 'jump' && m.x < 3.3 && m.x > 3.1) { m.mode = 'pre'; m.tm = 0; } else if (k === 'drop' && m.x < 2.97 && m.z > .5) { m.mode = 'air'; m.tm = 0; m.vz = 0; } else if (m.x < -.75) { sim = null; return simStep(k, 0); } }
+  else if (m.mode === 'pre') { o = heroJump(m.tm); sp = o.speed; if (m.tm >= JUMP_T) { m.mode = 'air'; m.tm = 0; m.vz = JUMP_V; } }
+  if (m.mode === 'air') { const a = smooth(m.tm/(k === 'jump' ? .07 : .12)); m.vz -= GRAV*dt; m.z += m.vz*dt; m.x -= (k === 'jump' ? JUMP_VX : DROP_VX)*dt; o = { crouch:k === 'jump' ? 1-a : 0, air:a, vz:Math.max(-1, Math.min(1, m.vz/1.6)), amp:k === 'jump' ? 0 : 1-a };
+    const gz = lvl(k, m.x), over = k === 'jump' && m.x < 3 && m.x > 2; if (m.vz < 0 && m.z <= gz && !over) { m.z = gz; m.mode = 'land'; m.tm = 0; } }
+  else if (m.mode === 'land') { o = heroLand(m.tm); sp = o.speed; if (m.tm >= LAND_T) m.mode = 'walk'; }
+  m.x -= WALK*sp*dt; m.ph += WALK*sp*dt/(STEP*h); m.o = o; m.camZ += ((m.mode === 'air' && k === 'jump' ? m.camZ : m.z)-m.camZ)*Math.min(1, dt*5); return m; }
+function drawChain(k, t, dt) { const h = S.h, m = simStep(k, dt), O = [0, 0, -LG], land = [{ mesh:M[k], off:O, texO:O }], me = [{ mesh:M.me, off:[m.x, .5, m.z], rot:[-1, 0] }];
+  M.me = R.mesh(heroBake(parts, heroPose({ phase:m.ph-Math.floor(m.ph), t, ...m.o }), h), M.me);
+  // 大きい絵:人物を追う(横だけ。跳ぶ高さは追わない)
+  shoot('big', [...land, ...me], (W, H) => { const D = 3.1*Math.max(1, .95*H/W*.8)*h, c = Math.cos(pitch), tg = [m.x, .5, m.camZ+(m.z-m.camZ)*.5+.5*h]; return { vp:perspVP([tg[0]+Math.cos(yaw)*c*D, tg[1]+Math.sin(yaw)*c*D, tg[2]+Math.sin(pitch)*D], tg, 24, W/H, .1, 60, true) }; });
+  shoot('box', [land, me], (W, H) => { const sc = Math.min(W/(7.3*K), H/5.6); return { vp:orthoVP(sc, W/2-1.3*sc, 2.1*sc, W, H) }; });
+  const cam = k === 'jump' ? { eye:[3.6, 3.1, 1.7], tg:[2.45, .5, .35], clip:[1.2, 3.8, 0, 1] } : { eye:[1.5, 3.2, 1.9], tg:[2.7, .5, .6], clip:[1.6, 4, 0, 1] };
+  shoot('cam', [...land, ...me], (W, H) => ({ vp:perspVP(cam.eye, cam.tg, 52, W/H, .1, 60, true), clear:[1,1,1,1], clip:cam.clip, fade:.9, look:{ ...LOOK, bg:[1,1,1] } })); }
 function drawStairs(t, dt) { const h = S.h, runH = RUN/h;
   // 大きい絵:登り続ける。速さは、斜めに進む速さが歩きと同じ
   stX += dt*WALK*SQ; const XH = stX/h, n = Math.floor(XH/runH), pose = heroPose({ phase:climbPhase(stX, RUN), t, climb:1, run:runH, ground:dx => (Math.floor((XH+dx)/runH+1e-9)+1)*runH-(XH+runH/2) });
@@ -51,7 +70,7 @@ function shoot(id, list, f) { const c = $(id), d = Math.min(devicePixelRatio || 
   if (glc.width < w || glc.height < h) { glc.width = Math.max(glc.width, w); glc.height = Math.max(glc.height, h); } const o = f(W, H), x = c.getContext('2d'); (Array.isArray(list[0]) ? list : [list]).forEach((l, i) => R.draw(l, { viewport:[0, 0, w, h], clear:[...LOOK.bg, 1], look:LOOK, ...o, keep:i > 0 })); x.drawImage(glc, 0, glc.height-h, w, h, 0, 0, w, h); }
 
 function frame(now) { const dt = Math.min(.1, (now-prev)/1000 || 0); prev = now; draw(now/1000, dt); if (!freeze) requestAnimationFrame(frame); }
-function draw(t, dt) { useScene(S.act === 'stairs' ? 'stairs' : 'ring'); if (S.act === 'stairs') { if (S.view === 'turn' && !matchMedia('(prefers-reduced-motion:reduce)').matches) yaw += dt*.6; amp = 1; return drawStairs(t, dt); }
+function draw(t, dt) { const sc = ['stairs', 'jump', 'drop'].includes(S.act) ? S.act : 'ring'; useScene(sc); if (sc !== 'ring') { if (S.view === 'turn' && !matchMedia('(prefers-reduced-motion:reduce)').matches) yaw += dt*.6; amp = 1; return sc === 'stairs' ? drawStairs(t, dt) : drawChain(sc, t, dt); }
   const go = S.act === 'stand' ? 0 : 1; amp += (go-amp)*Math.min(1, dt*7); if (Math.abs(go-amp) < .01) amp = go; dist += dt*WALK*amp; const wantLook = S.act === 'look' && (t%4) > 1 && (t%4) < 3 ? .95 : 0; lookA += (wantLook-lookA)*Math.min(1, dt*8);
   if (S.view === 'turn' && !matchMedia('(prefers-reduced-motion:reduce)').matches) yaw += dt*.6;
   const pose = heroPose({ phase:walkPhase(dist, S.h), amp, t, look:lookA }); M.big = R.mesh(heroBake(parts, pose, 1), M.big); M.me = R.mesh(heroBake(parts, pose, S.h), M.me);
@@ -68,6 +87,6 @@ try { R = createRenderer(glc); if (!R) throw new Error('WebGL2 が使えませ�
   Object.assign(THEMES.arch.col, { walk:'#ffffff', cap:'#ecaf99', side:'#ecaf99', sideD:'#76575a', rail:'#ecaf99', railD:'#76575a' }); THEMES.arch.ins = .0625; THEMES.arch.rh = .1875; THEMES.arch.rt = .0625; const an = -34*Math.PI/180; SUN[0] = .76*Math.cos(an); SUN[1] = .76*Math.sin(an); R.setSun(); R.setLight([1.5, 1.5, -2], 6);
   const DIR = (a, b) => b[0] > a[0] ? 'px' : b[0] < a[0] ? 'nx' : b[1] > a[1] ? 'py' : 'ny', items = CELLS.flatMap((c, i) => build({ theme:'arch', H:LG, cells:[{ x:c[0], y:c[1] }], links:[DIR(c, CELLS[(i+7)%8]), DIR(c, CELLS[(i+1)%8])] }, { period:2 })).map(it => ({ ...it, theme:'arch', seed:0 }));
   M.bridge = R.mesh(meshOf(items, { chips:1 })); { const o = [], c = rgb('#ffffff'), m = 48; for (let i = 0; i < m; i++) for (const p of [[0,0], [i/m], [(i+1)/m]]) { const a = (p[0] || 0)*Math.PI*2, r = p.length > 1 ? 0 : .46; o.push(Math.cos(a)*r, Math.sin(a)*r, -.002, 0, 0, 1, ...c, 0, 0, 5); } M.disc = R.mesh(new Float32Array(o)); }
-  M.stairs = R.mesh(stairScene()); sync(); rebuild(); requestAnimationFrame(frame);
-  window.__hero = { ready:true, still(o) { freeze = true; Object.assign(S, o.set || {}); rebuild(); sync(); if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.phase !== undefined) dist = o.phase*.92*S.h+(o.base || 0); amp = S.act === 'stand' ? 0 : 1; lookA = o.look || 0; S.view = ''; if (o.stX !== undefined) stX = o.stX; if (o.stS !== undefined) stS = o.stS; draw(o.t || 1, 0); }, tris:() => M.me.n/3 };
+  M.stairs = R.mesh(stairScene()); M.jump = R.mesh(roadScene([[[3, 4, 5], 0], [[-1, 0, 1], 0]])); M.drop = R.mesh(roadScene([[[3, 4, 5], 1], [[-1, 0, 1, 2], 0]])); sync(); rebuild(); requestAnimationFrame(frame);
+  window.__hero = { ready:true, still(o) { freeze = true; Object.assign(S, o.set || {}); rebuild(); sync(); if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.phase !== undefined) dist = o.phase*.92*S.h+(o.base || 0); amp = S.act === 'stand' ? 0 : 1; lookA = o.look || 0; S.view = ''; if (o.stX !== undefined) stX = o.stX; if (o.stS !== undefined) stS = o.stS; if (o.simT !== undefined) { sim = null; scene = ''; useScene(S.act); for (let i = 0; i < o.simT*120; i++) simStep(S.act, 1/120); } draw(o.t || 1, 0); }, tris:() => M.me.n/3 };
 } catch (e) { $('msg').textContent = 'この端末では表示できません:'+e.message; $('msg').hidden = false; console.error(e.message); }

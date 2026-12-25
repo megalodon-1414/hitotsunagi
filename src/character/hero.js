@@ -2,7 +2,7 @@
 //   heroParts(opt)            部品ごとの頂点(mesh.js と同じ並び)。opt は下の HERO を上書きするもの
 //   heroPose({ ... })         その瞬間の、部品ごとの姿勢
 //   heroBake(parts, pose, h)  姿勢を付けて1つの頂点の列にする(R.mesh に渡す)。h は背の高さ(マス)
-//   動き:立つ、歩く、横を見る、階段を登る(heroPose の climb)
+//   動き:立つ、歩く、横を見る、階段を登る(climb)、跳ぶ・落ちる・着地(crouch・air・vz と、heroJump・heroLand)
 //   heroWalkFrames(opt, h, n) 歩き1周ぶんを n 枚に焼く。遊べる版では、進んだ距離から walkFrame() で1枚選んで描く(1人につき描く回数は1回、毎コマの計算なし)
 // 向き:前は +x、上は +z。箱庭でも映像でも、本人の右手は +y の側に見える。足元が原点。寸法は、背の高さを 1 としたもの
 import { STRIDE } from '../bridge/mesh.js';
@@ -81,7 +81,10 @@ const about = (x, y, z, M) => all(T(x, y, z), M, T(-x, -y, -z));   // (x,y,z) �
 // 階段を登る:climb 登る動きの強さ(0 歩く 〜 1 登る。間の値で、歩きから滑らかに移る)、run 1段の奥行き(背の高さを 1 として。1歩で2段進む)、
 //   ground(dx) 床の高さ。人物から前へ dx の所の床が、人物の足元(置く高さ)よりどれだけ高いか(背の高さを 1 として)。足は、この床の上に着く。渡さなければ平ら
 //   人物を置く高さは、呼ぶ側が決める(段の真ん中を結んだ斜めの線に沿わせると、体が滑らかに上がる)。phase は climbPhase() で出すと、足が段の真ん中に着く
-export function heroPose({ phase = 0, amp = 1, t = 0, look = 0, nod = 0, climb = 0, run = 1/6, ground = null } = {}) { const w = Math.PI*2, S = Math.sin, Cc = Math.cos, id = 1-amp, breath = S(t*2.1)*id, P = {}, cl = climb*amp, g = ground || (() => 0);
+// 跳ぶ・落ちる・着地:crouch しゃがみ(0〜1。跳ぶ前のため、着地の衝撃)、air 宙にいる(0〜1)、vz 宙での上下(+1 上がっている 〜 −1 落ちている)。
+//   高さそのもの(放物線)は、呼ぶ側が人物を置く高さで決める。時間ごとの値は heroJump(t)・heroLand(t) が出す。落ちている間は air:1, vz:-1
+export function heroPose({ phase = 0, amp = 1, t = 0, look = 0, nod = 0, climb = 0, run = 1/6, ground = null, crouch = 0, air = 0, vz = 0 } = {}) { const w = Math.PI*2, S = Math.sin, Cc = Math.cos, id = 1-amp, breath = S(t*2.1)*id, P = {}, cl = climb*amp, g = ground || (() => 0);
+  const up = air*Math.max(0, vz), dn = air*Math.max(0, -vz), back = -.06*cl, mixM = (A, B, k) => A.map((v, i) => v+(B[i]-v)*k);   // back:登るときは、体を足より少し後ろに置く
   const foot = (ph, s) => { ph = ((ph%1)+1)%1; let x, z = 0, pitch; const A = lerp(STEP/4, run, climb);                // 着いている間(前半)は、床に対して止まって見える速さで後ろへ。後半は持ち上げて前へ
     if (ph < .5) { const k = ph*2; x = lerp(A, -A, k); pitch = (-.38*(1-smooth(k/.22))+.42*smooth((k-.72)/.28))*(1-.85*cl); z = g(x*amp); }   // 着いている足は、その場所の床の高さ
     else { const k = (ph-.5)*2, Aa = A*amp, x0 = -Aa-2*Aa*k, x1 = Aa+2*Aa*(1-k), z0 = g(x0), z1 = g(x1);   // 離れた所と、次に着く所(どちらも、いまの人物から見た場所)
@@ -90,16 +93,19 @@ export function heroPose({ phase = 0, amp = 1, t = 0, look = 0, nod = 0, climb =
       const xc = lerp(x0, x1, smooth((k-.2)/.8)), zc = lerp(z0, z1, smooth(k*1.1))+S(Math.PI*k)*.03, xs = xc-.05+.11;
       x = lerp(lerp(-A, A, smooth(k))*amp, xc, cl)/(amp || 1); z = lerp(S(Math.PI*Math.pow(k, .85))*.085*amp, Math.max(zc, g(xs)+.012), cl); }
     x -= .05*cl/(amp || 1);   // 階段では、足を少し後ろへ引いて着く(つま先を段の奥の角に合わせ、かかとを少しはみ出させる)
-    const px = pitch > 0 ? .1 : -.06; return all(T((x)*amp-.012*id, s*lerp(.085, .072, amp), z), RZ(s*lerp(.3, .12, amp)), about(px, 0, 0, RY(pitch*amp))); };   // 着く時はかかと、離れる時はつま先を軸に
+    const px = pitch > 0 ? .1 : -.06; const base = all(T((x)*amp-.012*id, s*(lerp(.085, .072, amp)+.02*crouch), z), RZ(s*lerp(.3, .12, amp)), about(px, 0, 0, RY(pitch*amp))); if (air <= 0) return base;
+    // 宙:上がるときは、片足を前に上げ、もう片足を後ろへ流す。落ちるときは、両足を下げて、ばたばたさせる
+    const wig = S(t*13+s*1.6)*dn, fx = (s > 0 ? .04 : -.075)*up+(-.02+wig*.035)*dn, fz = (s > 0 ? .045 : -.03)*up-.025*dn, fp = (s > 0 ? .3 : .6)*up+(.4+wig*.25)*dn;
+    return mixM(base, all(T(fx, s*(.08+.03*dn), fz), RZ(s*.2), RY(fp)), air); };   // 着く時はかかと、離れる時はつま先を軸に
   P.footR = foot(phase, 1); P.footL = foot(phase+.5, -1);
   const bob = -Cc(phase*2*w-.5*cl)*(.02+.012*cl)*amp+.03*cl, sway = S(phase*w)*amp;                                      // 体:1歩ごとに上下し、着いている足の側へ寄る
-  const root = all(T(0, sway*.014, bob+breath*.004), RX(-sway*.05), RY(.07*amp+.13*cl)), sq = 1+(-Cc(phase*2*w+.5))*.03*amp+breath*.012;
+  const root = all(T(back, sway*.014, bob+breath*.004-.075*crouch), RX(-sway*.05), RY(.07*amp+.13*cl+.1*crouch-.06*up)), sq = (1+(-Cc(phase*2*w+.5))*.03*amp+breath*.012)*(1-.2*crouch+.13*up+.05*dn);   // しゃがむと、つぶれて太る。上がるときは、伸びる
   P.body = all(root, T(0, 0, .21), RZ(-Cc(phase*w)*.18*amp), SC(1/Math.sqrt(sq), 1/Math.sqrt(sq), sq), T(0, 0, -.21));
-  const lag = -Cc(phase*2*w-.75)*.017*amp, hd = all(T(.012*amp+.05*cl, sway*.02, lag+breath*.007), about(0, 0, .56, all(RZ(look+Cc(phase*w)*.05*amp), RX(sway*.045), RY(nod-.09*cl+S(phase*2*w-.6)*.045*amp+breath*.012))));   // 頭:体より少し遅れて付いてくる
+  const lag = -Cc(phase*2*w-.75)*.017*amp, hd = all(T(.012*amp+.05*cl+back, sway*.02, lag+breath*.007-.13*crouch-.025*up+.03*dn), about(0, 0, .56, all(RZ(look+Cc(phase*w)*.05*amp), RX(sway*.045), RY(nod-.09*cl+.2*crouch-.1*up+.1*dn+S(phase*2*w-.6)*.045*amp+breath*.012))));   // 頭:体より少し遅れて付いてくる
   P.head = hd; const bt = ((t+1.1)%3.7)/.24, blink = bt < 1 ? S(bt*Math.PI) : 0;                  // まばたき:ひさしが下がり、目が細くなる
-  P.visor = all(hd, T(0, 0, -blink*.07)); P.eye = all(hd, about(0, 0, EYE_Z-EYE_R, SC(1, 1, 1-blink*.4)));   // 目は、下の端を支えに、ひさしが下がった分だけつぶれる(ひさしの上へ、はみ出さない)。ひさしは傾けない(顔との間にすき間が開いて、上から目の縁が見えるので)
-  const arm = (ph, s) => { const q = Cc(ph*w)*amp; return all(T(q*(.15-.03*cl)+.012+.03*cl, s*(.2-.03*Math.abs(q)), .355+.05*cl+q*(.018+.07*cl)+Math.abs(q)*.022+bob*.6+S(t*2.1-.5)*.007*id), RX(-s*.12), RY(-q*.75), RZ(-s*.15)); };   // 手:足と逆に振る
-  P.handR = arm(phase+.5, 1); P.handL = arm(phase, -1); P.blob = all(T(0, sway*.01, 0), SC((1+.12*amp)*(1-cl), 1-cl, 1)); return P; }   // 足元の影は、階段では出さない(段に合わないので)
+  const lid = Math.max(blink*(1-air), crouch*.5); P.visor = all(hd, T(0, 0, -lid*.07+.014*dn)); P.eye = all(hd, about(0, 0, EYE_Z, SC(1, 1+.07*dn, 1+.07*dn)), about(0, 0, EYE_Z-EYE_R, SC(1, 1, 1-lid*.4)));   // しゃがむと目を細める。落ちるときは、ひさしが少し上がって目が大きくなる   // 目は、下の端を支えに、ひさしが下がった分だけつぶれる(ひさしの上へ、はみ出さない)。ひさしは傾けない(顔との間にすき間が開いて、上から目の縁が見えるので)
+  const arm = (ph, s) => { const q = Cc(ph*w)*amp; const fl = S(t*16+s*1.3)*dn; return all(T(q*(.15-.03*cl)+.012+.03*cl+back-.1*crouch+.04*up+fl*.015, s*(.2-.03*Math.abs(q)+.03*crouch+.02*up+.08*dn), .355+.05*cl-.115*crouch+.15*up+.25*dn+fl*.02+q*(.018+.07*cl)+Math.abs(q)*.022+bob*.6+S(t*2.1-.5)*.007*id), RX(-s*.12), RY(-q*.75), RZ(-s*.15)); };   // 手:足と逆に振る
+  P.handR = arm(phase+.5, 1); P.handL = arm(phase, -1); P.blob = all(T(0, sway*.01, 0), SC((1+.12*amp)*(1-cl)*(1-air), (1-cl)*(1-air), 1)); return P; }   // 足元の影は、階段と宙では出さない
 
 export function heroBake(parts, pose, h = 1) { let n = 0; for (const k in parts) n += parts[k].length; const o = new Float32Array(n); let q = 0;
   for (const k in parts) { const d = parts[k], m = pose[k]; for (let i = 0; i < d.length; i += STRIDE, q += STRIDE) { const x = d[i], y = d[i+1], z = d[i+2], a = d[i+3], b = d[i+4], c = d[i+5];
@@ -109,3 +115,8 @@ export function heroWalkFrames(opt = {}, h = .7, n = 16) { const parts = heroPar
 export const walkPhase = (dist, h = .7) => { const p = dist/(STEP*h); return p-Math.floor(p); }, walkFrame = (dist, h = .7, n = 16) => Math.floor(walkPhase(dist, h)*n) % n;   // 進んだ距離(マス)→ 歩きの進み。速さが変わっても足が滑らない
 // 階段:段の始まりから水平に進んだ距離 x と、1段の奥行き run(同じ単位)→ 歩きの進み。足が、段の真ん中に着く(1歩で2段、1周で4段)
 export const climbPhase = (x, run) => { const p = (x/run-.5)/4; return p-Math.floor(p); };
+// 跳ぶ:t は、ためを始めてからの秒。JUMP_T で地面を離れる(そこから先の高さは、呼ぶ側が放物線で決め、vz を渡す)。speed は、進む速さの倍率
+export const JUMP_T = .22, LAND_T = .5;
+export function heroJump(t) { if (t < JUMP_T) return { crouch:smooth(t/.14), air:0, vz:0, amp:1-smooth(t/.1), speed:1-.6*smooth(t/.14) }; const k = smooth((t-JUMP_T)/.07); return { crouch:1-k, air:k, vz:1, amp:0, speed:1 }; }
+// 着地:t は、足が着いてからの秒。深くしゃがんで、起き上がり、歩きへ戻る。LAND_T で終わり
+export function heroLand(t) { return { crouch:t < .07 ? smooth(t/.07) : 1-smooth((t-.07)/.3), air:1-smooth(t/.05), vz:-1, amp:smooth((t-.2)/.28), speed:smooth((t-.1)/.35) }; }
