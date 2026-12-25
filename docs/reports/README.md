@@ -28,6 +28,7 @@
 | `design` | ゲームデザインと接続表。司令塔を兼ねる(`handoff/design.md`) | `spec/`、`plan.md`、`backlog.md` |
 | `look` | 見た目(claude.ai) | `spec/screen.md`、アートスタイル |
 | `research` | 調べもの(claude.ai) | `research/` |
+| `hero` | 主人公のモデルと動き(claude.ai。2026-12-26〜) | `src/character/`、`prototypes/hero/` |
 | `task-…` | `plan.md` の作業(Claude Code)。例:`task-1` は試-1 | `src/`、`tools/` など、作業に書いてある所 |
 
 ## ひな形
