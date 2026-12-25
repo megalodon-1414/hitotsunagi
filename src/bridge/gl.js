@@ -86,8 +86,9 @@ precision highp float; void main() {}`;
 export function orthoVP(s, tx, ty, W, H) { const ax = 2*K*s/W, ay = s/H, R = 60;
   return new Float32Array([ax, -ay, -1/R, 0,  -ax, -ay, -1/R, 0,  0, 2*ay, -1/R, 0,  2*tx/W-1, 1-2*ty/H, 0, 1]); }
 // 映像のカメラ:eye から target を見る。fov は縦の画角(度)
-export function perspVP(eye, target, fov, aspect, near = .1, far = 60) { const nm = a => { const l = Math.hypot(...a); return a.map(v => v/l); }, cr = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]], d = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-  const f = nm([0,1,2].map(i => target[i]-eye[i])), r = nm(cr(f, [0,0,1])), u = cr(r, f), t = 1/Math.tan(fov*Math.PI/360), A = (far+near)/(near-far), B = 2*far*near/(near-far);
+// flip:true は、左右を箱庭の見え方に合わせる(箱庭は x が右下、y が左下。そのままだと鏡写しになる)
+export function perspVP(eye, target, fov, aspect, near = .1, far = 60, flip = false) { const nm = a => { const l = Math.hypot(...a); return a.map(v => v/l); }, cr = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]], d = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const f = nm([0,1,2].map(i => target[i]-eye[i])), r0 = nm(cr(f, [0,0,1])), u = cr(r0, f), r = flip ? r0.map(v => -v) : r0, t = 1/Math.tan(fov*Math.PI/360), A = (far+near)/(near-far), B = 2*far*near/(near-far);
   const V = [r[0], u[0], -f[0], 0,  r[1], u[1], -f[1], 0,  r[2], u[2], -f[2], 0,  -d(r, eye), -d(u, eye), d(f, eye), 1], Pm = [t/aspect, 0, 0, 0,  0, t, 0, 0,  0, 0, A, -1,  0, 0, B, 0], o = new Float32Array(16);
   for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let v = 0; for (let k = 0; k < 4; k++) v += Pm[k*4+rr]*V[c*4+k]; o[c*4+rr] = v; } return o; }
 
