@@ -4,7 +4,7 @@
 //   const m = R.mesh(Float32Array)            // mesh.js の頂点
 //   R.shadow(list)                            // 影の地図を作り直す。list:[{ mesh, off, rot }]
 //   R.draw(list, { vp, viewport:[x,y,w,h], clear:[r,g,b,a], clip:[x0,x1,y0,y1], fade 範囲の外で白へ溶ける幅, look })   // list:[{ mesh, off, texO, rot }]
-//   look:{ strength [石, 金属] 模様の強さ, texScale [石, 金属] 模様1枚が占めるマス, bump 凹凸の強さ, shadow 影の濃さ, shadowCol [r,g,b], soft 影の縁のぼかし, noise 面のノイズの強さ, noiseScale その大きさ }
+//   look:{ strength [石, 金属] 模様の強さ, texScale [石, 金属] 模様1枚が占めるマス, bump 凹凸の強さ, shadow 影の濃さ, shadowCol [r,g,b], shadowWalk 歩く面に落ちる影の濃さ, soft 影の縁のぼかし, dither 縁を粒でぼかすか, grain 粒のノイズの強さ, grainSize 粒の大きさ(画素), grainDark 暗い所に寄せる度合い }
 //   R.setSun()                                // paint.js の SUN を書き換えた後に呼ぶ
 // 模様は「場所の座標」から決める(面の向きごとに別の方向から当てる)。式は paint.js の 2D の貼り方と同じなので、2D で描いた足と模様が繋がる。
 import { K } from '../camera-space/base.js';
@@ -20,22 +20,26 @@ void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uR
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 vW, vT, vN, vC, vM; in vec4 vL; out vec4 o;
-uniform sampler2D uStone, uStoneN, uMetal, uNoise; uniform sampler2DShadow uSh;
-uniform float uBump, uShadow, uUseClip, uFade, uNoiseStr, uNoiseScl, uSoft; uniform vec2 uStr, uScl; uniform vec3 uShCol, uSun; uniform vec4 uClip;
+uniform sampler2D uStone, uStoneN, uMetal; uniform sampler2DShadow uSh;
+uniform float uBump, uShadow, uShadowWalk, uUseClip, uFade, uGrain, uGrainSize, uGrainDark, uDither, uSoft; uniform vec2 uStr, uScl; uniform vec3 uShCol, uSun; uniform vec4 uClip;
 vec2 tri(vec3 a, float sc, out vec3 T, out vec3 B) {                                         // 面の向きごとに、別の方向から模様を当てる(2D の貼り方と同じ式)
   if (a.x > a.y && a.x > a.z) { T = vec3(0., -1., 0.); B = vec3(0., 0., 1.); return vec2(.37-vT.y/sc, -vT.z/sc); }
   if (a.y > a.z) { T = vec3(1., 0., 0.); B = vec3(0., 0., 1.); return vec2(vT.x/sc-.71, -vT.z/sc); }
   T = vec3(1., 0., 0.); B = vec3(0., -1., 0.); return vec2(vT.x/sc, vT.y/sc); }
-void main() { float fade = 0.;
+float hash(vec2 p) { p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+void main() { float fade = 0.; vec2 gc = floor(gl_FragCoord.xy/uGrainSize);   // gc:粒のます目(画面に固定)
   if (uUseClip > .5) { float d = max(max(uClip.x-vW.x, vW.x-uClip.y), max(uClip.z-vW.y, vW.y-uClip.w)); if (d > uFade) discard; if (uFade > 0.) fade = smoothstep(0., uFade, d); }   // 映像:範囲の外は切り落とす。少し外までは、色を白へ寄せて溶かす(透けさせない)
   vec3 n = normalize(vN), a = abs(n), col = vC, T, B; float lit = dot(n, uSun);
   if (vM.z > .5) col *= .82+.24*smoothstep(-.1, .5, lit);                                  // 人物など:光で丸く塗る
   else if (vM.x > .5) { bool stone = vM.x < 1.5; float st = (stone ? uStr.x : uStr.y)*vM.y; vec2 uv = tri(a, stone ? uScl.x : uScl.y, T, B);
     if (stone) { col *= mix(1., texture(uStone, uv).r, st); vec3 t = texture(uStoneN, uv).xyz*2.-1.; vec3 nn = normalize(T*t.x+B*t.y+n*t.z); col *= 1.+uBump*vM.y*(dot(nn, uSun)-lit); }
-    else col *= mix(1., texture(uMetal, uv).r, st);
-    if (uNoiseStr > 0.) col *= mix(1., texture(uNoise, tri(a, uNoiseScl, T, B)).r, uNoiseStr*vM.y); }
+    else col *= mix(1., texture(uMetal, uv).r, st); }
   if (lit > .01) { vec3 p = vL.xyz*.5+.5; float s = 0.; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += texture(uSh, vec3(p.xy+vec2(float(i), float(j))*uSoft/1024., p.z-.0025-uSoft*.0006));
-    col = mix(col, uShCol, uShadow*(1.-s/9.)); }                                             // 光が当たる面にだけ、落ちる影。uSoft で縁をぼかす
+    s /= 9.; if (uDither > .5) s = step(hash(gc+7.3), s);                                   // 影の縁を、なめらかにではなく粒でぼかす
+    bool walk = a.z > .5 && vM.x > .5 && vM.y < .01;                                         // 歩く面(道の上の面)は、影の濃さを別に決める
+    col = mix(col, uShCol, (walk ? uShadowWalk : uShadow)*(1.-s)); }                         // 光が当たる面にだけ、落ちる影。uSoft で縁をぼかす
+  if (uGrain > 0. && (vM.x > .5 || vM.z > .5)) { float g = hash(gc)+hash(gc+31.7)-1., lum = dot(col, vec3(.3, .59, .11));   // 粒のノイズ(立体にだけ。水面にはかけない)。暗い所ほど強くもできる
+    col += g*uGrain*mix(1., 2.*(1.-lum), uGrainDark); }
   o = vec4(mix(col, vec3(1.), fade), 1.); }`;
 const DVS = `#version 300 es
 in vec3 aPos; uniform mat4 uLight; uniform vec3 uOff; uniform vec2 uRot;
@@ -80,7 +84,7 @@ export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', 
     draw(list, o) { const [x, y, w, h] = o.viewport, L = o.look; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, y, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y, w, h); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
       gl.clearColor(...(o.clear || [0,0,0,0])); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(main.p); const u = main.u; gl.uniformMatrix4fv(u.uVP, false, o.vp); gl.uniformMatrix4fv(u.uLight, false, light); gl.uniform3fv(u.uSun, sun);
-      gl.uniform2fv(u.uScl, L.texScale); gl.uniform2fv(u.uStr, L.strength); gl.uniform1f(u.uBump, L.bump); gl.uniform1f(u.uSoft, L.soft || 0); gl.uniform1f(u.uFade, o.fade || 0); gl.uniform1f(u.uNoiseStr, tex.noise ? (L.noise || 0) : 0); gl.uniform1f(u.uNoiseScl, L.noiseScale || 1); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
+      gl.uniform2fv(u.uScl, L.texScale); gl.uniform2fv(u.uStr, L.strength); gl.uniform1f(u.uBump, L.bump); gl.uniform1f(u.uSoft, L.soft || 0); gl.uniform1f(u.uFade, o.fade || 0); gl.uniform1f(u.uShadowWalk, L.shadowWalk === undefined ? L.shadow : L.shadowWalk); gl.uniform1f(u.uGrain, L.grain || 0); gl.uniform1f(u.uGrainSize, Math.max(1, L.grainSize || 1)); gl.uniform1f(u.uGrainDark, L.grainDark || 0); gl.uniform1f(u.uDither, L.dither ? 1 : 0); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
       gl.uniform1f(u.uUseClip, o.clip ? 1 : 0); if (o.clip) gl.uniform4fv(u.uClip, o.clip);
-      for (const [i, name, t] of [[0,'uStone',tex.stone || white],[1,'uStoneN',tex.stoneN || flat],[2,'uMetal',tex.metal || white],[3,'uSh',shTex],[4,'uNoise',tex.noise || white]]) { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); }
+      for (const [i, name, t] of [[0,'uStone',tex.stone || white],[1,'uStoneN',tex.stoneN || flat],[2,'uMetal',tex.metal || white],[3,'uSh',shTex]]) { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); }
       each(list, main, it => gl.uniform3fv(u.uTexO, it.texO || it.off || [0,0,0])); gl.disable(gl.SCISSOR_TEST); } }; }

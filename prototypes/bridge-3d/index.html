@@ -53,19 +53,20 @@ const $ = id => document.getElementById(id), cv = $('box'), g = cv.getContext('2
 const glc = document.createElement('canvas'); let R = null; try { R = createRenderer(glc); } catch (e) { console.warn('3D の準備に失敗:', e.message); }
 const S = { joined:false, axis:'y' };   // 見た目ではない状態
 // 見た目の設定(書き出す対象)。どれも仮の値
-const theme0 = t => ({ walk:THEMES[t].col.walk, cap:THEMES[t].col.cap, side:THEMES[t].col.side, rail:THEMES[t].col.rail, strength:.6, texScale:2 });
-const DEF = () => ({ mode:R ? 'B' : 'A', H:1.5, arch:theme0('arch'), girder:theme0('girder'), dark:.81, bump:.6, water:'#b4cdcd', fixed:'world',
-  shadow:{ color:'#1c2642', alpha:.42, len:.71, angle:0, soft:0 }, noise:{ screen:'paper', screenStr:.55, face:'none', faceStr:.5, faceScale:1 },
+// 既定の値:ユーザーが 2026-12-25 に書き出した設定(「例えばこんな感じ」)。陰の面・歩く面の影・粒は、その後に足した項目(仮の値)
+const DEF = () => ({ mode:R ? 'C' : 'A', H:3.75, arch:{ walk:'#ffffff', cap:'#ecaf99', side:'#ecaf99', rail:'#ecaf99', strength:.35, texScale:1 }, girder:{ walk:'#f2f1ec', cap:'#dfe2e0', side:'#b8c2c1', rail:'#c0563c', strength:.6, texScale:2 },
+  shade:{ color:'#000000', amount:.5 }, bump:.35, water:'#e2e5ff', fixed:'world',
+  shadow:{ color:'#00b3b0', alpha:.46, walk:.2, len:.76, angle:11, soft:0, dither:false }, noise:{ grain:.12, grainSize:1, grainDark:.5, screen:'none', screenStr:.55 },
   tone:{ sat:1, bright:1, contrast:1 }, video:{ fov:64, fade:.5 } });
-const BASE = JSON.parse(JSON.stringify({ arch:theme0('arch'), girder:theme0('girder') })); let L = DEF();
-const NOISES = [['none','なし'],['paper','紙'],['grain','ざらつき'],['speckle','かすれ粒'],['halftone','網点'],['hatch','ハッチ'],['laid','紙のすじ']];
+let L = DEF();
+const NOISES = [['none','なし'],['paper','紙'],['grain','ざらつき'],['speckle','かすれ粒'],['halftone','網点'],['hatch','ハッチ'],['laid','紙のすじ']], YN = [[false,'なめらか'],[true,'粒']];
 const themeRows = t => [[t+'.walk','歩く面の色','color'],[t+'.cap','上の面の色','color'],[t+'.side','側面の色','color'],[t+'.rail','手すりの色','color'],[t+'.strength','模様の強さ','range',0,1,.05],[t+'.texScale','模様の大きさ','range',.5,4,.25]];
 const PANEL = [
   ['テーマ:石のアーチ橋(道)', true, themeRows('arch')],
   ['テーマ:桁橋(空間)', true, themeRows('girder')],
-  ['面の明暗と凹凸', false, [['dark','右下の面の暗さ','range',.5,1,.01],['bump','石の凹凸','range',0,1.5,.05]]],
-  ['影', true, [['shadow.color','色','color'],['shadow.alpha','濃さ','range',0,.8,.02],['shadow.len','長さ','range',.2,1.6,.01],['shadow.angle','向き','range',-40,40,1],['shadow.soft','縁のぼかし','range',0,3,.1]]],
-  ['ノイズ', true, [['noise.screen','画面全体','choice',NOISES],['noise.screenStr','画面全体の強さ','range',0,1,.05],['noise.face','面に貼る','choice',NOISES],['noise.faceStr','面の強さ','range',0,1,.05],['noise.faceScale','面の大きさ','range',.25,3,.25]]],
+  ['陰の面(右下を向く面)と凹凸', true, [['shade.color','陰の色','color'],['shade.amount','陰の濃さ','range',0,1,.01],['bump','石の凹凸','range',0,1.5,.05]]],
+  ['落ちる影', true, [['shadow.color','色','color'],['shadow.alpha','濃さ(側面・水面)','range',0,.8,.02],['shadow.walk','濃さ(歩く面)','range',0,.8,.02],['shadow.dither','縁のぼかし方','choice',YN],['shadow.len','長さ','range',.2,1.6,.01],['shadow.angle','向き','range',-40,40,1],['shadow.soft','縁のぼかし','range',0,3,.1]]],
+  ['ノイズ(立体にだけかかる粒)', true, [['noise.grain','粒の強さ','range',0,.5,.01],['noise.grainSize','粒の大きさ','range',1,4,.5],['noise.grainDark','暗い所に寄せる','range',0,1,.05],['noise.screen','画面全体(おまけ)','choice',NOISES],['noise.screenStr','画面全体の強さ','range',0,1,.05]]],
   ['色味(全体)', true, [['tone.sat','彩度','range',0,2,.05],['tone.bright','明るさ','range',.6,1.4,.02],['tone.contrast','コントラスト','range',.6,1.6,.02],['water','水面の色','color']]],
   ['映像', false, [['video.fov','画角','range',30,80,1],['video.fade','白へ溶ける幅','range',0,1.5,.05]]],
   ['形と描き方', false, [['H','橋の高さ','range',1,4,.25],['mode','箱庭の描き方','choice',[['A','A 全部2D'],['B','B 道と手すり3D、足2D'],['C','C 全部3D']]],['fixed','模様の固定','choice',[['world','ステージに固定(動くと滑る)'],['chunk','空間ごとに固定']]]]],
@@ -79,14 +80,14 @@ function buildPanel() { const root = $('panel'); root.innerHTML = ''; refresh.le
       else { const inp = document.createElement('input'), out = document.createElement('output'); inp.type = type; inp.dataset.k = k; if (type === 'range') { inp.min = a; inp.max = b; inp.step = st; } row.append(inp, out);
         const show = () => { inp.value = get(k); out.textContent = type === 'range' ? get(k) : ''; }; inp.oninput = () => { put(k, type === 'range' ? +inp.value : inp.value); out.textContent = type === 'range' ? inp.value : ''; apply(k); }; show(); refresh.push(show); } } } }
 
-const darken = (h, f) => '#'+[1,3,5].map(i => Math.round(parseInt(h.slice(i, i+2), 16)*f).toString(16).padStart(2, '0')).join('');
+const mixHex = (a, b, t) => '#'+[1,3,5].map(i => Math.round(parseInt(a.slice(i, i+2), 16)*(1-t)+parseInt(b.slice(i, i+2), 16)*t).toString(16).padStart(2, '0')).join('');
 const rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255);
 // 設定を、描画の部品に伝える。k は変わった設定の名前(なければ全部)
-function apply(k = '') { for (const t of ['arch','girder']) Object.assign(THEMES[t].col, { walk:L[t].walk, cap:L[t].cap, side:L[t].side, sideD:darken(L[t].side, L.dark), rail:L[t].rail, railD:darken(L[t].rail, L.dark) });
-  const an = (-45+L.shadow.angle)*Math.PI/180; SUN[0] = L.shadow.len*Math.cos(an); SUN[1] = L.shadow.len*Math.sin(an); if (R) { R.setSun(); R.texture('noise', L.noise.face === 'none' ? null : tex[L.noise.face].light); }
+function apply(k = '') { for (const t of ['arch','girder']) Object.assign(THEMES[t].col, { walk:L[t].walk, cap:L[t].cap, side:L[t].side, sideD:mixHex(L[t].side, L.shade.color, L.shade.amount), rail:L[t].rail, railD:mixHex(L[t].rail, L.shade.color, L.shade.amount) });
+  const an = (-45+L.shadow.angle)*Math.PI/180; SUN[0] = L.shadow.len*Math.cos(an); SUN[1] = L.shadow.len*Math.sin(an); if (R) R.setSun();
   const f = `saturate(${L.tone.sat}) brightness(${L.tone.bright}) contrast(${L.tone.contrast})`; cv.style.filter = vid.style.filter = f;
   water2d.col = [L.water, L.water, L.water];
-  if (!k || /walk|cap|side|rail|dark|water|^H$/.test(k)) rebuild(); rev++; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; }
+  if (!k || /\.walk$|cap|side|rail|shade|water|^H$/.test(k)) rebuild(); rev++; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; }
 
 // 並び:道(L字、石のアーチ橋)と、1マスの空間(桁橋)。空間は右へ2マス離れた所から、道の先へ動いて繋がる
 const ROAD = [{x:0,y:3},{x:1,y:3},{x:2,y:3},{x:2,y:2},{x:2,y:1}], SPACE = [{x:2,y:0}], AWAY = 2, SEED = 2.3;
@@ -105,7 +106,8 @@ const dump = () => JSON.stringify(L, null, 1);
 $('export').onclick = () => { $('json').value = dump(); };
 $('copy').onclick = async () => { $('json').value = $('json').value || dump(); try { await navigator.clipboard.writeText($('json').value); $('copy').textContent = 'コピーした'; } catch (e) { $('json').select(); $('copy').textContent = '選んだ(長押しでコピー)'; } setTimeout(() => { $('copy').textContent = 'コピー'; }, 1500); };
 const merge = (a, b) => { for (const k in a) if (b && k in b) { if (a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else if (typeof a[k] === typeof b[k]) a[k] = b[k]; } };
-function load(obj) { L = DEF(); Object.assign(L.arch, BASE.arch); Object.assign(L.girder, BASE.girder); merge(L, obj); if (!R) L.mode = 'A'; refresh.forEach(f => f()); apply(); }
+function load(obj) { L = DEF(); merge(L, obj); if (obj && typeof obj.dark === 'number' && !obj.shade) L.shade.amount = 1-obj.dark;   // 前の書き方(dark)も読める
+  if (!R) L.mode = 'A'; refresh.forEach(f => f()); apply(); }
 $('import').onclick = () => { try { load(JSON.parse($('json').value)); $('import').textContent = '読み込んだ'; } catch (e) { $('import').textContent = '読めない文字'; } setTimeout(() => { $('import').textContent = '下の文字を読み込む'; }, 1500); };
 $('reset').onclick = () => load({});
 
@@ -115,7 +117,7 @@ function walker(now) { const pts = [[.5,3.5],[2.5,3.5],[2.5,1.5]]; if (S.joined 
   for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length-1) { const a = pts[i], b = pts[i+1], t = Math.min(1, d/seg[i]), k = back ? -1 : 1;
     return { x:a[0]+(b[0]-a[0])*t, y:a[1]+(b[1]-a[1])*t, z:L.H, fx:(b[0]-a[0])/seg[i]*k, fy:(b[1]-a[1])/seg[i]*k }; } d -= seg[i]; } }
 const view2 = on => ({ tex, mode:'multiply', strength:.6, texScale:2, byTex:{ stone:{ strength:L.arch.strength, texScale:L.arch.texScale }, concrete:{ strength:L.girder.strength, texScale:L.girder.texScale } },
-  noise:L.noise.face === 'none' ? null : { tex:L.noise.face, strength:L.noise.faceStr, scale:L.noise.faceScale }, two:false, line:0, fixed:L.fixed, rev, det:{ shade:true, tide:true, streak:true, edge:true, amount:.5 }, shadow:{ on, style:'solid', alpha:L.shadow.alpha, color:L.shadow.color, soft:L.shadow.soft, cool:true } });
+  two:false, line:0, fixed:L.fixed, rev, det:{ shade:true, tide:true, streak:true, edge:true, amount:.5 }, shadow:{ on, style:'solid', alpha:L.shadow.alpha, color:L.shadow.color, soft:L.shadow.soft, cool:true } });
 function size(c) { const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); } return [dpr, W, H]; }
 function screenGrain(c, ctx) { if (L.noise.screen === 'none' || L.noise.screenStr <= 0) return; ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = L.noise.screenStr; ctx.fillStyle = ctx.createPattern(tex[L.noise.screen].light, 'repeat'); ctx.fillRect(0,0,c.width,c.height); ctx.restore(); }
 
@@ -127,7 +129,7 @@ function frame(now) { if (window.__look3d.stop) return; const dt = Math.min(.1, 
   if (now-last > 1000) { $('stat').textContent = `${Math.round(frames*1000/(now-last))} fps / 描く時間 ${(cost/frames).toFixed(1)} ms`; frames = 0; cost = 0; last = now; }
   requestAnimationFrame(frame); }
 function draw(now) { const [dpr, W, Hh] = size(cv), [d2] = size(vid), H = L.H, A = walker(now), sc = Math.min(W/(9.3*K), Hh/(6.2+(H-1.5)*.8)), tx = W/2-.5*K*sc, ty = Hh/2+(H-1.5)*.42*sc-1.1*sc, mode = R ? L.mode : 'A';
-  const look = { strength:[L.arch.strength, L.girder.strength], texScale:[L.arch.texScale, L.girder.texScale], bump:L.bump, shadow:L.shadow.alpha, shadowCol:rgb(L.shadow.color), soft:L.shadow.soft, noise:L.noise.faceStr, noiseScale:L.noise.faceScale };
+  const look = { strength:[L.arch.strength, L.girder.strength], texScale:[L.arch.texScale, L.girder.texScale], bump:L.bump, shadow:L.shadow.alpha, shadowCol:rgb(L.shadow.color), shadowWalk:L.shadow.walk, soft:L.shadow.soft, dither:L.shadow.dither, grain:L.noise.grain, grainSize:L.noise.grainSize*dpr, grainDark:L.noise.grainDark };
   const texO = L.fixed === 'chunk' ? [-SEED, -SEED*.6, 0] : off, zero = [0,0,0];
   const hero3 = { mesh:M.hero, off:[A.x, A.y, H], rot:[A.fx, A.fy] }, top3 = [{ mesh:M.roadTop, off:zero, texO:zero }, { mesh:M.spaceTop, off, texO }], legs3 = [{ mesh:M.roadLegs, off:zero, texO:zero }, { mesh:M.spaceLegs, off, texO }];
   g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,Hh);
