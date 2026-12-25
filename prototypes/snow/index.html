@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>砂嵐の見え方</title>
+<style>body{margin:0;padding:12px;background:#e9e4d8;color:#2b2a27;font:14px/1.5 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+h1{font-size:16px;margin:0 0 4px}p{margin:0 0 10px;font-size:12px;color:#6b675e}
+#g{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:480px}
+.t{border:3px solid #2b2a27;border-radius:6px;background:#fff;padding:0;font:inherit;color:inherit;text-align:left;overflow:hidden}
+.t.on{border-color:#e0412f}.t canvas{display:block;width:100%;aspect-ratio:1/1}.t b{display:block;padding:4px 8px;font-size:13px}</style></head><body>
+<h1>砂嵐の見え方</h1><p>選択中の映像が繰り返すときの、一瞬の乱れ。押した案が、遊べる版(play3d)で使われる。上は流しっぱなし、下は実際の長さ(0.28秒)で点く。</p>
+<div id="g"></div>
+<script type="module">
+import { snow, SNOW_NAMES } from '../../src/view/snow.js';
+const g = document.getElementById('g'), KEY = 'hito-snow'; let pick = +(localStorage.getItem(KEY) ?? 3);
+const tiles = SNOW_NAMES.map((name, k) => { const b = document.createElement('button'); b.className = 't'; b.innerHTML = `<canvas></canvas><b>${name}</b>`; b.onclick = () => { pick = k; localStorage.setItem(KEY, k); mark(); }; g.appendChild(b); return { b, cv:b.querySelector('canvas'), k }; });
+const mark = () => tiles.forEach(t => t.b.classList.toggle('on', t.k === pick)); mark();
+let n = 0; function frame(now) { if (n++ % 5 === 0) for (const t of tiles) { const cv = t.cv, d = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth; if (cv.width !== Math.round(w*d)) cv.width = cv.height = Math.round(w*d); const c = cv.getContext('2d'), W = cv.width, H = W/2;   // 映像と同じ、毎秒12コマ
+    snow(c, 0, 0, W, H, t.k, now); c.fillStyle = '#fff'; c.fillRect(0, H, W, H); c.fillStyle = '#ecaf99'; c.fillRect(W*.2, H*1.55, W*.6, H*.3); c.fillStyle = '#a9a7a0'; c.beginPath(); c.arc(W*(.3+((now/1700) % 1)*.4), H*1.45, H*.1, 0, 7); c.fill(); if ((now % 1700) < 280) snow(c, 0, H, W, H, t.k, now); c.fillStyle = '#2b2a27'; c.fillRect(0, H-1, W, 2); }
+  requestAnimationFrame(frame); } requestAnimationFrame(frame);
+</script></body></html>
