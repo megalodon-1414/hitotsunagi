@@ -121,7 +121,7 @@ let light = true; $('fps').addEventListener('click', () => { light = !light; });
 // 選択中の空間の人物:空間の中だけを繰り返し歩く(入口の辺の少し手前 → 出口の辺の少し先)。繰り返すたびに、一瞬の砂嵐を挟む
 const LOOPM = .25, SNOW = .28; let selT0 = 0;
 function loopAt(e, now) { const len = 1+2*LOOPM, u = ((now-selT0)/1000) % (len/WALK+SNOW) * WALK; if (u > len) return { snow:true }; const d = u-LOOPM-.5, h = d < 0 ? e.inH : e.outH; return { x:e.pos[0]+.5+h[0]*d, y:e.pos[1]+.5+h[1]*d, fx:h[0], fy:h[1] }; }
-let sceneKey = null, vidT = 0, vidN = 0, blankR = true, cost = 0, lowered = 0, fpsN = 0, fpsT = 0, gapAvg = 16, gapN = 0, t00 = 0, selSnow = false;
+let sceneKey = null, vidT = 0, vidN = 0, blankR = true, cost = 0, lowered = 0, fpsN = 0, fpsT = 0, gapAvg = 0, gapN = 0, t00 = 0, selSnow = false, rbCost = 0, lastBase = null;
 function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.min(.1, gap/1000); prev = now; tick(now, dt); if (!t00) t00 = now;
   const [dpr, W, H] = size(bx), PT = PAT[pat]; for (const c of [glc, over]) if (c.width !== bx.width || c.height !== bx.height) { c.width = bx.width; c.height = bx.height; }
   const sc = Math.min(W*(1-2*PT.margin)/(2*N*K), (H-$('bottom').offsetHeight)/(2*N+2.6)), tx = W/2, ty = (N+.8)*sc; geo = { sc, tx, ty };   // 箱庭の下に、カメラが出られる余白を空ける
@@ -139,13 +139,13 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
   look.frames = waiting.slice(0, 4).map(e => { const r = rectOf(e); return [(r.X0+tx)*dpr, glc.height-(r.Y1+ty)*dpr, (r.X1+tx)*dpr, glc.height-(r.Y0+ty)*dpr]; });   // 枠の中では、色のまま
   const vp = orthoVP(sc, tx, ty, W, H), vpt = [0, 0, glc.width, glc.height], to2 = c => { c.setTransform(dpr,0,0,dpr,0,0); c.translate(tx, ty); };
   // 1 風景:変わったときだけ、下の層に描き直す
-  const baseKey = [W, H, dpr, pat, stN, phase === 'clear' || phase === 'done', ...ents.map(e => e.pos.join())].join('|'), key = baseKey+'|'+(light ? Math.floor(now/250) : now);
-  if (key !== sceneKey) { sceneKey = key; if (baseKey !== shKey) { R.shadow([...top3, ...legs3, ...cams3]); shKey = baseKey; }
+  const baseKey = [W, H, dpr, pat, stN, phase === 'clear' || phase === 'done', ...ents.map(e => e.pos.join())].join('|'), key = baseKey+'|'+(light ? Math.floor(now/(rbCost > 50 ? 2000 : 250)) : now);   // 茂みの刻み。風景の描き直しが重い端末では、2秒に1回へ落とす
+  if (key !== sceneKey) { sceneKey = key; const r0 = performance.now(); if (baseKey !== shKey) { R.shadow([...top3, ...legs3, ...cams3]); shKey = baseKey; }
     R.draw([...top3, ...legs3, ...bush3, { mesh:M.grid, off:[0,0,0], blend:true, alpha:V.grid.alpha }], { vp, viewport:vpt, look });
     const hx = [[-N,-N],[0,-N],[N,0],[N,N],[0,N],[-N,0]].map(([a, b]) => P2(a, b, 0)), hexPath = () => { hx.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); };
     g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = toneCss(V.bg); g.fillRect(0, 0, W, H); g.setTransform(1,0,0,1,0,0); g.drawImage(glc, 0, 0);
     to2(g); g.beginPath(); g.rect(-tx, -ty, W, H); hexPath(); g.fillStyle = `rgba(255,255,255,${PT.veil})`; g.fill('evenodd');   // 箱庭(六角形)の外は、白っぽくする
-    if (PT.line) { g.beginPath(); hexPath(); g.strokeStyle = '#2b2a27'; g.lineWidth = 1.2; g.stroke(); } grain(bx, g); }
+    if (PT.line) { g.beginPath(); hexPath(); g.strokeStyle = '#2b2a27'; g.lineWidth = 1.2; g.stroke(); } grain(bx, g); if (baseKey === lastBase) rbCost = performance.now()-r0; lastBase = baseKey; }
   // 2 映像:毎秒12コマ。マスの外は白へ溶ける
   const col = o => ({ ...o, grey:0 }), video = (cv, e, sn) => { size(cv, true); const c = cv.getContext('2d'); c.setTransform(1,0,0,1,0,0); if (!e) { c.fillStyle = '#ded8ca'; c.fillRect(0, 0, cv.width, cv.height); return; } if (sn) { snow(c, 0, 0, cv.width, cv.height); return; }
     const eye = eyeOf(e), dir = e.cam.info.dir; eye[2] += V.video.lift;   // カメラのレンズの位置と向きから撮る
@@ -162,7 +162,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
   og.setTransform(1,0,0,1,0,0); og.clearRect(0, 0, over.width, over.height); to2(og); marks(og, now, W, H);
   // 重さの表示と、画面の細かさの調整(実際のコマの間隔で決める。始めの3秒は見ない。45コマの平均が毎秒30コマを切ったら 0.25 下げ、上げ直さない)
   cost = cost*.9+(performance.now()-t0)*.1; fpsN++; if (now-fpsT > 1000) { $('fps').textContent = `${Math.round(fpsN*1000/(now-fpsT))} fps・描く時間 ${cost.toFixed(1)} ms・細かさ ${V.quality}${light ? '' : '・軽量化なし'}`; fpsN = 0; fpsT = now; }
-  if (now-t00 > 3000 && now-lowered > 3000 && gap < 500) { gapAvg += gap; if (++gapN >= 45) { if (gapAvg/gapN > 34 && V.quality > 1) { V.quality = Math.max(1, V.quality-.25); lowered = now; } gapAvg = 0; gapN = 0; } }
+  if (now-t00 > 3000 && now-lowered > 3000 && gap < 3000) { gapAvg += gap; gapN++; const avg = gapAvg/gapN; if (gapN >= 45 || (gapN >= 6 && avg > 120)) { if (avg > 34 && V.quality > 1) { V.quality = Math.max(1, V.quality-(avg > 120 ? .5 : .25)); lowered = now; } gapAvg = 0; gapN = 0; } }   // とても重いときは、6コマで判断して 0.5 下げる
   requestAnimationFrame(frame); }
 // 引出し線の道すじ:縦と横だけで折れる。ほかのカメラ空間の枠とドローンを、できるだけ避ける
 function route(a, b, obs, W, tx) { const hit = (p, q, r) => Math.max(p[0], q[0]) > r.X0 && Math.min(p[0], q[0]) < r.X1 && Math.max(p[1], q[1]) > r.Y0 && Math.min(p[1], q[1]) < r.Y1, cands = [];
