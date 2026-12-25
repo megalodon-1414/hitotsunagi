@@ -90,7 +90,8 @@ export function heroPose({ phase = 0, amp = 1, t = 0, look = 0, nod = 0, climb =
     else { const k = (ph-.5)*2, Aa = A*amp, x0 = -Aa-2*Aa*k, x1 = Aa+2*Aa*(1-k), z0 = g(x0), z1 = g(x1);   // 離れた所と、次に着く所(どちらも、いまの人物から見た場所)
       pitch = lerp(.42, -.38, smooth(k*1.15))*(1-.55*cl)-.3*cl*S(Math.PI*k);
       // 登るとき:先に真上へ上げ、それから前へ出す(つま先が、次の段の角に当たらない)。高さの進みが、いつも前への進みより先を行く
-      const xc = lerp(x0, x1, smooth((k-.2)/.8)), zc = lerp(z0, z1, smooth(k*1.1))+S(Math.PI*k)*.03, xs = xc-.05+.11;
+      const rise = Math.max(0, (z1-z0)/run);   // この足が、1歩で上がる段の数。途中は4段、階段の端では少ない。少ないときは、段の角に当たらないよう、高めに振り上げる
+      const xc = lerp(x0, x1, smooth((k-.2)/.8)), zc = lerp(z0, z1, smooth(k*1.1))+S(Math.PI*k)*(.03+.8*Math.min(1, rise)*Math.max(0, Math.min(1, 4-rise))*run), xs = xc-.05+.11;
       x = lerp(lerp(-A, A, smooth(k))*amp, xc, cl)/(amp || 1); z = lerp(S(Math.PI*Math.pow(k, .85))*.085*amp, Math.max(zc, g(xs)+.012), cl); }
     x -= .05*cl/(amp || 1);   // 階段では、足を少し後ろへ引いて着く(つま先を段の奥の角に合わせ、かかとを少しはみ出させる)
     const px = pitch > 0 ? .1 : -.06; const base = all(T((x)*amp-.012*id, s*(lerp(.085, .072, amp)+.02*crouch), z), RZ(s*lerp(.3, .12, amp)), about(px, 0, 0, RY(pitch*amp))); if (air <= 0) return base;
@@ -115,6 +116,11 @@ export function heroWalkFrames(opt = {}, h = .7, n = 16) { const parts = heroPar
 export const walkPhase = (dist, h = .7) => { const p = dist/(STEP*h); return p-Math.floor(p); }, walkFrame = (dist, h = .7, n = 16) => Math.floor(walkPhase(dist, h)*n) % n;   // 進んだ距離(マス)→ 歩きの進み。速さが変わっても足が滑らない
 // 階段:段の始まりから水平に進んだ距離 x と、1段の奥行き run(同じ単位)→ 歩きの進み。足が、段の真ん中に着く(1歩で2段、1周で4段)
 export const climbPhase = (x, run) => { const p = (x/run-.5)/4; return p-Math.floor(p); };
+// 歩き → 階段 → 歩き:s は水平に進んだ距離、from・to は階段の始まりと終わり(同じ軸。画面の外から続く階段は from:-Infinity、外へ続く階段は to:Infinity)、run 1段の奥行き、h 背の高さ(どれもマス)
+//   返すもの:phase と climb(heroPose に渡す)、speed 水平に進む速さの倍率(45 度の階段で、斜めに進む速さが歩きと同じになる)
+//   階段の前後 2段ぶんは、平らな所でも登りの足運びのまま。足が階段を離れきってから歩きへ移るので、足が段の間を飛ばない
+export function heroStairs(s, { from = 0, to = Infinity, run = 1/8, h = .75 } = {}) { const o = Number.isFinite(from) ? from : to, lo = from-run*2, hi = to+run*2, W = .2, per = STEP*h, c = x => climbPhase(x-o, run);
+  const p = s < lo ? c(lo)+(s-lo)/per : s > hi ? c(hi)+(s-hi)/per : c(s); return { phase:p-Math.floor(p), climb:smooth((s-lo+W)/W)*(1-smooth((s-hi)/W)), speed:s > lo && s < hi ? Math.SQRT1_2 : 1 }; }
 // 跳ぶ:t は、ためを始めてからの秒。JUMP_T で地面を離れる(そこから先の高さは、呼ぶ側が放物線で決め、vz を渡す)。speed は、進む速さの倍率
 export const JUMP_T = .22, LAND_T = .5;
 export function heroJump(t) { if (t < JUMP_T) return { crouch:smooth(t/.14), air:0, vz:0, amp:1-smooth(t/.1), speed:1-.6*smooth(t/.14) }; const k = smooth((t-JUMP_T)/.07); return { crouch:1-k, air:k, vz:1, amp:0, speed:1 }; }

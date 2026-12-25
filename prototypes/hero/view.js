@@ -5,7 +5,7 @@ import { rawTex } from '../../src/bridge/texture.js';
 import { SUN } from '../../src/bridge/paint.js';
 import { meshOf } from '../../src/bridge/mesh.js';
 import { createRenderer, orthoVP, perspVP } from '../../src/bridge/gl.js';
-import { heroParts, heroPose, heroBake, heroWalkFrames, walkPhase, walkFrame, climbPhase, heroJump, heroLand, JUMP_T, LAND_T, STEP, OTHER } from '../../src/character/hero.js';
+import { heroParts, heroPose, heroBake, heroWalkFrames, walkPhase, walkFrame, climbPhase, heroStairs, heroJump, heroLand, JUMP_T, LAND_T, STEP, OTHER } from '../../src/character/hero.js';
 
 const $ = id => document.getElementById(id), rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255), BG = '#e2e5ff', LG = 14, WALK = 1.1, NF = 16;
 const S = { act:'walk', view:'turn', eye:'ring', head:'sketch', sole:'none', h:.75 };
@@ -56,8 +56,8 @@ function drawStairs(t, dt) { const h = S.h, runH = RUN/h;
   M.big = R.mesh(heroBake(parts, pose, 1), M.big);
   shoot('big', [{ mesh:M.stairB, off:[-(XH-n*runH), 0, -(XH-n*runH)-runH/2] }, { mesh:M.big }], (W, H) => { const D = 3.1*Math.max(1, .95*H/W*.8), c = Math.cos(pitch); return { vp:perspVP([Math.cos(yaw)*c*D, Math.sin(yaw)*c*D, .5+Math.sin(pitch)*D], [0, 0, .5], 24, W/H, .1, 60, true), look:{ ...LOOK, shadow:0, shadowWalk:0 } }; });
   // 箱庭と映像:歩いてきて、登って、歩いていく
-  const on = stS >= 0 && stS < 1; stS += dt*WALK*(on ? SQ : 1); if (stS > 2.6) stS = -1.9; const s = stS, cl = smooth((s+.1)/.16)*(1-smooth((s-.9)/.16)), per = STEP*h, ph = s < 0 ? climbPhase(0, RUN)+s/per : s <= 1 ? climbPhase(s, RUN) : climbPhase(1, RUN)+(s-1)/per, z = rootZ(s);
-  M.me = R.mesh(heroBake(parts, heroPose({ phase:ph-Math.floor(ph), t, climb:cl, run:runH, ground:dx => (surf(s+dx*h)-z)/h }), h), M.me);
+  const span = { from:0, to:1, run:RUN, h }; stS += dt*WALK*heroStairs(stS, span).speed; if (stS > 2.6) stS = -1.9; const s = stS, w = heroStairs(s, span), z = rootZ(s);
+  M.me = R.mesh(heroBake(parts, heroPose({ phase:w.phase, t, climb:w.climb, run:runH, ground:dx => (surf(s+dx*h)-z)/h }), h), M.me);
   const O = [0, 0, -LG], land = [{ mesh:M.stairs, off:O, texO:O }], me = [{ mesh:M.me, off:[2-s, .5, z], rot:[-1, 0] }];
   shoot('box', [land, me], (W, H) => { const sc = Math.min(W/(7.3*K), H/5.6); return { vp:orthoVP(sc, W/2-1.3*sc, 2.1*sc, W, H) }; });
   shoot('cam', [...land, ...me], (W, H) => ({ vp:perspVP([2.75, 2.15, 1.55], [1.45, .5, .62], 52, W/H, .1, 60, true), clear:[1,1,1,1], clip:[1, 2, 0, 1], fade:.9, look:{ ...LOOK, bg:[1,1,1] } })); }
