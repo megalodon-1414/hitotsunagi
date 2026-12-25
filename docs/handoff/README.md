@@ -35,6 +35,7 @@ megalodon-1414/hitotsunagi の docs/handoff/design.md を読んで、ゲーム�
 megalodon-1414/hitotsunagi の docs/handoff/tools.md を読んで、道具と連携の会話を始めて
 ```
 
+
 ## 会話がぶつからないための約束(案)
 
 - `play` が動いている間は、`play` が `src/` 全部と `tools/check/` を持つ。`design` は `docs/spec/`、`docs/plan.md`、`docs/roadmap.md`、`docs/backlog.md`。「最後に読んだ報告」も `design` が書き換える。

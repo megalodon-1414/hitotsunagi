@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>主人公のモデル</title>
+<meta name="claude:search" content="ひとつなぎの主人公の3Dモデルを確かめるページ。四角い頭に大きな1つ目、丸いひさし、黒い円すいの体、離れた手と長靴。指で回して見られ、立つ・歩く・横を見るを切り替え、箱庭と監視カメラの映像での見え方も並ぶ。キャラクタービューア。">
+<style>
+:root{color-scheme:light;--bg:#edf2ff;--ink:#242326;--red:#c93a22}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+main{display:grid;grid-template-columns:minmax(0,1fr);max-width:1240px;margin:0 auto}
+canvas{display:block;width:100%;filter:saturate(1.25) brightness(.98) contrast(1.18)}
+#big{height:min(58svh,560px);touch-action:pan-y;cursor:grab}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 16px;margin:0 0 12px}
+.row>span{flex:0 0 4.6em;font-size:14px}
+button{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:8px 10px;border:2px solid var(--ink);border-radius:10px;background:transparent;color:inherit;touch-action:manipulation}
+button[aria-pressed=true]{background:var(--ink);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;padding:8px 16px 16px;align-items:end}
+figure{margin:0}figcaption{font-size:14px;padding-top:4px}
+#box{height:230px}#cam{aspect-ratio:1;border:3px solid var(--ink);border-radius:6px;background:#fff}
+input[type=range]{flex:1;min-height:44px;accent-color:var(--red)}
+#msg{padding:12px 16px}#msg[hidden]{display:none}
+h1{font-size:18px;margin:0;padding:14px 16px 0}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:100vh;align-items:center}#big{height:min(86vh,820px);}#box{height:320px}}
+</style></head><body>
+<h1>主人公のモデル</h1>
+<main>
+<canvas id="big" role="img" aria-label="主人公の3Dモデル。横になぞると回る"></canvas>
+<div>
+<p id="msg" hidden></p>
+<div class="row" data-k="act"><span>動き</span><button data-v="walk">歩く</button><button data-v="stand">立つ</button><button data-v="look">横を見る</button></div>
+<div class="row" data-k="view"><span>向き</span><button data-v="turn">回す</button><button data-v="front">正面</button><button data-v="side">横</button><button data-v="back">後ろ</button><button data-v="top">上</button></div>
+<div class="two"><figure><canvas id="box"></canvas><figcaption>箱庭での見え方</figcaption></figure><figure><canvas id="cam"></canvas><figcaption>映像での見え方</figcaption></figure></div>
+<div class="row" data-k="eye"><span>目</span><button data-v="ring">白い縁</button><button data-v="sketch">スケッチ</button><button data-v="white">白目</button></div>
+<div class="row" data-k="head"><span>頭の形</span><button data-v="sketch">片側だけ斜め</button><button data-v="even">左右対称</button></div>
+<div class="row" data-k="sole"><span>靴底</span><button data-v="none">なし</button><button data-v="sneaker">スニーカー風</button></div>
+<div class="row"><span><label for="h">背の高さ</label></span><input id="h" type="range" min="0.55" max="1" step="0.01"><output id="hv" for="h"></output></div>
+</div>
+</main>
+<script type="module" src="./view.js"></script>
+</body></html>
