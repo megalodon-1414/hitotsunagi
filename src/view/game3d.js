@@ -183,7 +183,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
     c.drawImage(glc, 0, glc.height-cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height); grain(cv, c); };
   const clearing = phase === 'clear' || phase === 'done', two = !clearing && right;
   if (!light || now-vidT >= 1000/(two ? 24 : 12)) { vidT = now; vidN++;
-    if (fx) { if (fx.stage < 2) { video(cvL, last); video(cvR, fx.e); } else if (fx.stage < 4) video(cvR, fx.e, fx.hide); else { video(cvL, last, fx.hide); video(cvR, null); blankR = false; } }
+    if (fx) { if (fx.stage < 2) { video(cvL, last); video(cvR, fx.e); } else if (fx.stage === 2) video(cvR, fx.e); else { video(cvL, last, true); video(cvR, null); blankR = false; } }   // 空間が消えてから、足と道が伸び終わるまで、映像は砂嵐のまま
     else if (clearing) { const here = ents.find(e => w.x >= e.pos[0] && w.x <= e.pos[0]+1 && w.y >= e.pos[1] && w.y <= e.pos[1]+1); if (here) frame.follow = here; video(cvL, frame.follow || last); if (blankR) { video(cvR, null); blankR = false; } }   // 通しで歩く人物を、その場所のカメラが映す
     else if (!right) { video(cvL, last); if (blankR) { video(cvR, null); blankR = false; } }
     else { blankR = true; if (!light) { video(cvL, last); video(cvR, right, selSnow); } else if (vidN % 2) video(cvL, last); else video(cvR, right, selSnow); } }
@@ -200,25 +200,26 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
 //   4 移動:ドローンが新しい場所へ飛ぶ(A は消えて、現れる) / 5 書き込み:空間が上から1行ずつ現れる / 6 延長:足と道が、下から伸びてくる
 const FX = window.__fx || null, FXN = ['join', 'a', 'b', 'absorb', 'fly', 'write', 'grow'], DEEP = 4, ease = k => k*k*(3-2*k), back = k => { const c = .6, u = k-1; return 1+(c+1)*u*u*u+c*u*u; };
 let fx = null, poseD = null;
-function fxBoxes(stage) { const pl = cvL.parentElement, pr = cvR.parentElement; for (const b of [pl, pr]) { b.style.position = 'relative'; b.style.transition = `transform ${stage === 0 ? FX.t.join : .25}s`; }
-  if (stage < 0 || stage >= 4) { pl.style.transform = pr.style.transform = ''; pl.style.zIndex = pr.style.zIndex = ''; pr.style.opacity = ''; return; }
-  const dx = (pr.getBoundingClientRect().left-pl.getBoundingClientRect().left)/2; if (stage === 0) { pl.style.transform = `translateX(${dx}px)`; pr.style.transform = `translateX(${-dx}px)`; }
-  pl.style.zIndex = stage < 2 ? 2 : 1; pr.style.zIndex = stage < 2 ? 1 : 2; pr.style.opacity = stage < 2 ? 0 : 1; }
-function fxStart(ns) { fx = { key:cand, e:ent(cand), ns, t0:performance.now(), stage:0, k:0, hide:false, legZ:0 }; phase = 'fx'; fxBoxes(0); ui(); }
+function fxBoxes(stage) { const pl = cvL.parentElement, pr = cvR.parentElement, tr = (b, t) => { b.style.position = 'relative'; b.style.transition = t ? `transform ${t}s` : 'none'; };
+  if (stage < 0) { for (const b of [pl, pr]) { b.style.transition = 'none'; b.style.transform = b.style.zIndex = b.style.opacity = ''; } return; }
+  if (stage === 0) { const dx = (pr.getBoundingClientRect().left-pl.getBoundingClientRect().left)/2; tr(pl, FX.t.join); tr(pr, FX.t.join); pl.style.transform = `translateX(${dx}px)`; pr.style.transform = `translateX(${-dx}px)`; pl.style.zIndex = 2; pr.style.zIndex = 1; }   // 2つの枠が、真ん中で重なる
+  if (stage === 2) { pl.style.zIndex = 1; pr.style.zIndex = 2; }   // 同じ場所で、右の映像に切り替わる
+  if (stage === 3) { pl.style.zIndex = 2; tr(pr, 0); pr.style.opacity = 0; pr.style.transform = `translateX(${main.clientWidth}px)`; }   // 真ん中の枠は、左の映像の枠(黒)になって砂嵐。右の枠は、画面の外の右で待つ
+  if (stage === 4) { tr(pl, .45); tr(pr, .45); pl.style.transform = ''; pr.style.opacity = ''; pr.style.transform = ''; } }   // 真ん中の枠が左へ収まり、右の枠が画面の外から入ってくる
+function fxStart(ns) { fx = { key:cand, e:ent(cand), ns, t0:performance.now(), stage:0, k:0, hide:false, legZ:0, d0:walk.total }; phase = 'fx'; fxBoxes(0); ui(); }
 function distAt(p) { let best = 0, bd = 1e9; for (const q of walk.segs) { const k = Math.max(0, Math.min(q.len, (p[0]-q.a[0])*q.dir[0]+(p[1]-q.a[1])*q.dir[1])), dx = q.a[0]+q.dir[0]*k-p[0], dy = q.a[1]+q.dir[1]*k-p[1]; if (dx*dx+dy*dy < bd) { bd = dx*dx+dy*dy; best = q.d+k; } } return best; }
 function fxStep(now) { if (!fx) return; const T = FX.t, e = fx.e; let s = (now-fx.t0)/1000, i = 0; while (i < FXN.length && s >= T[FXN[i]]) { s -= T[FXN[i]]; i++; }
   while (fx.stage < i) { const g = ++fx.stage; if (g < 7) fxBoxes(g);
     if (g === 1) walkD = Math.max(walk.from, walk.total-T.a*WALK); if (g === 2) fx.cut = now;
     if (g === 4) { const old = new Set(roads.map(r => r.id)); fx.from = e.pos.slice(); order.push(fx.key); cand = null; setState(fx.ns, false); fx.to = e.pos.slice(); for (const r of roads) r.fxNew = !old.has(r.id); }
-    if (g === 7) { e.pos = fx.to.slice(); for (const r of roads) { r.fxNew = false; r.z = 0; } walkD = distAt([e.pos[0]+.5, e.pos[1]+.5]); poseD = null; cand = st.goal ? 'goal' : null; phase = 'play'; fx = null; blankR = true; fxBoxes(-1); selT0 = now; ui(); return; } }
+    if (g === 7) { e.pos = fx.to.slice(); for (const r of roads) { r.fxNew = false; r.z = 0; } walkD = Math.min(walk.total, Math.max(fx.d0, walk.from)); poseD = null; cand = st.goal ? 'goal' : null; phase = 'play'; fx = null; blankR = true; fxBoxes(-1); selT0 = now; ui(); return; } }
   const k = fx.k = s/Math.max(.001, T[FXN[i]]), g = fx.stage, B = FX.kind !== 'a';
   if (g === 4) { const q = ease(k); e.pos = [fx.from[0]+(fx.to[0]-fx.from[0])*q, fx.from[1]+(fx.to[1]-fx.from[1])*q]; } else if (g > 4) e.pos = fx.to.slice();
   fx.hide = g === 3 ? k >= .4 : g === 4 ? true : g === 5 ? B && k < .3 : false;
   fx.legZ = g === 3 ? -DEEP*ease(k) : g === 4 || g === 5 ? -DEEP : g === 6 ? -DEEP*(1-back(k)) : 0;
   for (const r of roads) r.z = r.fxNew ? (g === 6 ? -DEEP*(1-back(k)) : -DEEP) : g === 3 && r.own === fx.key ? -DEEP*ease(k) : 0; }
-function fxHero(now) { const g = fx.stage, e = fx.e, c = [e.pos[0]+.5, e.pos[1]+.5]; if (g < 2) { poseD = null; return heroAt(); } if (fx.hide || g === 4) return null;
-  if (g < 4) { const u = (now-fx.cut)/1000*WALK, d = Math.min(0, u-LOOPM-.5); poseD = Math.min(u, LOOPM+.5); return { x:c[0]+e.inH[0]*d, y:c[1]+e.inH[1]*d, fx:e.inH[0], fy:e.inH[1] }; }   // 入ってきて、真ん中で止まる
-  return { x:c[0], y:c[1], fx:e.outH[0], fy:e.outH[1] }; }
+function fxHero(now) { const g = fx.stage, e = fx.e, c = [e.pos[0]+.5, e.pos[1]+.5]; if (g < 2) { poseD = null; return heroAt(); } if (g > 2) return null;   // 空間が消えてから、演出が終わるまで、主人公は出さない
+  const u = (now-fx.cut)/1000*WALK, d = u-LOOPM-.5, h = d < 0 ? e.inH : e.outH; poseD = u; return { x:c[0]+h[0]*d, y:c[1]+h[1]*d, fx:h[0], fy:h[1], edge:d > .5 && ext[fx.key] && ext[fx.key].fwd ? ext[fx.key].fwd.edge : null }; }   // 右の映像:入ってきて、通り抜けて、歩き去る(いつもの映像と同じ)
 function fxMarks(c, now) { const g = fx.stage, k = fx.k, B = FX.kind !== 'a'; if (g < 3 || g > 5) return; const { X0, X1, Y0, Y1 } = rectOf(fx.e), eye = P2(...eyeOf(fx.e)), sn = (x0, y0, x1, y1, a = 1) => { if (x1-x0 < 1 || y1-y0 < 1) return; c.save(); c.globalAlpha = a; c.fillStyle = toneCss(V.bg); c.fillRect(x0, y0, x1-x0, y1-y0); c.restore(); c.save(); c.globalAlpha = a; snow(c, x0, y0, x1-x0, y1-y0, SNOWK, now); c.restore(); },
     toEye = q => sn(X0+(eye[0]-5-X0)*q, Y0+(eye[1]-5-Y0)*q, X1+(eye[0]+5-X1)*q, Y1+(eye[1]+5-Y1)*q);
   if (g === 3) { if (k < .4) sn(X0, Y0, X1, Y1, k/.4); else if (B) toEye(ease((k-.4)/.6)); else sn(X0, Y0+(Y1-Y0)*(k-.4)/.6, X1, Y1); }
