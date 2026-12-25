@@ -16,6 +16,7 @@
 | `design.md` | ゲームデザイン(`design`) | これからのゲームデザインを話す。決まったことを仕様と決定の記録にする。計画(`plan.md`)も持つ |
 | `tools.md` | 道具と連携(`tools`。2026-12-18 に `design` から分けた) | スケッチと決まりの計算、型の一覧、見比べページ、自動チェック、各会話への依頼と進み具合の管理(`plan.md` の「最後に読んだ報告」も持つ) |
 | `camera.md` | カメラ空間(`camera`。これまでの `setup` の会話) | カメラ空間の見え方の調整と、新しいカメラ空間 |
+| `hero.md` | ゲームデザイン(`design`) | **依頼**(2026-12-26):`play3d` の仮の人物を、新しい主人公のモデルに差し替える。差分は `hero-swap.patch` |
 
 ## 始め方(新しい会話に貼る1行)
 
@@ -33,6 +34,12 @@ megalodon-1414/hitotsunagi の docs/handoff/design.md を読んで、ゲーム�
 
 ```
 megalodon-1414/hitotsunagi の docs/handoff/tools.md を読んで、道具と連携の会話を始めて
+```
+
+新しい主人公のモデルの依頼(ゲームデザインの会話に貼る):
+
+```
+megalodon-1414/hitotsunagi のブランチ hero-model の docs/handoff/hero.md を読んで、主人公のモデルを差し替えて
 ```
 
 ## 会話がぶつからないための約束(案)
