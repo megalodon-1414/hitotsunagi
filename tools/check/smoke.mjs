@@ -37,6 +37,10 @@ const PLAYERS = {
     await page.waitForTimeout(1500);
     const st = await page.evaluate(() => window.__look3d.state()); if (st.moving || st.off[0] !== 0 || st.legA < .95) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:着いた後の状態がおかしい ${JSON.stringify([st.off, st.legA])}`);
     await shot('joined'); await page.click('#turn'); await page.waitForTimeout(700);
+    // 調整パネル:設定を変える → 書き出す → 読み込む、で同じ設定に戻るか
+    const same = await page.evaluate(() => { const L = window.__look3d; L.set('H', 3); L.set('arch.side', '#8fa3b5'); L.set('shadow.soft', 2); L.set('shadow.angle', 20); L.set('noise.face', 'speckle'); L.set('video.fade', 1); const a = L.dump(); L.load(JSON.parse(a)); return L.dump() === a; });
+    if (!same) await page.evaluate(() => console.error('橋を3Dで描く実験:書き出した設定を読み込んでも、同じ設定に戻らない'));
+    await page.waitForTimeout(500); await shot('tuned');
   },
   // 橋の見た目の実験:空間を繋ぐ(模様が滑る間も動くか)→ 設定をいくつか切り替える → 空間を回す
   look: async (page, seconds, shot) => {
