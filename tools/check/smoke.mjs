@@ -46,7 +46,7 @@ const PLAYERS = {
     await page.click('#go'); await page.waitForTimeout(1900); await page.click('#sel'); await page.waitForTimeout(300);
     const sg = await page.evaluate(() => window.__look3d.state()); if (sg.scene !== 'stage' || sg.moving || !sg.spaces.length || sg.spaces.some(o => o[0] !== 0 || o[1] !== 0)) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:ステージ1で、空間が解いた場所に着いていない ${JSON.stringify(sg.spaces)}`);
     await shot('stage-joined');
-    await page.evaluate(() => window.__look3d.set('scene', 'parts')); await page.waitForTimeout(600); await shot('parts');
+    await page.evaluate(() => window.__look3d.set('scene', 'parts')); await page.waitForTimeout(600); await shot('parts'); await page.click('#ang'); await page.waitForTimeout(300); const an = await page.evaluate(() => window.__look3d.angles().length); if (an < 10) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:画角の案が読めていない(${an})`);
   },
   // 橋の見た目の実験:空間を繋ぐ(模様が滑る間も動くか)→ 設定をいくつか切り替える → 空間を回す
   look: async (page, seconds, shot) => {
