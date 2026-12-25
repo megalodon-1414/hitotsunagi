@@ -175,8 +175,12 @@ function buildScene(H) { const o = { chips:L.chip }, bush = (items, n) => bushMe
     // D 視線(案):壁は作らず、橋の縁に窓の枠だけを立てる。2つは形を変え、間を1マス空けて向かい合う
     add('d', [...road([[4, 3]], 0, { links:['nx', 'px'] }), ...road([[4, 5]], 0, { links:['nx', 'px'] })], false, [...doorItems({ x:4, y:3.85, side:'ny', H:LG, window:true, crown:false }), ...doorItems({ x:4, y:5, side:'ny', H:LG, window:true, crown:true })].map(it => ({ ...it, seed:5 })));
     add('d2', [[3, 3], [5, 3], [3, 5], [5, 5]].flatMap(c => road([c], 0, { axis:'x' })), true); labels.push({ t:'D 視線(案:窓の枠だけ)', s:[-5.2, 3.2] });
-    SC = { stage:[-7, 8, -7, 8], hex:0, H:LG, deck:0, parts, cams:[], labels, sel:0, name:'parts', light:[[0, 0, -2], 12], walk:now => along([[-1.6, -3.5], [.6, -3.5]], now),
-      fit:(W, Hh) => { const sc = Math.min(W/(10.8*K), Hh/11.3); return { sc, tx:W/2, ty:Hh/2-.95*sc }; } }; }
+    // E グラフィックマッチ(窓 → 門):窓は橋の縁に立つ枠(見るだけ)。門は2マスの真ん中の線に立つ、同じ形の枠(くぐれる)。枠は同じ色にして、視線の窓(石)と見分ける
+    const BL = ['#3f78c4', '#3468ad', '#2a5590'];
+    add('e', [...road([[6, 8]], 0, { links:['nx', 'px'] }), ...road([[9, 6], [10, 6]], 0)], false, [...doorItems({ x:6, y:8, side:'ny', H:LG, window:true, crown:true, frame:BL }), ...doorItems({ x:10-.085, y:6, side:'nx', H:LG, gate:true, crown:true, frame:BL })].map(it => ({ ...it, seed:7 })));
+    add('e2', [[5, 8], [7, 8], [8, 6], [11, 6]].flatMap(c => road([c], 0, { axis:'x' })), true); labels.push({ t:'E マッチ', s:[-6.6, 6.2] }, { t:'E1 窓(見るだけ)', s:[-6.6, 6.9] }, { t:'E2 門(くぐれる。2マス)', s:[1.2, 5.9] });
+    SC = { stage:[-7, 13, -7, 11], hex:0, H:LG, deck:0, parts, cams:[], labels, sel:0, name:'parts', light:[[0, 0, -2], 12], walk:now => along([[-1.6, -3.5], [.6, -3.5]], now),
+      fit:(W, Hh) => { const sc = Math.min(W/(13.6*K), Hh/15.2); return { sc, tx:W/2+.3*K*sc, ty:Hh/2-2.3*sc }; } }; }
   else SC = { stage:[-1, 6, -2, 5], hex:0, H, deck:H, name:'test', light:[[2, 2, 1], 7], sel:0, walk:walker, cams:[{ mesh:M.cam, prop:M.camProp, info:CAM, off, cell:[2, 0] }],
     parts:[{ top:M.roadTop, legs:M.roadLegs, bush:M.roadBush, off:zero, texO:() => zero }, { top:M.spaceTop, legs:M.spaceLegs, bush:M.spaceBush, off, texO:() => L.fixed === 'chunk' ? [-SEED, -SEED*.6, 0] : off }],
     fit:(W, Hh) => { const sc = Math.min(W/(9.3*K), Hh/(6.2+(H-1.5)*.8)); return { sc, tx:W/2-.5*K*sc, ty:Hh/2+(H-1.5)*.42*sc-1.1*sc }; } };
