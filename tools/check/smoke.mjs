@@ -21,6 +21,7 @@ const PAGES = [
   { name: 'play3d', file: 'play3d/index.html', play: 'play', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
   { name: 'bridge-3d', file: 'prototypes/bridge-3d/index.html', play: 'look3d', seconds: 2 },
+  { name: 'hero', file: 'prototypes/hero/index.html', play: 'none', seconds: 3 },
   { name: 'bridge-set', file: 'prototypes/bridge-look/set.html', play: 'none', seconds: 2 },
 ];
 
