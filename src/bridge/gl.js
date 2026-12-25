@@ -1,0 +1,82 @@
+// 橋を 3D(WebGL2)で描く。同じ立体を、箱庭(遠近なし。2D の描き方とぴったり同じ見え方)と、映像(遠近つき)の2通りのカメラで撮る。
+//   const R = createRenderer(canvas)          // WebGL2 が使えないときは null
+//   R.texture(name, 画像かキャンバス)         // 'stone' 'metal'(明るさだけの模様)、'stoneN'(石の凹凸)
+//   const m = R.mesh(Float32Array)            // mesh.js の頂点
+//   R.shadow(list)                            // 影の地図を作り直す。list:[{ mesh, off, rot }]
+//   R.draw(list, { vp, viewport:[x,y,w,h], clear:[r,g,b,a], clip:[x0,x1,y0,y1], look })   // list:[{ mesh, off, texO, rot }]
+//   look:{ strength 模様の強さ, texScale 模様1枚が占めるマス, bump 凹凸の強さ, shadow 影の濃さ, shadowCol [r,g,b] }
+// 模様は「場所の座標」から決める(面の向きごとに別の方向から当てる)。式は paint.js の 2D の貼り方と同じなので、2D で描いた足と模様が繋がる。
+import { K } from '../camera-space/base.js';
+import { STRIDE } from './mesh.js';
+import { SUN } from './paint.js';
+
+const VS = `#version 300 es
+in vec3 aPos; in vec3 aNor; in vec3 aCol; in vec3 aMat;
+uniform mat4 uVP, uLight; uniform vec3 uOff, uTexO; uniform vec2 uRot;
+out vec3 vW, vT, vN, vC, vM; out vec4 vL;
+void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z); vN = vec3(aNor.x*uRot.x-aNor.y*uRot.y, aNor.x*uRot.y+aNor.y*uRot.x, aNor.z);
+  vW = p+uOff; vT = p+uTexO; vC = aCol; vM = aMat; vL = uLight*vec4(vW, 1.); gl_Position = uVP*vec4(vW, 1.); }`;
+const FS = `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 vW, vT, vN, vC, vM; in vec4 vL; out vec4 o;
+uniform sampler2D uStone, uStoneN, uMetal; uniform sampler2DShadow uSh;
+uniform float uScale, uStrength, uBump, uShadow, uUseClip; uniform vec3 uShCol, uSun; uniform vec4 uClip;
+void main() { if (uUseClip > .5 && (vW.x < uClip.x || vW.x > uClip.y || vW.y < uClip.z || vW.y > uClip.w)) discard;
+  vec3 n = normalize(vN), a = abs(n), col = vC; float lit = dot(n, uSun);
+  if (vM.z > .5) col *= .82+.24*smoothstep(-.1, .5, lit);                                  // 人物など:光で丸く塗る
+  else if (vM.x > .5) { vec2 uv; vec3 T, B;                                                 // 面の向きごとに、別の方向から模様を当てる
+    if (a.x > a.y && a.x > a.z) { uv = vec2(.37-vT.y/uScale, -vT.z/uScale); T = vec3(0., -1., 0.); B = vec3(0., 0., 1.); }
+    else if (a.y > a.z) { uv = vec2(vT.x/uScale-.71, -vT.z/uScale); T = vec3(1., 0., 0.); B = vec3(0., 0., 1.); }
+    else { uv = vec2(vT.x/uScale, vT.y/uScale); T = vec3(1., 0., 0.); B = vec3(0., -1., 0.); }
+    float st = uStrength*vM.y;
+    if (vM.x < 1.5) { col *= mix(1., texture(uStone, uv).r, st); vec3 t = texture(uStoneN, uv).xyz*2.-1.; vec3 nn = normalize(T*t.x+B*t.y+n*t.z); col *= 1.+uBump*vM.y*(dot(nn, uSun)-lit); }
+    else col *= mix(1., texture(uMetal, uv).r, st); }
+  if (lit > .01) { vec3 p = vL.xyz*.5+.5; float s = texture(uSh, vec3(p.xy, p.z-.0025)); col = mix(col, uShCol, uShadow*(1.-s)); }   // 光が当たる面にだけ、落ちる影
+  o = vec4(col, 1.); }`;
+const DVS = `#version 300 es
+in vec3 aPos; uniform mat4 uLight; uniform vec3 uOff; uniform vec2 uRot;
+void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z); gl_Position = uLight*vec4(p+uOff, 1.); }`;
+const DFS = `#version 300 es
+precision highp float; void main() {}`;
+
+// 箱庭のカメラ:2D の式 [(x-y)*K*s + tx, ((x+y)/2 - z)*s + ty] を、そのまま行列にする。W・H は画面の大きさ(tx・ty・s と同じ単位)。奥行きは (1,1,1) の向き
+export function orthoVP(s, tx, ty, W, H) { const ax = 2*K*s/W, ay = s/H, R = 60;
+  return new Float32Array([ax, -ay, -1/R, 0,  -ax, -ay, -1/R, 0,  0, 2*ay, -1/R, 0,  2*tx/W-1, 1-2*ty/H, 0, 1]); }
+// 映像のカメラ:eye から target を見る。fov は縦の画角(度)
+export function perspVP(eye, target, fov, aspect, near = .1, far = 60) { const nm = a => { const l = Math.hypot(...a); return a.map(v => v/l); }, cr = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]], d = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const f = nm([0,1,2].map(i => target[i]-eye[i])), r = nm(cr(f, [0,0,1])), u = cr(r, f), t = 1/Math.tan(fov*Math.PI/360), A = (far+near)/(near-far), B = 2*far*near/(near-far);
+  const V = [r[0], u[0], -f[0], 0,  r[1], u[1], -f[1], 0,  r[2], u[2], -f[2], 0,  -d(r, eye), -d(u, eye), d(f, eye), 1], Pm = [t/aspect, 0, 0, 0,  0, t, 0, 0,  0, 0, A, -1,  0, 0, B, 0], o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let v = 0; for (let k = 0; k < 4; k++) v += Pm[k*4+rr]*V[c*4+k]; o[c*4+rr] = v; } return o; }
+
+export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', { antialias:true, alpha:true, premultipliedAlpha:true }); if (!gl) return null;
+  const prog = (vs, fs) => { const p = gl.createProgram(); for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+    for (const [i, n] of ['aPos','aNor','aCol','aMat'].entries()) gl.bindAttribLocation(p, i, n); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); } return { p, u }; };
+  const main = prog(VS, FS), depth = prog(DVS, DFS), SH = 1024, tex = {};
+  // 影の地図:光の向きから見た奥行き
+  const shTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, shTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SH, SH);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shTex, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const white = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, white); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255,255,255,255]));
+  const flat = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, flat); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,255,255]));
+  const d = [SUN[0], SUN[1], -1], dl = Math.hypot(...d), dir = d.map(v => v/dl), sun = dir.map(v => -v), al = Math.hypot(dir[1], dir[0]), a = [dir[1]/al, -dir[0]/al, 0], b = [a[1]*dir[2]-a[2]*dir[1], a[2]*dir[0]-a[0]*dir[2], a[0]*dir[1]-a[1]*dir[0]];
+  let light = new Float32Array(16);
+  const setLight = (c, R) => { const row = (v, k) => [v[0]/k, v[1]/k, v[2]/k, -(v[0]*c[0]+v[1]*c[1]+v[2]*c[2])/k], rx = row(a, R), ry = row(b, R), rz = row(dir, R*2); light = new Float32Array([rx[0], ry[0], rz[0], 0, rx[1], ry[1], rz[1], 0, rx[2], ry[2], rz[2], 0, rx[3], ry[3], rz[3], 1]); };
+  setLight([2, 2, 1], 7);
+  const each = (list, P, f) => { for (const it of list) { if (!it.mesh || !it.mesh.n) continue; gl.bindVertexArray(it.mesh.vao); gl.uniform3fv(P.u.uOff, it.off || [0,0,0]); gl.uniform2fv(P.u.uRot, it.rot || [1,0]); if (f) f(it); gl.drawArrays(gl.TRIANGLES, 0, it.mesh.n); } gl.bindVertexArray(null); };
+  return { gl,
+    texture(name, src) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); tex[name] = t; },
+    mesh(data, old) { const m = old || { vao:gl.createVertexArray(), buf:gl.createBuffer() }; gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      for (const [i, n, o] of [[0,3,0],[1,3,3],[2,3,6],[3,3,9]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, STRIDE*4, o*4); } gl.bindVertexArray(null); m.n = data.length/STRIDE; return m; },
+    setLight,
+    shadow(list) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SH, SH); gl.disable(gl.SCISSOR_TEST); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
+      gl.useProgram(depth.p); gl.uniformMatrix4fv(depth.u.uLight, false, light); each(list, depth); gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null); },
+    draw(list, o) { const [x, y, w, h] = o.viewport, L = o.look; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, y, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y, w, h); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+      gl.clearColor(...(o.clear || [0,0,0,0])); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(main.p); const u = main.u; gl.uniformMatrix4fv(u.uVP, false, o.vp); gl.uniformMatrix4fv(u.uLight, false, light); gl.uniform3fv(u.uSun, sun);
+      gl.uniform1f(u.uScale, L.texScale); gl.uniform1f(u.uStrength, L.strength); gl.uniform1f(u.uBump, L.bump); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
+      gl.uniform1f(u.uUseClip, o.clip ? 1 : 0); if (o.clip) gl.uniform4fv(u.uClip, o.clip);
+      for (const [i, name, t] of [[0,'uStone',tex.stone || white],[1,'uStoneN',tex.stoneN || flat],[2,'uMetal',tex.metal || white],[3,'uSh',shTex]]) { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); }
+      each(list, main, it => gl.uniform3fv(u.uTexO, it.texO || it.off || [0,0,0])); gl.disable(gl.SCISSOR_TEST); } }; }
