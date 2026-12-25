@@ -1,79 +1,123 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>橋を3Dで描く実験</title>
+<title>橋を3Dで描く実験と、見た目の調整</title>
 <style>
 html,body{margin:0;background:#e9e4d8;font:13px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#2b2a27}
-#box{display:block;width:100vw;height:min(100vw,52dvh);touch-action:manipulation}
-#ui{padding:6px 10px 24px}
+#box{display:block;width:100vw;height:min(100vw,40dvh);touch-action:manipulation}
+#stick{position:sticky;top:0;z-index:2;background:#e9e4d8;border-bottom:1.5px solid #2b2a2733}
+#ui{padding:6px 10px 30px}
 .row{display:flex;gap:5px;margin-bottom:6px;align-items:center;flex-wrap:wrap}
-.row>span:first-child{min-width:5.2em;font-weight:600}
+.row>span:first-child{min-width:6.4em;font-weight:600}
+.row output{min-width:2.6em;text-align:right;font-variant-numeric:tabular-nums;opacity:.75}
 button{font:inherit;padding:6px 10px;border:1.5px solid #2b2a27;border-radius:8px;background:#e9e4d8;color:#2b2a27;min-height:34px}
 button.on{background:#2b2a27;color:#e9e4d8}
-#go{font-weight:700;padding:8px 16px}
-input[type=range]{flex:1;min-width:110px}
+#go{font-weight:700;padding:8px 14px}
+input[type=range]{flex:1;min-width:100px}
+input[type=color]{width:44px;height:32px;padding:0;border:1.5px solid #2b2a27;border-radius:6px;background:none}
 small{opacity:.7}
-#top{display:flex;gap:10px;align-items:flex-start;margin-bottom:8px}
-#vid{width:150px;height:150px;flex:none;border:3px solid #2b2a27;border-radius:6px;background:#fff}
-#stat{font-variant-numeric:tabular-nums;font-weight:600}
+#top{display:flex;gap:10px;align-items:flex-start;padding:6px 10px}
+#vid{width:118px;height:118px;flex:none;border:3px solid #2b2a27;border-radius:6px;background:#fff}
+#stat{font-variant-numeric:tabular-nums;font-weight:600;margin-top:2px}
+details{border-top:1.5px solid #2b2a2733;padding:6px 0 2px}
+summary{font-weight:700;font-size:14px;padding:4px 0 6px;cursor:pointer}
+textarea{width:100%;box-sizing:border-box;height:110px;font:11px/1.3 ui-monospace,monospace;border:1.5px solid #2b2a27;border-radius:6px;background:#f4f0e6;color:#2b2a27}
 </style></head><body>
-<canvas id="box"></canvas>
-<div id="ui">
+<div id="stick">
+  <canvas id="box"></canvas>
   <div id="top"><canvas id="vid"></canvas><div>
-    <div class="row"><button id="go"></button></div>
-    <div class="row"><button id="turn">空間を90度回す</button></div>
+    <div class="row"><button id="go"></button><button id="turn">90度回す</button></div>
     <div id="stat"></div>
-    <small>左は映像(遠近つきの3D)。カメラが映すマスの道と手すりだけが映り、範囲の外は白。</small>
+    <small>左は映像(遠近つきの3D)。マスの外は白へ溶ける。</small>
   </div></div>
-  <div class="row"><span>箱庭の描き方</span><span id="mode"></span></div>
-  <div class="row"><span>模様の強さ</span><input type="range" id="strength" min="0" max="1" step="0.05"></div>
-  <div class="row"><span>模様の大きさ</span><input type="range" id="texScale" min="0.5" max="4" step="0.25"><small id="tsl"></small></div>
-  <div class="row"><span>凹凸の強さ</span><input type="range" id="bump" min="0" max="1.5" step="0.05"><small>3Dの部分だけ</small></div>
-  <div class="row"><span>影の濃さ</span><input type="range" id="shadow" min="0" max="0.7" step="0.02"></div>
-  <div class="row"><span>模様の固定</span><span id="fixed"></span></div>
-  <div class="row"><span>画面のざらつき</span><span id="grain"></span></div>
-  <div class="row"><span>映像の画角</span><input type="range" id="fov" min="30" max="80" step="1"><small id="fovl"></small></div>
+</div>
+<div id="ui">
+  <div id="panel"></div>
+  <details open><summary>書き出し・読み込み</summary>
+    <div class="row"><button id="export">今の設定を書き出す</button><button id="copy">コピー</button><button id="import">下の文字を読み込む</button><button id="reset">最初に戻す</button></div>
+    <textarea id="json" spellcheck="false"></textarea>
+    <small>気に入った設定を書き出して、文字をそのまま Claude に送ると、既定の値に入れられる。</small>
+  </details>
   <p><small>素材:石は PavingStones017、金属は Metal052C(ambientCG、CC0)。見た目はどれも仮。2Dだけの実験は <a href="../bridge-look/">こちら</a>。</small></p>
 </div>
 <script type="module">
 import { K, C } from '../../src/camera-space/base.js';
 import { drawPiece } from '../../src/camera-space/draw-box.js';
-import { build } from '../../src/bridge/rule.js';
+import { THEMES, build } from '../../src/bridge/rule.js';
 import { makeTextures, rawTex } from '../../src/bridge/texture.js';
-import { paint, cameraItems } from '../../src/bridge/paint.js';
+import { paint, cameraItems, SUN } from '../../src/bridge/paint.js';
 import { meshOf, heroMesh, isTop } from '../../src/bridge/mesh.js';
 import { createRenderer, orthoVP, perspVP } from '../../src/bridge/gl.js';
 
 const $ = id => document.getElementById(id), cv = $('box'), g = cv.getContext('2d'), vid = $('vid'), vg = vid.getContext('2d'), tex = makeTextures();
 const glc = document.createElement('canvas'); let R = null; try { R = createRenderer(glc); } catch (e) { console.warn('3D の準備に失敗:', e.message); }
-const S = { mode:R ? 'B' : 'A', strength:.6, texScale:2, bump:.6, shadow:.42, fixed:'world', grain:true, fov:64, joined:false, axis:'y', H:1.5 };
-const OPT = { mode:[['A','A 全部2D'],['B','B 道と手すりは3D、足は2D'],['C','C 全部3D']], fixed:[['world','ステージに固定(動くと滑る)'],['chunk','空間ごとに固定']], grain:[[true,'あり'],[false,'なし']] };
-function ui() { for (const k in OPT) { const el = $(k); el.innerHTML = ''; for (const [v, label] of OPT[k]) { const b = document.createElement('button'); b.textContent = label; b.className = S[k] === v ? 'on' : ''; b.disabled = k === 'mode' && v !== 'A' && !R; b.onclick = () => { S[k] = v; ui(); rev++; }; el.append(b); } }
-  for (const k of ['strength','texScale','bump','shadow','fov']) $(k).value = S[k]; $('tsl').textContent = `1枚 = ${S.texScale}マス`; $('fovl').textContent = S.fov+'度'; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; }
-for (const k of ['strength','texScale','bump','shadow','fov']) $(k).oninput = e => { S[k] = +e.target.value; ui(); };
+const S = { joined:false, axis:'y' };   // 見た目ではない状態
+// 見た目の設定(書き出す対象)。どれも仮の値
+const theme0 = t => ({ walk:THEMES[t].col.walk, cap:THEMES[t].col.cap, side:THEMES[t].col.side, rail:THEMES[t].col.rail, strength:.6, texScale:2 });
+const DEF = () => ({ mode:R ? 'B' : 'A', H:1.5, arch:theme0('arch'), girder:theme0('girder'), dark:.81, bump:.6, water:'#b4cdcd', fixed:'world',
+  shadow:{ color:'#1c2642', alpha:.42, len:.71, angle:0, soft:0 }, noise:{ screen:'paper', screenStr:.55, face:'none', faceStr:.5, faceScale:1 },
+  tone:{ sat:1, bright:1, contrast:1 }, video:{ fov:64, fade:.5 } });
+const BASE = JSON.parse(JSON.stringify({ arch:theme0('arch'), girder:theme0('girder') })); let L = DEF();
+const NOISES = [['none','なし'],['paper','紙'],['grain','ざらつき'],['speckle','かすれ粒'],['halftone','網点'],['hatch','ハッチ'],['laid','紙のすじ']];
+const themeRows = t => [[t+'.walk','歩く面の色','color'],[t+'.cap','上の面の色','color'],[t+'.side','側面の色','color'],[t+'.rail','手すりの色','color'],[t+'.strength','模様の強さ','range',0,1,.05],[t+'.texScale','模様の大きさ','range',.5,4,.25]];
+const PANEL = [
+  ['テーマ:石のアーチ橋(道)', true, themeRows('arch')],
+  ['テーマ:桁橋(空間)', true, themeRows('girder')],
+  ['面の明暗と凹凸', false, [['dark','右下の面の暗さ','range',.5,1,.01],['bump','石の凹凸','range',0,1.5,.05]]],
+  ['影', true, [['shadow.color','色','color'],['shadow.alpha','濃さ','range',0,.8,.02],['shadow.len','長さ','range',.2,1.6,.01],['shadow.angle','向き','range',-40,40,1],['shadow.soft','縁のぼかし','range',0,3,.1]]],
+  ['ノイズ', true, [['noise.screen','画面全体','choice',NOISES],['noise.screenStr','画面全体の強さ','range',0,1,.05],['noise.face','面に貼る','choice',NOISES],['noise.faceStr','面の強さ','range',0,1,.05],['noise.faceScale','面の大きさ','range',.25,3,.25]]],
+  ['色味(全体)', true, [['tone.sat','彩度','range',0,2,.05],['tone.bright','明るさ','range',.6,1.4,.02],['tone.contrast','コントラスト','range',.6,1.6,.02],['water','水面の色','color']]],
+  ['映像', false, [['video.fov','画角','range',30,80,1],['video.fade','白へ溶ける幅','range',0,1.5,.05]]],
+  ['形と描き方', false, [['H','橋の高さ','range',1,4,.25],['mode','箱庭の描き方','choice',[['A','A 全部2D'],['B','B 道と手すり3D、足2D'],['C','C 全部3D']]],['fixed','模様の固定','choice',[['world','ステージに固定(動くと滑る)'],['chunk','空間ごとに固定']]]]],
+];
+const get = k => k.split('.').reduce((o, p) => o[p], L), put = (k, v) => { const ps = k.split('.'), last = ps.pop(); ps.reduce((o, p) => o[p], L)[last] = v; };
+const refresh = [];
+function buildPanel() { const root = $('panel'); root.innerHTML = ''; refresh.length = 0;
+  for (const [title, open, rows] of PANEL) { const d = document.createElement('details'); d.open = open; d.innerHTML = `<summary>${title}</summary>`; root.append(d);
+    for (const [k, label, type, a, b, st] of rows) { const row = document.createElement('div'); row.className = 'row'; row.innerHTML = `<span>${label}</span>`; d.append(row);
+      if (type === 'choice') { const box = document.createElement('span'); row.append(box); const draw = () => { box.innerHTML = ''; for (const [v, lab] of a) { const bt = document.createElement('button'); bt.textContent = lab; bt.className = get(k) === v ? 'on' : ''; bt.disabled = k === 'mode' && v !== 'A' && !R; bt.onclick = () => { put(k, v); draw(); apply(k); }; box.append(bt); } }; draw(); refresh.push(draw); }
+      else { const inp = document.createElement('input'), out = document.createElement('output'); inp.type = type; inp.dataset.k = k; if (type === 'range') { inp.min = a; inp.max = b; inp.step = st; } row.append(inp, out);
+        const show = () => { inp.value = get(k); out.textContent = type === 'range' ? get(k) : ''; }; inp.oninput = () => { put(k, type === 'range' ? +inp.value : inp.value); out.textContent = type === 'range' ? inp.value : ''; apply(k); }; show(); refresh.push(show); } } } }
+
+const darken = (h, f) => '#'+[1,3,5].map(i => Math.round(parseInt(h.slice(i, i+2), 16)*f).toString(16).padStart(2, '0')).join('');
+const rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255);
+// 設定を、描画の部品に伝える。k は変わった設定の名前(なければ全部)
+function apply(k = '') { for (const t of ['arch','girder']) Object.assign(THEMES[t].col, { walk:L[t].walk, cap:L[t].cap, side:L[t].side, sideD:darken(L[t].side, L.dark), rail:L[t].rail, railD:darken(L[t].rail, L.dark) });
+  const an = (-45+L.shadow.angle)*Math.PI/180; SUN[0] = L.shadow.len*Math.cos(an); SUN[1] = L.shadow.len*Math.sin(an); if (R) { R.setSun(); R.texture('noise', L.noise.face === 'none' ? null : tex[L.noise.face].light); }
+  const f = `saturate(${L.tone.sat}) brightness(${L.tone.bright}) contrast(${L.tone.contrast})`; cv.style.filter = vid.style.filter = f;
+  water2d.col = [L.water, L.water, L.water];
+  if (!k || /walk|cap|side|rail|dark|water|^H$/.test(k)) rebuild(); rev++; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; }
 
 // 並び:道(L字、石のアーチ橋)と、1マスの空間(桁橋)。空間は右へ2マス離れた所から、道の先へ動いて繋がる
 const ROAD = [{x:0,y:3},{x:1,y:3},{x:2,y:3},{x:2,y:2},{x:2,y:1}], SPACE = [{x:2,y:0}], AWAY = 2, SEED = 2.3;
 const off = [AWAY,0,0], water2d = { kind:'box', part:'water', b:{ x0:-8, x1:12, y0:-8, y1:12, z0:-.3, z1:0 }, col:['#b4cdcd','#b4cdcd','#b4cdcd'], tex:'water' };
 let it2 = {}, M = {}, mv = null, rev = 0, legA = 1, legT = 1;
-function rebuild() { const road = build({ theme:'arch', H:S.H, cells:ROAD }, { period:1 }).map(it => ({ ...it, theme:'arch', seed:0, grp:'road' }));
-  const space = build({ theme:'girder', H:S.H, cells:SPACE, axis:S.axis }, { period:1 }).map(it => ({ ...it, theme:'girder', off, seed:SEED, grp:'space' }));
-  const cam = cameraItems([3.4,1.0], [2.5,.5,S.H+.2], S.H+1.0).map(it => ({ ...it, off, grp:'space' })), ghost = a => a.map(it => ({ ...it, ghost:true }));
+function rebuild() { const H = L.H, road = build({ theme:'arch', H, cells:ROAD }, { period:1 }).map(it => ({ ...it, theme:'arch', seed:0, grp:'road' }));
+  const space = build({ theme:'girder', H, cells:SPACE, axis:S.axis }, { period:1 }).map(it => ({ ...it, theme:'girder', off, seed:SEED, grp:'space' }));
+  const cam = cameraItems([3.4,1.0], [2.5,.5,H+.2], H+1.0).map(it => ({ ...it, off, grp:'space' })), ghost = a => a.map(it => ({ ...it, ghost:true }));
   it2 = { all:[...road, ...space, ...cam, water2d], roadLegs:road.filter(it => !isTop(it)), spaceLegs:space.filter(it => !isTop(it)), ghosts:[...ghost(road.filter(isTop)), ...ghost(space.filter(isTop)), ...ghost(cam.filter(it => it.kind === 'box'))], cam };
   if (R) { M.roadTop = R.mesh(meshOf(road.filter(isTop)), M.roadTop); M.roadLegs = R.mesh(meshOf(it2.roadLegs), M.roadLegs); M.spaceTop = R.mesh(meshOf(space.filter(isTop)), M.spaceTop); M.spaceLegs = R.mesh(meshOf(it2.spaceLegs), M.spaceLegs);
-    M.hero = M.hero || R.mesh(heroMesh()); M.water = M.water || R.mesh(meshOf([{ kind:'box', part:'water', b:{ x0:-12, x1:16, y0:-12, y1:16, z0:-.3, z1:0 }, col:['#b4cdcd','#b4cdcd','#b4cdcd'] }])); }
+    M.hero = M.hero || R.mesh(heroMesh()); M.water = R.mesh(meshOf([{ kind:'box', part:'water', b:{ x0:-12, x1:16, y0:-12, y1:16, z0:-.3, z1:0 }, col:[L.water, L.water, L.water] }]), M.water); }
   rev++; }
-$('go').onclick = () => { S.joined = !S.joined; mv = { t0:performance.now(), from:off[0], to:S.joined ? 0 : AWAY }; legT = 0; ui(); };
+$('go').onclick = () => { S.joined = !S.joined; mv = { t0:performance.now(), from:off[0], to:S.joined ? 0 : AWAY }; legT = 0; $('go').textContent = S.joined ? '空間を離す' : '空間を繋ぐ'; };
 $('turn').onclick = () => { S.axis = S.axis === 'y' ? 'x' : 'y'; legA = 0; legT = mv ? 0 : 1; rebuild(); };
+const dump = () => JSON.stringify(L, null, 1);
+$('export').onclick = () => { $('json').value = dump(); };
+$('copy').onclick = async () => { $('json').value = $('json').value || dump(); try { await navigator.clipboard.writeText($('json').value); $('copy').textContent = 'コピーした'; } catch (e) { $('json').select(); $('copy').textContent = '選んだ(長押しでコピー)'; } setTimeout(() => { $('copy').textContent = 'コピー'; }, 1500); };
+const merge = (a, b) => { for (const k in a) if (b && k in b) { if (a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else if (typeof a[k] === typeof b[k]) a[k] = b[k]; } };
+function load(obj) { L = DEF(); Object.assign(L.arch, BASE.arch); Object.assign(L.girder, BASE.girder); merge(L, obj); if (!R) L.mode = 'A'; refresh.forEach(f => f()); apply(); }
+$('import').onclick = () => { try { load(JSON.parse($('json').value)); $('import').textContent = '読み込んだ'; } catch (e) { $('import').textContent = '読めない文字'; } setTimeout(() => { $('import').textContent = '下の文字を読み込む'; }, 1500); };
+$('reset').onclick = () => load({});
 
 // 人物:道を行ったり来たり。空間が繋がっていれば、その先まで
 function walker(now) { const pts = [[.5,3.5],[2.5,3.5],[2.5,1.5]]; if (S.joined && !mv && S.axis === 'y') pts.push([2.5,.2]);
   const seg = pts.slice(1).map((p, i) => Math.hypot(p[0]-pts[i][0], p[1]-pts[i][1])), len = seg.reduce((a, b) => a+b, 0); let d = (now/1000*.8) % (len*2), back = d > len; if (back) d = len*2-d;
   for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length-1) { const a = pts[i], b = pts[i+1], t = Math.min(1, d/seg[i]), k = back ? -1 : 1;
-    return { x:a[0]+(b[0]-a[0])*t, y:a[1]+(b[1]-a[1])*t, z:S.H, fx:(b[0]-a[0])/seg[i]*k, fy:(b[1]-a[1])/seg[i]*k }; } d -= seg[i]; } }
-const view2 = on => ({ tex, mode:'multiply', strength:S.strength, texScale:S.texScale, two:false, line:0, fixed:S.fixed, rev, det:{ shade:true, tide:true, streak:true, edge:true, amount:.5 }, shadow:{ on, style:'solid', alpha:S.shadow, cool:true } });
+    return { x:a[0]+(b[0]-a[0])*t, y:a[1]+(b[1]-a[1])*t, z:L.H, fx:(b[0]-a[0])/seg[i]*k, fy:(b[1]-a[1])/seg[i]*k }; } d -= seg[i]; } }
+const view2 = on => ({ tex, mode:'multiply', strength:.6, texScale:2, byTex:{ stone:{ strength:L.arch.strength, texScale:L.arch.texScale }, concrete:{ strength:L.girder.strength, texScale:L.girder.texScale } },
+  noise:L.noise.face === 'none' ? null : { tex:L.noise.face, strength:L.noise.faceStr, scale:L.noise.faceScale }, two:false, line:0, fixed:L.fixed, rev, det:{ shade:true, tide:true, streak:true, edge:true, amount:.5 }, shadow:{ on, style:'solid', alpha:L.shadow.alpha, color:L.shadow.color, soft:L.shadow.soft, cool:true } });
 function size(c) { const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); } return [dpr, W, H]; }
-function screenGrain(c, ctx) { if (!S.grain) return; ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = .55; ctx.fillStyle = ctx.createPattern(tex.paper.light, 'repeat'); ctx.fillRect(0,0,c.width,c.height); ctx.restore(); }
+function screenGrain(c, ctx) { if (L.noise.screen === 'none' || L.noise.screenStr <= 0) return; ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = L.noise.screenStr; ctx.fillStyle = ctx.createPattern(tex[L.noise.screen].light, 'repeat'); ctx.fillRect(0,0,c.width,c.height); ctx.restore(); }
 
 let frames = 0, last = performance.now(), prev = last, cost = 0;
 function frame(now) { if (window.__look3d.stop) return; const dt = Math.min(.1, (now-prev)/1000); prev = now;
@@ -82,30 +126,31 @@ function frame(now) { if (window.__look3d.stop) return; const dt = Math.min(.1, 
   const t0 = performance.now(); draw(now); cost += performance.now()-t0; frames++;
   if (now-last > 1000) { $('stat').textContent = `${Math.round(frames*1000/(now-last))} fps / 描く時間 ${(cost/frames).toFixed(1)} ms`; frames = 0; cost = 0; last = now; }
   requestAnimationFrame(frame); }
-function draw(now) { const [dpr, W, Hh] = size(cv), [d2, w2, h2] = size(vid), A = walker(now), sc = Math.min(W/(9.3*K), Hh/6.4), tx = W/2-.5*K*sc, ty = Hh/2-1.1*sc, mode = R ? S.mode : 'A';
-  const look = { strength:S.strength, texScale:S.texScale, bump:S.bump, shadow:S.shadow, shadowCol:[.11,.149,.259] }, texO = S.fixed === 'chunk' ? [-SEED, -SEED*.6, 0] : off, zero = [0,0,0];
-  const hero3 = { mesh:M.hero, off:[A.x, A.y, S.H], rot:[A.fx, A.fy] }, top3 = [{ mesh:M.roadTop, off:zero, texO:zero }, { mesh:M.spaceTop, off, texO }], legs3 = [{ mesh:M.roadLegs, off:zero, texO:zero }, { mesh:M.spaceLegs, off, texO }];
+function draw(now) { const [dpr, W, Hh] = size(cv), [d2] = size(vid), H = L.H, A = walker(now), sc = Math.min(W/(9.3*K), Hh/(6.2+(H-1.5)*.8)), tx = W/2-.5*K*sc, ty = Hh/2+(H-1.5)*.42*sc-1.1*sc, mode = R ? L.mode : 'A';
+  const look = { strength:[L.arch.strength, L.girder.strength], texScale:[L.arch.texScale, L.girder.texScale], bump:L.bump, shadow:L.shadow.alpha, shadowCol:rgb(L.shadow.color), soft:L.shadow.soft, noise:L.noise.faceStr, noiseScale:L.noise.faceScale };
+  const texO = L.fixed === 'chunk' ? [-SEED, -SEED*.6, 0] : off, zero = [0,0,0];
+  const hero3 = { mesh:M.hero, off:[A.x, A.y, H], rot:[A.fx, A.fy] }, top3 = [{ mesh:M.roadTop, off:zero, texO:zero }, { mesh:M.spaceTop, off, texO }], legs3 = [{ mesh:M.roadLegs, off:zero, texO:zero }, { mesh:M.spaceLegs, off, texO }];
   g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,Hh);
   if (R) { if (glc.width !== cv.width || glc.height !== cv.height) { glc.width = cv.width; glc.height = cv.height; } R.shadow(mode === 'C' ? [...top3, ...legs3, hero3] : [...top3, hero3]); }
   const to2 = () => { g.setTransform(dpr,0,0,dpr,0,0); g.translate(tx, ty); };
-  if (mode === 'A') { to2(); paint(g, sc, [...it2.all, { kind:'fn', part:'hero', b:{ x0:A.x-.17, x1:A.x+.17, y0:A.y-.17, y1:A.y+.17, z0:S.H, z1:S.H+.62 }, draw:(c, s2) => drawPiece(c, s2, A, { ps:.6 }) }], view2('all')); }
+  if (mode === 'A') { to2(); paint(g, sc, [...it2.all, { kind:'fn', part:'hero', b:{ x0:A.x-.17, x1:A.x+.17, y0:A.y-.17, y1:A.y+.17, z0:H, z1:H+.62 }, draw:(c, s2) => drawPiece(c, s2, A, { ps:.6 }) }], view2('all')); }
   else { const vp = orthoVP(sc, tx, ty, W, Hh), vpt = [0, 0, glc.width, glc.height];
     if (mode === 'B') { for (const it of it2.spaceLegs) { it.alpha = legA; it.noShadow = legA < .5; }   // 後ろ:水面、水面の影、2D の足 → 3D の道と手すり → 手前:カメラの柱
       to2(); paint(g, sc, [water2d, ...it2.ghosts, ...it2.roadLegs, ...(legA > .01 ? it2.spaceLegs : [])], view2('water')); R.draw([...top3, hero3], { vp, viewport:vpt, look }); }
     else R.draw([{ mesh:M.water, off:zero }, ...top3, ...legs3, hero3], { vp, viewport:vpt, look });
     g.setTransform(1,0,0,1,0,0); g.drawImage(glc, 0, 0); to2(); paint(g, sc, it2.cam, view2('none')); }
   screenGrain(cv, g);
-  // 映像:同じ立体を、監視カメラの位置から遠近つきで撮る。映すのは空間の道と手すり、人物だけ。マスの外は切り落として白
+  // 映像:同じ立体を、監視カメラの位置から遠近つきで撮る。マスの外は、色を白へ寄せて溶かす
   vg.setTransform(1,0,0,1,0,0); vg.fillStyle = '#fff'; vg.fillRect(0,0,vid.width,vid.height);
-  if (R && glc.width >= vid.width && glc.height >= vid.height) { const eye = [3.4+off[0], 1.0, S.H+1.2], target = [2.5+off[0], .5, S.H+.12];
-    R.draw([{ mesh:M.spaceTop, off, texO }, hero3], { vp:perspVP(eye, target, S.fov, 1), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:[2+off[0], 3+off[0], 0, 1], look });
+  if (R && glc.width >= vid.width && glc.height >= vid.height) { const eye = [3.4+off[0], 1.0, H+1.2], target = [2.5+off[0], .5, H+.12];
+    R.draw([...top3, hero3], { vp:perspVP(eye, target, L.video.fov, 1), viewport:[0, 0, vid.width, vid.height], clear:[1,1,1,1], clip:[2+off[0], 3+off[0], 0, 1], fade:L.video.fade, look });
     vg.drawImage(glc, 0, glc.height-vid.height, vid.width, vid.height, 0, 0, vid.width, vid.height); screenGrain(vid, vg); }
-  else { vg.fillStyle = '#2b2a27'; vg.font = `${12*d2}px sans-serif`; vg.fillText('この端末では3Dが使えません', 8*d2, 24*d2); } }
+  else { vg.fillStyle = '#2b2a27'; vg.font = `${11*d2}px sans-serif`; vg.fillText('3Dが使えません', 8*d2, 24*d2); } }
 
-const load = src => new Promise((ok, ng) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ng(new Error('読み込めない:'+src)); im.src = src; });
-const [ao, nrm, metal] = await Promise.all(['paving-ao.jpg','paving-normal.jpg','metal-mix.jpg'].map(n => load('../../assets/tex/'+n)));
+const img = src => new Promise((ok, ng) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ng(new Error('読み込めない:'+src)); im.src = src; });
+const [ao, nrm, metal] = await Promise.all(['paving-ao.jpg','paving-normal.jpg','metal-mix.jpg'].map(n => img('../../assets/tex/'+n)));
 tex.stone = rawTex(ao); tex.concrete = rawTex(metal); if (R) { R.texture('stone', tex.stone.light); R.texture('stoneN', nrm); R.texture('metal', tex.concrete.light); }
-window.__look3d = { ready:false, stop:false, gl:!!R, set(k, v) { S[k] = v; ui(); if (k === 'axis') rebuild(); rev++; }, state:() => ({ ...S, off:off.slice(), moving:!!mv, legA }), draw:t => draw(t === undefined ? performance.now() : t) };
-ui(); rebuild(); window.__look3d.ready = true; requestAnimationFrame(frame);
+window.__look3d = { ready:false, stop:false, gl:!!R, set(k, v) { if (k === 'axis') { S.axis = v; rebuild(); } else { put(k, v); refresh.forEach(f => f()); apply(k); } }, load, dump, state:() => ({ ...L, axis:S.axis, off:off.slice(), moving:!!mv, legA }), draw:t => draw(t === undefined ? performance.now() : t) };
+buildPanel(); apply(); window.__look3d.ready = true; requestAnimationFrame(frame);
 </script>
 </body></html>

@@ -3,12 +3,13 @@
 //   items:rule.js の部品に、ghost(描かないが水面に影は落とす。3D で別に描く部品)、alpha(透け具合)、noShadow(影を落とさない)、off [dx,dy,dz](かたまりの今のずれ)、grp(かたまりの名前。影を落とし合う仲間)、theme、lit(色を付けるか)、col(色の差し替え)を足したもの。{ kind:'fn', b, draw(ctx, scale, P) } は自前で描くもの(カメラ、人物)
 //   view:{ rev 模様の中身を変えたら増やす番号, cache false なら毎コマ描き直す, tex 模様の一覧, mode 重ね方('none'|'multiply'|'overlay'|'soft-light'|'hard-light'|'color-burn'), strength 0〜1, texScale 模様1枚が占めるマスの数,
 //          two 大きさの違う模様をもう1枚重ねる, line 線の太さ(0 はなし), fixed 'world' ステージに固定 | 'chunk' かたまりに固定,
-//          det 細部(detail.js の D), shadow { on 'none'|'water' 水面だけ|'all' 水面と床, style 'solid'|'hatch'|'dots'|'grain', alpha 濃さ, cool 青みか } }
+//          byTex { 模様の名前:{ strength, texScale } }(模様ごとに強さと大きさを変える), noise { tex, strength, scale }(面に重ねるノイズ),
+//          det 細部(detail.js の D), shadow { on 'none'|'water' 水面だけ|'all' 水面と床, style 'solid'|'hatch'|'dots'|'grain', alpha 濃さ, cool 青みか, color 色の指定, soft 縁のぼかし(水面の影) } }
 import { K, mix } from '../camera-space/base.js';
 import { THEMES, U } from './rule.js';
 import { decorate, rng, seedOf, shadowTile, hull } from './detail.js';
 
-export const INK = '#2b2a27', PAPER = '#efeadf', SUN = [.5, -.5];   // SUN:高さ1につき、影が伸びる向きと長さ(光は左から。右下を向く面が陰になるのと合う)
+export const INK = '#2b2a27', PAPER = '#efeadf', SUN = [.5, -.5];   // SUN(中身は書き換えてよい):高さ1につき、影が伸びる向きと長さ(光は左から。右下を向く面が陰になるのと合う)
 let g = null, s = 20, V = null, GR = null;
 const P = (x, y, z) => [(x-y)*K*s, ((x+y)*.5-z)*s];
 const pats = new WeakMap();
@@ -27,19 +28,19 @@ export function order(items) { const n = items.length, B = items.map(it => { con
 
 const fadeC = new Map();
 const fade = c => { let v = fadeC.get(c); if (!v) { const h = [1,3,5].map(i => parseInt(c.slice(i, i+2), 16)), y = Math.round(h[0]*.3+h[1]*.59+h[2]*.11).toString(16).padStart(2, '0'); fadeC.set(c, v = mix('#'+y+y+y, PAPER, .72)); } return v; };
-function shadowStyle(ctx, m, e) { const sh = V.shadow; if (sh.style === 'solid') return sh.cool ? '#1c2642' : '#1e1812';   // 影の塗り。模様は、水平な面に寝かせた形に傾ける
+function shadowStyle(ctx, m, e) { const sh = V.shadow; if (sh.style === 'solid') return sh.color || (sh.cool ? '#1c2642' : '#1e1812');   // 影の塗り。模様は、水平な面に寝かせた形に傾ける
   const pt = ctx.createPattern(shadowTile(sh.style, sh.cool), 'repeat'); pt.setTransform(new DOMMatrix([K*m, .5*m, -K*m, .5*m, e[0], e[1]])); return pt; }
 // 面を1つ塗る。pts は立体の点(ずれを足した後)。plane は面の向き('z' 上、'x' 右下、'y' 左下)、at はその面の場所。O は模様の原点。I は細部のための面の情報(detail.js)、o はずれ
 function face(pts, base, plane, at, tex, O, k, I, o) { const q = pts.map(p => P(...p));
   g.beginPath(); q.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = base; g.fill();
   if (!V.line) { g.strokeStyle = base; g.lineWidth = .7; g.stroke(); }
-  const T = tex && V.tex[tex], st = V.strength*k;
-  if (T && V.mode !== 'none' && st > 0) { g.save(); g.globalCompositeOperation = V.mode;
-    const lay = (tx, wu, alpha, sh) => { const cv = BURN(V.mode) ? tx.light : tx.mid, m = wu/tx.size*s, oo = [O[0]+sh, O[1]+sh*1.7, O[2]+sh*.6];   // m:模様の1画素が画面で占める大きさ
+  const T = tex && V.tex[tex], ov = V.byTex && V.byTex[tex], st = (ov ? ov.strength : V.strength)*k, wu0 = ov ? ov.texScale : V.texScale, nz = V.noise && V.noise.strength > 0 && k > 0 && V.tex[V.noise.tex];   // byTex:模様ごとの強さと大きさ。noise:面に重ねるノイズ
+  if (T && V.mode !== 'none' && (st > 0 || nz)) { g.save(); g.globalCompositeOperation = V.mode;
+    const lay = (tx, wu, alpha, sh) => { if (alpha <= 0) return; const cv = BURN(V.mode) ? tx.light : tx.mid, m = wu/tx.size*s, oo = [O[0]+sh, O[1]+sh*1.7, O[2]+sh*.6];   // m:模様の1画素が画面で占める大きさ
       const e = plane === 'z' ? P(oo[0], oo[1], at) : plane === 'x' ? P(at, oo[1]+.37*wu, oo[2]) : P(oo[0]+.71*wu, at, oo[2]);   // 向きごとに模様の位置をずらす(角で同じ柄が並ばない)
       const M = plane === 'z' ? [K*m, .5*m, -K*m, .5*m] : plane === 'x' ? [K*m, -.5*m, 0, m] : [K*m, .5*m, 0, m];
       const pt = pattern(cv); pt.setTransform(new DOMMatrix([...M, e[0], e[1]])); g.globalAlpha = Math.min(1, alpha); g.fillStyle = pt; g.fill(); };
-    lay(T, V.texScale, st, 0); if (V.two) lay(V.tex.blotch, V.texScale*3.7, st*.8, 1.3);
+    lay(T, wu0, st, 0); if (V.two) lay(V.tex.blotch, wu0*3.7, st*.8, 1.3); if (nz) lay(nz, V.noise.scale, V.noise.strength*k, 0);
     g.restore(); }
   if (I && o) { const deco = V.det && (I.lit !== false || I.inner) && plane !== 'z', cast = plane === 'z' && I.cast && I.cast.length && V.shadow && V.shadow.on === 'all';
     if (deco || cast) { g.save(); g.clip();   // ここから先は、面の上の座標(u 横、v 高さ)で描く
@@ -100,7 +101,7 @@ function sprite(it, T, sprites) { const o = it.off || ZERO, world = V.fixed === 
   const main = g; g = cv.getContext('2d'); g.setTransform(T.a, 0, 0, T.d, T.e-ox, T.f-oy); drawItem(it, o); g = main;
   sp = { sig, cv, ox, oy, at:P(...o) }; sprites.set(it, sp); return sp; }
 // 水面(高さ0)に落ちる影:すべての部品の形を、光の向きに沿って水面へ写す。重なっても濃くならないよう、いったん別の紙に真っ黒で描いてから、色や模様を付けて重ねる
-function groundShadow(items, T, C) { const sh = V.shadow, W = g.canvas.width, H = g.canvas.height, sig = [s, T.a, T.e, T.f, W, H, sh.style, sh.cool, items.map(it => it.kind === 'fn' || it.part === 'water' || it.noShadow ? '' : (it.off || ZERO).join()).join(';'), items.length].join('|');
+function groundShadow(items, T, C) { const sh = V.shadow, W = g.canvas.width, H = g.canvas.height, sig = [s, T.a, T.e, T.f, W, H, sh.style, sh.cool, sh.color, sh.soft, SUN.join(), items.map(it => it.kind === 'fn' || it.part === 'water' || it.noShadow ? '' : (it.off || ZERO).join()).join(';'), items.length].join('|');
   if (!C.sh || C.sh.sig !== sig) { const cv = (C.sh && C.sh.cv) || document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'); c.setTransform(T.a, 0, 0, T.d, T.e, T.f); c.fillStyle = '#000';
     const poly = pts => { c.beginPath(); pts.forEach((p, i) => { const q = P(p[0], p[1], 0); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.closePath(); c.fill(); }, dn = (x, y, z) => [x+SUN[0]*z, y+SUN[1]*z];
     for (const it of items) { if (it.kind === 'fn' || it.part === 'water' || it.noShadow) continue; const o = it.off || ZERO, b = it.b;
@@ -108,9 +109,12 @@ function groundShadow(items, T, C) { const sh = V.shadow, W = g.canvas.width, H 
       const ring = [[it.axis === 'x' ? it.x : it.y, it.zb], [(it.axis === 'x' ? it.x : it.y)+1, it.zb], ...it.prof.slice().reverse()], at = (u, v, z) => it.axis === 'x' ? dn(u+o[0], v+o[1], z+o[2]) : dn(v+o[0], u+o[1], z+o[2]), c0 = it.axis === 'x' ? it.y : it.x;
       poly(ring.map(p => at(p[0], c0, p[1]))); poly(ring.map(p => at(p[0], c0+1, p[1])));   // アーチ:形の両端と、その間をつなぐ帯
       ring.forEach((p, i) => { const q = ring[(i+1)%ring.length]; poly([at(p[0], c0, p[1]), at(q[0], c0, q[1]), at(q[0], c0+1, q[1]), at(p[0], c0+1, p[1])]); }); }
-    c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = shadowStyle(c, T.a*1.2, [T.e, T.f]); c.fillRect(0, 0, W, H); C.sh = { cv, sig }; }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = shadowStyle(c, T.a*1.2, [T.e, T.f]); c.fillRect(0, 0, W, H);
+    if (sh.soft > 0) { const f = 1+sh.soft*3, t = C.tmp || (C.tmp = document.createElement('canvas')), tc = t.getContext('2d'); t.width = Math.max(1, Math.round(W/f)); t.height = Math.max(1, Math.round(H/f));   // 縁をぼかす:小さく写してから、元の大きさに戻す
+      tc.drawImage(cv, 0, 0, t.width, t.height); c.globalCompositeOperation = 'copy'; c.drawImage(t, 0, 0, W, H); }
+    C.sh = { cv, sig }; }
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = sh.alpha; g.drawImage(C.sh.cv, 0, 0); g.restore(); }
-export function paint(ctx, scale, items, view) { g = ctx; s = scale; V = view; const T = g.getTransform(); V.key = JSON.stringify([V.det || 0, V.shadow || 0]);
+export function paint(ctx, scale, items, view) { g = ctx; s = scale; V = view; const T = g.getTransform(); V.key = JSON.stringify([V.det || 0, V.shadow || 0, V.byTex || 0, V.noise || 0, SUN]);
   let C = caches.get(ctx); if (!C) caches.set(ctx, C = { sprites:new WeakMap() });
   GR = new Map(); for (const it of items) if (it.kind === 'box' && it.part !== 'water' && it.grp) { if (!GR.has(it.grp)) GR.set(it.grp, []); GR.get(it.grp).push(it.b); }
   const shadow = V.shadow && V.shadow.on !== 'none' && V.shadow.alpha > 0, list = order(items.filter(it => !it.ghost)), hasWater = list.some(it => it.part === 'water');
