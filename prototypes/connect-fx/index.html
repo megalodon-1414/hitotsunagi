@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>繋げるの演出の見本</title>
+<style>
+html,body{margin:0;height:100%;background:#e9e4d8;color:#2b2a27;font:15px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+main{position:relative;max-width:480px;margin:0 auto;height:100dvh;overflow:hidden;--w:min(100vw,480px)}
+.layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#box{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:manipulation}
+#bottom{position:absolute;left:0;right:0;bottom:0;padding-top:8px}
+main.panel #bottom{background:#e9e4d8;border-top:1.5px solid #2b2a27}
+#cams{display:flex;justify-content:center;align-items:center;gap:10px;padding:2px 10px 0}
+.cam{line-height:0;border:3px solid #2b2a27;border-radius:6px;background:#fff;transition:opacity .15s}
+.cam+.cam{border-color:#e0412f}
+.cam canvas{display:block;width:min(calc(var(--w)*.4),22dvh);aspect-ratio:1/1;border-radius:3px}
+.cam.dim{opacity:.4}
+.cam.off{opacity:.25}
+.cam.empty{border-color:#a9a497}
+.cam.shake{animation:shake .14s linear 3}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+#ui{display:flex;justify-content:center;gap:10px;padding:10px 10px calc(12px + env(safe-area-inset-bottom))}
+button{font:inherit;font-weight:700;padding:11px 20px;border:2px solid #2b2a27;border-radius:10px;background:#e9e4d8;color:#2b2a27;min-height:46px;touch-action:manipulation}
+#go{background:#2b2a27;color:#e9e4d8;min-width:42%}
+button:disabled{opacity:.3}
+#ui[hidden],#done[hidden],#msg[hidden]{display:none}
+#done{display:flex;justify-content:center;align-items:center;gap:16px;padding:10px 10px calc(12px + env(safe-area-inset-bottom))}
+#done b{font-size:20px;letter-spacing:.2em}
+#done button{background:#e8702a;border-color:#e8702a;color:#fff}
+#msg{position:absolute;left:10px;right:10px;top:10px;padding:8px 10px;border:1.5px solid #2b2a27;border-radius:8px;background:#fbf8f0;font-size:13px}
+#fps{position:absolute;left:8px;top:10px;font-size:11px;color:#6b675e;padding:4px 0}
+#pat{position:absolute;right:8px;top:8px;min-height:0;padding:5px 10px;font-size:12px;border-width:1.5px;background:rgba(255,255,255,.75)}
+#fxp{position:absolute;left:6px;top:34px;z-index:5;width:190px;font-size:11px;background:rgba(255,255,255,.88);border:1.5px solid #2b2a27;border-radius:8px;padding:4px 8px}
+#fxp summary{font-weight:700;padding:3px 0}
+#fxp label{display:grid;grid-template-columns:76px 1fr 30px;align-items:center;gap:4px;margin:2px 0}
+#fxp input{width:100%}
+#fxp button{min-height:0;padding:5px 8px;font-size:11px;border-width:1.5px;margin:3px 3px 3px 0}
+#fxp button.on{background:#2b2a27;color:#fff}
+</style></head><body><main>
+<canvas id="box"></canvas>
+<div id="fps"></div>
+<button id="pat">見え方</button>
+<details id="fxp" open><summary>演出の調整(見本)</summary><div id="fxk"></div><div id="fxs"></div><button id="fxr">最初から</button><button id="fxd">長さを元に戻す</button></details>
+<div id="bottom">
+<div id="cams"><div class="cam"><canvas id="camL"></canvas></div><div class="cam"><canvas id="camR"></canvas></div></div>
+<div id="ui"><button id="undo">巻き戻し</button><button id="go">繋げる</button></div>
+<div id="done" hidden><b>ひとつなぎ</b><button id="again">もう一度</button></div>
+</div>
+<div id="msg" hidden></div>
+</main>
+<script>
+// 「繋げる」の演出の見本。長さ(秒)は、ここのつまみで変えられる。本体(play3d)には入っていない
+(() => { const DEF = { join:.35, a:.9, b:.9, absorb:.5, fly:.6, write:.5, grow:.6 }, NAME = { join:'1 寄る', a:'2 左の映像', b:'3 右の映像', absorb:'4 吸収', fly:'5 移動', write:'6 書き込み', grow:'7 延長' };
+  let sv = {}; try { sv = JSON.parse(localStorage.getItem('hito-fx') || '{}'); } catch (e) {}
+  const F = window.__fx = { kind:sv.kind || 'b', t:{ ...DEF, ...(sv.t || {}) } }, save = () => { try { localStorage.setItem('hito-fx', JSON.stringify(F)); } catch (e) {} };
+  const kd = document.getElementById('fxk'), sd = document.getElementById('fxs'), draw = () => { kd.innerHTML = ''; sd.innerHTML = '';
+    for (const [k, t] of [['a', 'A 消えて現れる'], ['b', 'B ドローンが運ぶ']]) { const b = document.createElement('button'); b.textContent = t; b.className = F.kind === k ? 'on' : ''; b.onclick = () => { F.kind = k; save(); draw(); }; kd.append(b); }
+    let sum = 0; for (const k in DEF) { sum += F.t[k]; const l = document.createElement('label'), i = document.createElement('input'), o = document.createElement('span'); i.type = 'range'; i.min = .05; i.max = 2; i.step = .05; i.value = F.t[k]; o.textContent = (+F.t[k]).toFixed(2); i.oninput = () => { F.t[k] = +i.value; o.textContent = (+i.value).toFixed(2); save(); let m = 0; for (const j in DEF) m += F.t[j]; sd.lastChild.textContent = '合計 '+m.toFixed(2)+' 秒'; }; l.append(NAME[k], i, o); sd.append(l); }
+    const p = document.createElement('div'); p.textContent = '合計 '+sum.toFixed(2)+' 秒'; sd.append(p); };
+  document.getElementById('fxr').onclick = () => window.__play && window.__play.again(); document.getElementById('fxd').onclick = () => { F.t = { ...DEF }; save(); draw(); }; draw(); })();
+</script>
+<script type="module" src="../../src/view/game3d.js"></script>
+</body></html>

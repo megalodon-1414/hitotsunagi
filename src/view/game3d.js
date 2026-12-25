@@ -77,20 +77,21 @@ function buildRoads() { const runs = []; let cur = null; ext = {};
     if (r.fade && mine) edge = [r.v[0] > 0 ? last.x : r.v[0] < 0 ? last.x+1 : 0, r.v[1] > 0 ? last.y : r.v[1] < 0 ? last.y+1 : 0, r.v[0], r.v[1]];
     else if (r.fade) { for (let k = 1; k <= 3; k++) cells.push({ x:last.x+r.v[0]*k, y:last.y+r.v[1]*k }); const e = cells[cells.length-1]; edge = [r.v[0] > 0 ? e.x : r.v[0] < 0 ? e.x+1 : 0, r.v[1] > 0 ? e.y : r.v[1] < 0 ? e.y+1 : 0, r.v[0], r.v[1]]; }   // 余白へ3マス続き、先が溶ける
     if (!mine) { const e = ent(r.own); if (e) (ext[r.own] = ext[r.own] || {})[e.outH && r.v[0] === e.outH[0] && r.v[1] === e.outH[1] ? 'fwd' : 'back'] = { cells, edge }; }
-    pool[i] = part(tag(build({ theme:'arch', H:LG, cells, axis:r.v[0] ? 'x' : 'y' }, { period:V.period })), [], pool[i]); return { m:pool[i], grey:!mine, edge }; }); }
+    pool[i] = part(tag(build({ theme:'arch', H:LG, cells, axis:r.v[0] ? 'x' : 'y' }, { period:V.period })), [], pool[i]); return { m:pool[i], grey:!mine, edge, own:r.own, id:r.own+':'+cells.map(c => c.x+','+c.y).join(';'), z:0 }; }); }
 
 // ---- 状態 ----
 let stN = 0;
 function setState(ns, animate) { st = ns; stN++; const now = performance.now();
   for (const e of ents) if (e.kind === 'space') { const to = st.places[e.key]; if (to[0] !== e.pos[0] || to[1] !== e.pos[1]) { if (animate) e.slide = { t0:now, from:e.pos.slice(), to:to.slice() }; else { e.pos = to.slice(); e.slide = null; } } }
   buildRoads(); buildWalk(); shKey = null; ui(); }
-function ui() { const playing = phase === 'play' || phase === 'fail'; $('ui').hidden = phase === 'done'; elDone.hidden = phase !== 'done';
+function ui() { const playing = phase === 'play' || phase === 'fail' || phase === 'fx'; $('ui').hidden = phase === 'done'; elDone.hidden = phase !== 'done';
   bGo.disabled = phase !== 'play' || cand == null; bUndo.disabled = phase !== 'play' || !order.length;
   cvL.parentElement.className = 'cam' + (phase === 'fail' ? ' shake' : ''); cvR.parentElement.className = 'cam' + (phase === 'fail' ? ' shake' : !playing ? ' off' : cand == null ? ' empty' : ''); }
 function select(key) { if (phase !== 'play' || key === 'start' || key === 'goal' || order.includes(key)) return; cand = cand === key ? null : key; if (cand == null && st.goal) cand = 'goal'; selT0 = performance.now(); ui(); }
 function connect() { if (phase !== 'play' || cand == null) return;
   if (cand === 'goal') { if (!st.goal) return; phase = 'clear'; setState(stateOf(L, order, true), true); return; }
   const ns = stateOf(L, [...order, cand]); if (!ns.ok) { phase = 'fail'; fails++; phaseT0 = performance.now(); ui(); return; }
+  if (FX) { fxStart(ns); return; }
   order.push(cand); cand = ns.goal ? 'goal' : null; setState(ns, true); }
 function undo() { if (phase !== 'play' || !order.length) return; order.pop(); const ns = stateOf(L, order); cand = ns.goal ? 'goal' : null; walkD = 0; setState(ns, true); }
 function again() { order = []; cand = null; phase = 'play'; walkD = -INTRO; setState(stateOf(L, order), false); }
@@ -132,7 +133,7 @@ function tick(now, dt) {
   if (phase === 'fail' && now-phaseT0 > FAIL) { phase = 'play'; ui(); } }
 let geo = { sc:20, tx:0, ty:0 };
 const HH = .75, me = { parts:heroParts(), amp:0, d:0 };
-function poseHero(now, dt) { const mv = Math.abs(walkD-me.d) > 1e-6 ? 1 : 0; me.d = walkD; me.amp += (mv-me.amp)*Math.min(1, dt*7); M.hero = R.mesh(heroBake(me.parts, heroPose({ phase:walkPhase(walkD+INTRO, HH), amp:me.amp, t:now/1000 }), HH), M.hero); }
+function poseHero(now, dt) { const pd = poseD == null ? walkD : poseD, mv = Math.abs(pd-me.d) > 1e-6 ? 1 : 0; me.d = pd; me.amp += (mv-me.amp)*Math.min(1, dt*7); M.hero = R.mesh(heroBake(me.parts, heroPose({ phase:walkPhase(pd+INTRO, HH), amp:me.amp, t:now/1000 }), HH), M.hero); }
 const P2 = (x, y, z) => [(x-y)*K*geo.sc, ((x+y)/2-z)*geo.sc];
 function rectOf(e) { const pts = [], pad = V.frame.pad*geo.sc; for (const x of [e.pos[0], e.pos[0]+1]) for (const y of [e.pos[1], e.pos[1]+1]) for (const z of [0, V.frame.h]) pts.push(P2(x, y, z));
   return { X0:Math.min(...pts.map(p => p[0]))-pad, X1:Math.max(...pts.map(p => p[0]))+pad, Y0:Math.min(...pts.map(p => p[1]))-pad, Y1:Math.max(...pts.map(p => p[1]))+pad }; }
@@ -145,25 +146,25 @@ let light = true; $('fps').addEventListener('click', () => { light = !light; });
 const LOOPM = .25, SNOW = .28; let selT0 = 0;
 function loopAt(e, now) { const len = 1+2*LOOPM, u = ((now-selT0)/1000) % (len/WALK+SNOW) * WALK; if (u > len) return { snow:true }; const d = u-LOOPM-.5, h = d < 0 ? e.inH : e.outH; return { x:e.pos[0]+.5+h[0]*d, y:e.pos[1]+.5+h[1]*d, fx:h[0], fy:h[1], d:u }; }
 let sceneKey = null, vidT = 0, vidN = 0, blankR = true, cost = 0, lowered = 0, fpsN = 0, fpsT = 0, gapAvg = 0, gapN = 0, t00 = 0, selSnow = false, rbCost = 0, lastBase = null;
-function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.min(.1, gap/1000); prev = now; tick(now, dt); if (!t00) t00 = now;
+function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.min(.1, gap/1000); prev = now; tick(now, dt); fxStep(now); if (!t00) t00 = now;
   const [dpr, W, H] = size(bx), PT = PAT[pat]; for (const c of [glc, over]) if (c.width !== bx.width || c.height !== bx.height) { c.width = bx.width; c.height = bx.height; }
   const sc = Math.min(W*(1-2*PT.margin)/(2*N*K), (H-$('bottom').offsetHeight)/(2*N+2.6)), tx = W/2, ty = (N+.8)*sc; geo = { sc, tx, ty };   // 箱庭の下に、カメラが出られる余白を空ける
   const look = { tone:TONE, strength:[V.strength, V.strength], texScale:[V.texScale, V.texScale], bump:V.bump, shadow:V.shadow.alpha, shadowCol:rgb(V.shadow.color), shadowWalk:V.shadow.walk, soft:V.shadow.soft, dither:false, grain:V.grain, grainSize:dpr, grainDark:V.grainDark,
     veg:{ color:rgb(V.veg.color), amount:V.veg.amount, size:V.veg.size, alpha:V.veg.alpha }, bush:{ alpha:V.bush.alpha, time:now/1000*V.bush.speed, amp:V.bush.amp }, cell:{ mode:V.cell.mode, strength:V.cell.strength, color:rgb(V.cell.color), len:V.cell.len },
     grid:{ stage:[-N, N, -N, N], hex:N, fade:[1.3, .3], mode:V.grid.mode, len:V.grid.len, color:rgb(V.grid.color), w:V.grid.w }, bg:rgb(V.bg), leg:V.leg, lamp:now % 1700 < 1350 ? 1 : .3, stain:{ color:rgb(V.stain.color), low:V.stain.low, lowH:V.stain.lowH, top:V.stain.top, topH:V.stain.topH, step:V.stain.step, topZ:LG-.16 } };
-  const Z = [0, 0, -LG], offs = ents.map(e => [e.pos[0]-e.ref[0], e.pos[1]-e.ref[1], -LG]), rd = k => roads.map(r => ({ mesh:r.m[k], off:Z, texO:Z, edge:r.edge, grey:r.grey ? V.frame.grey : 0 }));
-  const gs = e => e.kind === 'space' && !connected(e) ? V.frame.grey : 0, en = k => ents.map((e, i) => ({ mesh:e.m[k], off:offs[i], texO:offs[i], grey:gs(e) }));   // まだ繋いでいない空間は、枠の外(足など)の彩度を落とす
+  const Z = [0, 0, -LG], offs = ents.map(e => [e.pos[0]-e.ref[0], e.pos[1]-e.ref[1], -LG]), rd = k => roads.map(r => r.z <= -3.99 ? { mesh:null } : ({ mesh:r.m[k], off:r.z ? [0, 0, -LG+r.z] : Z, texO:Z, edge:r.edge, grey:r.grey ? V.frame.grey : 0 }));
+  const gs = e => e.kind === 'space' && !connected(e) ? V.frame.grey : 0, en = k => ents.map((e, i) => { const f = fx && e === fx.e; if (f && (fx.hide || (k !== 'top' && fx.legZ <= -3.99))) return { mesh:null }; return { mesh:e.m[k], off:f && k !== 'top' ? [offs[i][0], offs[i][1], offs[i][2]+fx.legZ] : offs[i], texO:offs[i], grey:gs(e) }; });   // まだ繋いでいない空間は、枠の外(足など)の彩度を落とす
   const st3 = ents.filter(e => e.stair).map(e => { const t = e.stair; return { mesh:t.mesh, off:[t.at[0], t.at[1], -LG], rot:t.rot, edge:stairEdge(t) }; });
   const top3 = [...en('top'), ...rd('top'), ...st3], legs3 = [...en('legs'), ...rd('legs')], bush3 = [...en('bush'), ...rd('bush')];
-  const cams3 = ents.flatMap((e, i) => { const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
-  const last = lastEnt(), right = cand != null ? ent(cand) : null, w = heroAt(); selSnow = false; poseHero(now, dt);
-  const people = [{ mesh:M.hero, off:[w.x, w.y, w.z || 0], rot:[w.fx, w.fy], edge:w.edge }];
-  for (const e of ents) { if (e.kind === 'start' || connected(e) || e.slide) continue; let a; if (e === right && e.kind === 'space' && phase === 'play') { a = loopAt(e, now); if (a.snow) { selSnow = true; continue; } } else a = actorAt(e, now); if (a) people.push({ mesh:M.other[walkFrame(a.d, HH, M.other.length)], off:[a.x, a.y, a.z || 0], rot:[a.fx, a.fy], edge:a.edge }); }   // ほかの空間の人物は、色なし(灰色)
+  const cams3 = ents.flatMap((e, i) => { if (fx && FX.kind === 'a' && e === fx.e && fx.stage === 4) return []; const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
+  const last = lastEnt(), right = cand != null ? ent(cand) : null, w = fx ? fxHero(now) : heroAt(); selSnow = false; poseHero(now, dt);
+  const people = w ? [{ mesh:M.hero, off:[w.x, w.y, w.z || 0], rot:[w.fx, w.fy], edge:w.edge }] : [];
+  for (const e of ents) { if (e.kind === 'start' || connected(e) || e.slide || (fx && e === fx.e && fx.stage >= 2)) continue; let a; if (e === right && e.kind === 'space' && phase === 'play') { a = loopAt(e, now); if (a.snow) { selSnow = true; continue; } } else a = actorAt(e, now); if (a) people.push({ mesh:M.other[walkFrame(a.d, HH, M.other.length)], off:[a.x, a.y, a.z || 0], rot:[a.fx, a.fy], edge:a.edge }); }   // ほかの空間の人物は、色なし(灰色)
   const waiting = ents.filter(e => e.kind === 'space' && !connected(e));
   look.frames = waiting.slice(0, 4).map(e => { const r = rectOf(e); return [(r.X0+tx)*dpr, glc.height-(r.Y1+ty)*dpr, (r.X1+tx)*dpr, glc.height-(r.Y0+ty)*dpr]; });   // 枠の中では、色のまま
   const vp = orthoVP(sc, tx, ty, W, H), vpt = [0, 0, glc.width, glc.height], to2 = c => { c.setTransform(dpr,0,0,dpr,0,0); c.translate(tx, ty); };
   // 1 風景:変わったときだけ、下の層に描き直す
-  const baseKey = [W, H, dpr, pat, stN, phase === 'clear' || phase === 'done', ...ents.map(e => e.pos.join())].join('|'), key = baseKey+'|'+(light ? Math.floor(now/(rbCost > 50 ? 2000 : 250)) : now);   // 茂みの刻み。風景の描き直しが重い端末では、2秒に1回へ落とす
+  const baseKey = [W, H, dpr, pat, stN, phase === 'clear' || phase === 'done', ...ents.map(e => e.pos.join())].join('|'), key = baseKey+'|'+(fx && fx.stage >= 3 ? now+'|'+fx.hide : '')+'|'+(light ? Math.floor(now/(rbCost > 50 ? 2000 : 250)) : now);   // 茂みの刻み。風景の描き直しが重い端末では、2秒に1回へ落とす
   if (key !== sceneKey) { sceneKey = key; const r0 = performance.now(); if (baseKey !== shKey) { R.shadow([...top3, ...legs3, ...cams3]); shKey = baseKey; }
     R.draw([...top3, ...legs3, ...bush3, { mesh:M.grid, off:[0,0,0], blend:true, alpha:V.grid.alpha }], { vp, viewport:vpt, look });
     const hx = [[-N,-N],[0,-N],[N,0],[N,N],[0,N],[-N,0]].map(([a, b]) => P2(a, b, 0)), hexPath = () => { hx.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); };
@@ -177,17 +178,47 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
     c.drawImage(glc, 0, glc.height-cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height); grain(cv, c); };
   const clearing = phase === 'clear' || phase === 'done', two = !clearing && right;
   if (!light || now-vidT >= 1000/(two ? 24 : 12)) { vidT = now; vidN++;
-    if (clearing) { const here = ents.find(e => w.x >= e.pos[0] && w.x <= e.pos[0]+1 && w.y >= e.pos[1] && w.y <= e.pos[1]+1); if (here) frame.follow = here; video(cvL, frame.follow || last); if (blankR) { video(cvR, null); blankR = false; } }   // 通しで歩く人物を、その場所のカメラが映す
+    if (fx) { if (fx.stage < 2) { video(cvL, last); video(cvR, fx.e); } else if (fx.stage < 4) video(cvR, fx.e, fx.hide); else { video(cvL, last, fx.hide); video(cvR, null); blankR = false; } }
+    else if (clearing) { const here = ents.find(e => w.x >= e.pos[0] && w.x <= e.pos[0]+1 && w.y >= e.pos[1] && w.y <= e.pos[1]+1); if (here) frame.follow = here; video(cvL, frame.follow || last); if (blankR) { video(cvR, null); blankR = false; } }   // 通しで歩く人物を、その場所のカメラが映す
     else if (!right) { video(cvL, last); if (blankR) { video(cvR, null); blankR = false; } }
     else { blankR = true; if (!light) { video(cvL, last); video(cvR, right, selSnow); } else if (vidN % 2) video(cvL, last); else video(cvR, right, selSnow); } }
   // 3 人物とドローン:毎コマ。ほかの物の上から、はっきり描く
   R.draw([...people, ...cams3], { vp, viewport:vpt, look:{ ...look, frames:[] } });
   // 4 枠、引出し線、パルス、砂嵐
-  og.setTransform(1,0,0,1,0,0); og.clearRect(0, 0, over.width, over.height); to2(og); marks(og, now, W, H);
+  og.setTransform(1,0,0,1,0,0); og.clearRect(0, 0, over.width, over.height); to2(og); marks(og, now, W, H); if (fx) fxMarks(og, now);
   // 重さの表示と、画面の細かさの調整(実際のコマの間隔で決める。始めの3秒は見ない。45コマの平均が毎秒30コマを切ったら 0.25 下げ、上げ直さない)
   cost = cost*.9+(performance.now()-t0)*.1; fpsN++; if (now-fpsT > 1000) { $('fps').textContent = `${Math.round(fpsN*1000/(now-fpsT))} fps・描く時間 ${cost.toFixed(1)} ms・細かさ ${V.quality}${light ? '' : '・軽量化なし'}`; fpsN = 0; fpsT = now; }
   if (now-t00 > 3000 && now-lowered > 3000 && gap < 3000) { gapAvg += gap; gapN++; const avg = gapAvg/gapN; if (gapN >= 45 || (gapN >= 6 && avg > 120)) { if (avg > 34 && V.quality > 1) { V.quality = Math.max(1, V.quality-(avg > 120 ? .5 : .25)); lowered = now; } gapAvg = 0; gapN = 0; } }   // とても重いときは、6コマで判断して 0.5 下げる
   requestAnimationFrame(frame); }
+// ---- 「繋げる」の演出の見本(prototypes/connect-fx/ だけ。window.__fx があるときだけ動く。本体の遊び方は変えない)----
+//   0 寄る:2つの映像の枠が真ん中で重なる / 1 左の映像:主人公が出ていく / 2 右の映像:同じ枠で、入ってくる(ここから主人公の色) / 3 吸収:空間が砂嵐になって消える(B はドローンへ吸い込まれる)
+//   4 移動:ドローンが新しい場所へ飛ぶ(A は消えて、現れる) / 5 書き込み:空間が上から1行ずつ現れる / 6 延長:足と道が、下から伸びてくる
+const FX = window.__fx || null, FXN = ['join', 'a', 'b', 'absorb', 'fly', 'write', 'grow'], DEEP = 4, ease = k => k*k*(3-2*k), back = k => { const c = .6, u = k-1; return 1+(c+1)*u*u*u+c*u*u; };
+let fx = null, poseD = null;
+function fxBoxes(stage) { const pl = cvL.parentElement, pr = cvR.parentElement; for (const b of [pl, pr]) { b.style.position = 'relative'; b.style.transition = `transform ${stage === 0 ? FX.t.join : .25}s`; }
+  if (stage < 0 || stage >= 4) { pl.style.transform = pr.style.transform = ''; pl.style.zIndex = pr.style.zIndex = ''; pr.style.opacity = ''; return; }
+  const dx = (pr.getBoundingClientRect().left-pl.getBoundingClientRect().left)/2; if (stage === 0) { pl.style.transform = `translateX(${dx}px)`; pr.style.transform = `translateX(${-dx}px)`; }
+  pl.style.zIndex = stage < 2 ? 2 : 1; pr.style.zIndex = stage < 2 ? 1 : 2; pr.style.opacity = stage < 2 ? 0 : 1; }
+function fxStart(ns) { fx = { key:cand, e:ent(cand), ns, t0:performance.now(), stage:0, k:0, hide:false, legZ:0 }; phase = 'fx'; fxBoxes(0); ui(); }
+function distAt(p) { let best = 0, bd = 1e9; for (const q of walk.segs) { const k = Math.max(0, Math.min(q.len, (p[0]-q.a[0])*q.dir[0]+(p[1]-q.a[1])*q.dir[1])), dx = q.a[0]+q.dir[0]*k-p[0], dy = q.a[1]+q.dir[1]*k-p[1]; if (dx*dx+dy*dy < bd) { bd = dx*dx+dy*dy; best = q.d+k; } } return best; }
+function fxStep(now) { if (!fx) return; const T = FX.t, e = fx.e; let s = (now-fx.t0)/1000, i = 0; while (i < FXN.length && s >= T[FXN[i]]) { s -= T[FXN[i]]; i++; }
+  while (fx.stage < i) { const g = ++fx.stage; if (g < 7) fxBoxes(g);
+    if (g === 1) walkD = Math.max(walk.from, walk.total-T.a*WALK); if (g === 2) fx.cut = now;
+    if (g === 4) { const old = new Set(roads.map(r => r.id)); fx.from = e.pos.slice(); order.push(fx.key); cand = null; setState(fx.ns, false); fx.to = e.pos.slice(); for (const r of roads) r.fxNew = !old.has(r.id); }
+    if (g === 7) { e.pos = fx.to.slice(); for (const r of roads) { r.fxNew = false; r.z = 0; } walkD = distAt([e.pos[0]+.5, e.pos[1]+.5]); poseD = null; cand = st.goal ? 'goal' : null; phase = 'play'; fx = null; blankR = true; fxBoxes(-1); selT0 = now; ui(); return; } }
+  const k = fx.k = s/Math.max(.001, T[FXN[i]]), g = fx.stage, B = FX.kind !== 'a';
+  if (g === 4) { const q = ease(k); e.pos = [fx.from[0]+(fx.to[0]-fx.from[0])*q, fx.from[1]+(fx.to[1]-fx.from[1])*q]; } else if (g > 4) e.pos = fx.to.slice();
+  fx.hide = g === 3 ? k >= .4 : g === 4 ? true : g === 5 ? B && k < .3 : false;
+  fx.legZ = g === 3 ? -DEEP*ease(k) : g === 4 || g === 5 ? -DEEP : g === 6 ? -DEEP*(1-back(k)) : 0;
+  for (const r of roads) r.z = r.fxNew ? (g === 6 ? -DEEP*(1-back(k)) : -DEEP) : g === 3 && r.own === fx.key ? -DEEP*ease(k) : 0; }
+function fxHero(now) { const g = fx.stage, e = fx.e, c = [e.pos[0]+.5, e.pos[1]+.5]; if (g < 2) { poseD = null; return heroAt(); } if (fx.hide || g === 4) return null;
+  if (g < 4) { const u = (now-fx.cut)/1000*WALK, d = Math.min(0, u-LOOPM-.5); poseD = Math.min(u, LOOPM+.5); return { x:c[0]+e.inH[0]*d, y:c[1]+e.inH[1]*d, fx:e.inH[0], fy:e.inH[1] }; }   // 入ってきて、真ん中で止まる
+  return { x:c[0], y:c[1], fx:e.outH[0], fy:e.outH[1] }; }
+function fxMarks(c, now) { const g = fx.stage, k = fx.k, B = FX.kind !== 'a'; if (g < 3 || g > 5) return; const { X0, X1, Y0, Y1 } = rectOf(fx.e), eye = P2(...eyeOf(fx.e)), sn = (x0, y0, x1, y1, a = 1) => { if (x1-x0 < 1 || y1-y0 < 1) return; c.save(); c.globalAlpha = a; c.fillStyle = toneCss(V.bg); c.fillRect(x0, y0, x1-x0, y1-y0); c.restore(); c.save(); c.globalAlpha = a; snow(c, x0, y0, x1-x0, y1-y0, SNOWK, now); c.restore(); },
+    toEye = q => sn(X0+(eye[0]-5-X0)*q, Y0+(eye[1]-5-Y0)*q, X1+(eye[0]+5-X1)*q, Y1+(eye[1]+5-Y1)*q);
+  if (g === 3) { if (k < .4) sn(X0, Y0, X1, Y1, k/.4); else if (B) toEye(ease((k-.4)/.6)); else sn(X0, Y0+(Y1-Y0)*(k-.4)/.6, X1, Y1); }
+  if (g === 4 && B) sn(eye[0]-5, eye[1]-5, eye[0]+5, eye[1]+5);
+  if (g === 5) { if (B && k < .3) toEye(1-ease(k/.3)); else { const q = B ? (k-.3)/.7 : k; sn(X0, Y0+(Y1-Y0)*q, X1, Y1); c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(X0, Y0+(Y1-Y0)*q-1, X1-X0, 2); } } }   // 書き込みの行は、白い線が上から下へ走る
 // 引出し線の道すじ:縦と横だけで折れる。ほかのカメラ空間の枠とドローンを、できるだけ避ける
 function route(a, b, obs, W, tx) { const hit = (p, q, r) => Math.max(p[0], q[0]) > r.X0 && Math.min(p[0], q[0]) < r.X1 && Math.max(p[1], q[1]) > r.Y0 && Math.min(p[1], q[1]) < r.Y1, cands = [];
   for (let y = a[1]+8; y < b[1]-6; y += 8) cands.push([a, [a[0], y], [b[0], y], b]);   // 縦 → 横 → 縦
@@ -196,7 +227,7 @@ function route(a, b, obs, W, tx) { const hit = (p, q, r) => Math.max(p[0], q[0])
 // 枠(上の層に平らに描く):左の映像の空間は太い線と角の印、選択中は太い線と映像の枠への引出し線、まだ繋いでいない空間は細い線。レンズから出る光が、枠の幅まで開く
 function marks(c, now, W, H) { const F = V.frame, INK = '#2b2a27', rv = hex => [1,3,5].map(i => parseInt(hex.slice(i, i+2), 16)).join(','); if (phase === 'done') return;
   const last = lastEnt(), right = cand != null ? ent(cand) : null, rects = new Map(ents.map(e => [e, rectOf(e)]));
-  for (const e of ents) { const on = e === last || e === right; if (!on && connected(e)) continue; const { X0, X1, Y0, Y1 } = rects.get(e), eye = P2(...eyeOf(e));
+  for (const e of ents) { const on = e === last || e === right; if ((!on && connected(e)) || (fx && e === fx.e && fx.hide)) continue; const { X0, X1, Y0, Y1 } = rects.get(e), eye = P2(...eyeOf(e));
     const colr = e === last ? INK : F.color, rgbv = rv(colr); c.save(); c.globalAlpha = on ? 1 : .5;   // 左の映像の組(空間の枠・引出し線・映像の枠)は黒、選択中の組は赤
     { const out = eye[0] < X0 || eye[0] > X1 || eye[1] < Y0 || eye[1] > Y1, cx = (X0+X1)/2-eye[0], cy = (Y0+Y1)/2-eye[1]; let pa, pb;
       if (out) { const cs = [[X0,Y0],[X1,Y0],[X1,Y1],[X0,Y1]].map(p => ({ p, a:Math.atan2(cx*(p[1]-eye[1])-cy*(p[0]-eye[0]), cx*(p[0]-eye[0])+cy*(p[1]-eye[1])) })).sort((u, v) => u.a-v.a); pa = cs[0].p; pb = cs[3].p; } else { pa = [X0, Y0]; pb = [X1, Y0]; }
@@ -210,7 +241,7 @@ function marks(c, now, W, H) { const F = V.frame, INK = '#2b2a27', rv = hex => [
   const lead = (e, cv, colr) => { const b = cv.parentElement.getBoundingClientRect(), m = main.getBoundingClientRect(), eye = P2(...eyeOf(e)), end = [b.left-m.left+b.width/2-geo.tx, b.top-m.top-geo.ty];
     const obs = ents.filter(o => o !== e).flatMap(o => { const r = rects.get(o), q = P2(...eyeOf(o)); return [{ X0:r.X0-4, X1:r.X1+4, Y0:r.Y0-4, Y1:r.Y1+4 }, { X0:q[0]-12, X1:q[0]+12, Y0:q[1]-12, Y1:q[1]+16 }]; });
     const path = route([eye[0], eye[1]+10], end, obs, W, geo.tx); c.save(); c.strokeStyle = c.fillStyle = colr; c.lineWidth = F.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); c.fillRect(path[0][0]-3, path[0][1]-3, 6, 6); c.restore(); };
-  if (phase !== 'clear') { lead(last, cvL, INK); if (right) lead(right, cvR, F.color); } }
+  if (phase !== 'clear' && !fx) { lead(last, cvL, INK); if (right) lead(right, cvR, F.color); } }
 
 // ---- 操作 ----
 bx.addEventListener('pointerdown', ev => { if (!L) return; const r = bx.getBoundingClientRect(), x = ev.clientX-r.left-geo.tx, y = ev.clientY-r.top-geo.ty;
@@ -232,5 +263,5 @@ try { R = createRenderer(glc);
   if (L.problems.length) { elMsg.textContent = 'このステージは、まだ遊べません:' + L.problems.join(' / '); elMsg.hidden = false; }
   setState(stateOf(L, order), false); prev = performance.now(); requestAnimationFrame(frame);
   // 確かめ用(tools/check):空間の画面上の場所、今の状態。前の見た目の遊べる版と同じ形
-  window.__play = { ready:true, at:key => { const r = bx.getBoundingClientRect(), b = rectOf(ent(key)); return [r.left+geo.tx+(b.X0+b.X1)/2, r.top+geo.ty+(b.Y0+b.Y1)/2]; }, state:() => ({ order:order.slice(), cand, phase, fails, goal:st.goal, problems:L.problems }), select, connect, undo };
+  window.__play = { ready:true, at:key => { const r = bx.getBoundingClientRect(), b = rectOf(ent(key)); return [r.left+geo.tx+(b.X0+b.X1)/2, r.top+geo.ty+(b.Y0+b.Y1)/2]; }, state:() => ({ order:order.slice(), cand, phase, fails, goal:st.goal, problems:L.problems }), select, connect, undo, again, fx:() => fx ? fx.stage : -1 };
 } catch (e) { elMsg.textContent = 'この端末では表示できません:' + e.message; elMsg.hidden = false; console.error('新しい見た目の遊べる版:', e.message); }
