@@ -10,7 +10,7 @@ import { makeTextures, rawTex } from '../bridge/texture.js';
 import { SUN } from '../bridge/paint.js';
 import { meshOf, droneMesh, doorItems, bushMesh, gridPlane, isTop } from '../bridge/mesh.js';
 import { createRenderer, orthoVP, perspVP } from '../bridge/gl.js';
-import { heroParts, heroPose, heroBake, heroWalkFrames, walkPhase, walkFrame, OTHER } from '../character/hero.js';
+import { heroParts, heroPose, heroBake, heroWalkFrames, walkFrame, heroStairs, OTHER } from '../character/hero.js';
 import { buildLevel, stateOf } from './level.js';
 import { snow } from './snow.js';
 
@@ -102,13 +102,18 @@ function buildWalk() { const pts = [[L.start.cell[0]+.5, L.start.cell[1]+.5]], p
   let from = 0, dd = 0, q0 = pts[0]; { const flat = [pts[0]]; for (const leg of st.legs) { if (leg.kind === 'space') from = Math.max(0, dd-1); for (const p of leg.pts) { const q = flat[flat.length-1], l = Math.hypot(p[0]-q[0], p[1]-q[1]); if (l > 1e-6) { dd += l; flat.push(p); } } } }   // 映像を押して見直すときの始まり:最後に繋いだ空間の1マス手前
   const segs = []; let d = 0; for (let i = 1; i < pts.length; i++) { const a = pts[i-1], b = pts[i], len = Math.hypot(b[0]-a[0], b[1]-a[1]); segs.push({ a, d, len, dir:[(b[0]-a[0])/len, (b[1]-a[1])/len] }); d += len; }
   walk = { segs, total:d, first:pts[0], from }; }
-function heroAt() { if (walkD < 0) { const t = ent('start').stair, x = -walkD; return { x:t.at[0]+S2*x, y:t.at[1]+S2*x, z:stairZ(x, false), fx:-S2, fy:-S2, edge:stairEdge(t) }; }   // 始まり:階段を上ってくる
+// 階段を上る(スタートは、階段の終わりを s=0 として s<0 が階段。ゴールは、階段の始まりを s=0 として s>0 が階段。s は水平に進んだ距離)。体は、段の真ん中を結んだ斜めの線に沿って上がり、足だけが段に着く
+const RUN = 1/8, HH = .75, rootZ = (s, up) => up ? Math.max(0, s+RUN/2) : Math.min(0, s-RUN/2);
+const DOWN = { from:-Infinity, to:0, run:RUN, h:HH }, UP = { from:0, to:Infinity, run:RUN, h:HH };
+function stairPose(s, up, t, amp = 1) { const w = heroStairs(s, up ? UP : DOWN), z0 = rootZ(s, up);
+  return heroPose({ phase:w.phase, amp, t, climb:w.climb, run:RUN/HH, ground:dx => { const q = s+dx*HH; return ((up ? stairZ(X0+q, true) : stairZ(X0-q, false))-z0)/HH; } }); }
+function heroAt() { if (walkD < 0) { const t = ent('start').stair, x = -walkD; return { x:t.at[0]+S2*x, y:t.at[1]+S2*x, z:rootZ(X0-x, false), fx:-S2, fy:-S2, edge:stairEdge(t) }; }   // 始まり:階段を上ってくる
   const d = Math.min(walkD, walk.total); if (!walk.segs.length) return { x:walk.first[0], y:walk.first[1], fx:1, fy:0 };
   let s = walk.segs[walk.segs.length-1]; for (const q of walk.segs) if (d <= q.d+q.len) { s = q; break; } const k = Math.min(s.len, d-s.d); return { x:s.a[0]+s.dir[0]*k, y:s.a[1]+s.dir[1]*k, fx:s.dir[0], fy:s.dir[1] }; }
 // まだ繋いでいない空間には、その映像の人物がいる:延びる道の端から歩いてきて、空間を通り、反対の端まで歩いていく。少し間を置いて繰り返す。道の先では、道と同じように地の色へ溶ける(急に消えない)
 function actorAt(e, now) { const c = [e.pos[0]+.5, e.pos[1]+.5], x = ext[e.key] || {}, mid = r => { const k = r.cells[r.cells.length-1]; return [k.x+.5, k.y+.5]; };
-  if (e.kind !== 'space') { const u = (now/1000+.2) % ((.5+INTRO)/WALK+.7) * WALK; if (u > .5+INTRO) return null; if (u < .5) return { x:c[0]+e.inH[0]*(u-.5), y:c[1]+e.inH[1]*(u-.5), fx:e.inH[0], fy:e.inH[1], d:u };
-    const x = u-.5; return { x:c[0]-S2*x, y:c[1]-S2*x, z:stairZ(x, true), fx:-S2, fy:-S2, edge:stairEdge(e.stair), d:u }; }   // ゴール:入口から真ん中へ、そのまま階段を上っていく(先で溶ける)
+  if (e.kind !== 'space') { const flat = .5+X0-RUN*2, tt = (now/1000+.2) % (flat/WALK+(.5+INTRO-flat)/(WALK*S2)+.7) * WALK, u = tt < flat ? tt : flat+(tt-flat)*S2; if (u > .5+INTRO) return null; if (u < .5) return { x:c[0]+e.inH[0]*(u-.5), y:c[1]+e.inH[1]*(u-.5), fx:e.inH[0], fy:e.inH[1], d:u, s:u-.5-X0 };
+    const x = u-.5; return { x:c[0]-S2*x, y:c[1]-S2*x, z:rootZ(x-X0, true), fx:-S2, fy:-S2, edge:stairEdge(e.stair), d:u, s:x-X0 }; }   // ゴール:入口から真ん中へ、そのまま階段を上っていく(先で溶ける)
   const a = x.back ? mid(x.back) : [c[0]-e.inH[0]*.5, c[1]-e.inH[1]*.5], b = x.fwd ? mid(x.fwd) : [c[0]+e.outH[0]*.5, c[1]+e.outH[1]*.5], la = Math.hypot(c[0]-a[0], c[1]-a[1]), lb = Math.hypot(b[0]-c[0], b[1]-c[1]);
   const d = (now/1000*WALK+e.key*1.7) % (la+lb+.9); if (d > la+lb) return null;
   if (d < la) { const k = la-d; return { x:c[0]-e.inH[0]*k, y:c[1]-e.inH[1]*k, fx:e.inH[0], fy:e.inH[1], edge:x.back && x.back.edge, d }; }
@@ -128,12 +133,12 @@ function grain(c, ctx) { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCo
 const SNOWK = +(new URLSearchParams(location.search).get('snow') ?? localStorage.getItem('hito-snow') ?? 3);   // 砂嵐の見え方(prototypes/snow/ で選ぶ)
 function tick(now, dt) {
   for (const e of ents) if (e.slide) { const k = Math.min(1, (now-e.slide.t0)/SLIDE), q = k*k*(3-2*k); e.pos = [e.slide.from[0]+(e.slide.to[0]-e.slide.from[0])*q, e.slide.from[1]+(e.slide.to[1]-e.slide.from[1])*q]; if (k >= 1) { e.pos = e.slide.to; e.slide = null; } }
-  const clear = phase === 'clear'; walkD += dt*WALK*(clear ? FAST : 1);
+  const clear = phase === 'clear'; walkD += dt*WALK*(clear ? FAST : heroStairs(walkD+X0, DOWN).speed);   // 階段の上は、斜めに進む速さが、歩きと同じになるように
   if (clear && walkD >= walk.total) { phase = 'done'; ui(); } else if (walkD > walk.total) walkD = walk.total;   // 自分の人物は、道の先で立ち止まる(左の映像を押すと、もう1度歩く)
   if (phase === 'fail' && now-phaseT0 > FAIL) { phase = 'play'; ui(); } }
 let geo = { sc:20, tx:0, ty:0 };
-const HH = .75, me = { parts:heroParts(), amp:0, d:0 };
-function poseHero(now, dt) { const pd = poseD == null ? walkD : poseD, mv = Math.abs(pd-me.d) > 1e-6 ? 1 : 0; me.d = pd; me.amp += (mv-me.amp)*Math.min(1, dt*7); M.hero = R.mesh(heroBake(me.parts, heroPose({ phase:walkPhase(pd+INTRO, HH), amp:me.amp, t:now/1000 }), HH), M.hero); }
+const me = { parts:heroParts(), amp:0, d:0 }, goer = heroParts(OTHER);   // goer:ゴールの階段を上る、灰色の人物(歩きから登りへ滑らかに移るので、毎コマ焼く)
+function poseHero(now, dt) { const pd = poseD == null ? walkD : poseD, mv = Math.abs(pd-me.d) > 1e-6 ? 1 : 0; me.d = pd; me.amp += (mv-me.amp)*Math.min(1, dt*7); M.hero = R.mesh(heroBake(me.parts, stairPose(pd+X0, false, now/1000, me.amp), HH), M.hero); }
 const P2 = (x, y, z) => [(x-y)*K*geo.sc, ((x+y)/2-z)*geo.sc];
 function rectOf(e) { const pts = [], pad = V.frame.pad*geo.sc; for (const x of [e.pos[0], e.pos[0]+1]) for (const y of [e.pos[1], e.pos[1]+1]) for (const z of [0, V.frame.h]) pts.push(P2(x, y, z));
   return { X0:Math.min(...pts.map(p => p[0]))-pad, X1:Math.max(...pts.map(p => p[0]))+pad, Y0:Math.min(...pts.map(p => p[1]))-pad, Y1:Math.max(...pts.map(p => p[1]))+pad }; }
@@ -159,7 +164,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
   const cams3 = ents.flatMap((e, i) => { if (fx && FX.kind === 'a' && e === fx.e && fx.stage === 4) return []; const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
   const last = lastEnt(), right = cand != null ? ent(cand) : null, w = fx ? fxHero(now) : heroAt(); selSnow = false; poseHero(now, dt);
   const people = w ? [{ mesh:M.hero, off:[w.x, w.y, w.z || 0], rot:[w.fx, w.fy], edge:w.edge }] : [];
-  for (const e of ents) { if (e.kind === 'start' || connected(e) || e.slide || (fx && e === fx.e && fx.stage >= 2)) continue; let a; if (e === right && e.kind === 'space' && phase === 'play') { a = loopAt(e, now); if (a.snow) { selSnow = true; continue; } } else a = actorAt(e, now); if (a) people.push({ mesh:M.other[walkFrame(a.d, HH, M.other.length)], off:[a.x, a.y, a.z || 0], rot:[a.fx, a.fy], edge:a.edge }); }   // ほかの空間の人物は、色なし(灰色)
+  for (const e of ents) { if (e.kind === 'start' || connected(e) || e.slide || (fx && e === fx.e && fx.stage >= 2)) continue; let a; if (e === right && e.kind === 'space' && phase === 'play') { a = loopAt(e, now); if (a.snow) { selSnow = true; continue; } } else a = actorAt(e, now); if (a && a.s !== undefined) M.goer = R.mesh(heroBake(goer, stairPose(a.s, true, 1), HH), M.goer); if (a) people.push({ mesh:a.s !== undefined ? M.goer : M.other[walkFrame(a.d, HH, M.other.length)], off:[a.x, a.y, a.z || 0], rot:[a.fx, a.fy], edge:a.edge }); }   // ほかの空間の人物は、色なし(灰色)
   const waiting = ents.filter(e => e.kind === 'space' && !connected(e));
   look.frames = waiting.slice(0, 4).map(e => { const r = rectOf(e); return [(r.X0+tx)*dpr, glc.height-(r.Y1+ty)*dpr, (r.X1+tx)*dpr, glc.height-(r.Y0+ty)*dpr]; });   // 枠の中では、色のまま
   const vp = orthoVP(sc, tx, ty, W, H), vpt = [0, 0, glc.width, glc.height], to2 = c => { c.setTransform(dpr,0,0,dpr,0,0); c.translate(tx, ty); };
