@@ -34,32 +34,32 @@ function part(items, extra = [], old = {}) { const o = { chips:V.chip };
 const inHex = (a, b) => Math.abs(a) < N && Math.abs(b) < N && Math.abs(a-b) < N;
 function makeEnt(key, kind, cell, inH, outH, items, extra, also = []) { const e = { key, kind, ref:cell.slice(), pos:cell.slice(), slide:null, inH, outH, m:part(items, extra) };
   // カメラ(浮かぶ球):空間の手前の角から、もう1つ手前の交点。低く浮き、プロペラは下。(仮。カメラごとの置き場所は、後でステージのデータに持たせる)
-  const d = [2, 2, .2, 'down'];   // 箱庭の枠の外(余白)へ出てもよい
+  const d = SG && kind === 'start' ? [2, 0, .2, 'down'] : [2, 2, .2, 'down'];   // 試し:階段が真下へ延びるスタートは、カメラを右へよける   // 箱庭の枠の外(余白)へ出てもよい
   const info = droneMesh({ color:V.cam.color, size:V.cam.size, base:[cell[0]+d[0], cell[1]+d[1]], z:LG+d[2], target:[cell[0]+.5, cell[1]+.5, LG+.2], prop:d[3] });
   e.cam = { info, body:R.mesh(info.data), prop:R.mesh(info.prop) }; return e; }
-// 試し:スタートとゴールを、扉ではなく、門(アーチ)つきの階段にする(?sg=a 進む向き / ?sg=b 真下・真上 / ?sg=c 真下・真上で段をひし形に)。本体には入れていない
-const SG = new URLSearchParams(location.search).get('sg'), S2 = Math.SQRT1_2;
-function stairMesh(up, seed) { const it = [], n = 28, rt = .06, rh = .16, B = (part, x0, x1, y0, y1, z0, z1) => it.push({ kind:'box', part, b:{ x0, x1, y0, y1, z0:LG+z0, z1:LG+z1 } });
-  for (let i = 0; i < n; i++) { const x0 = i/8, x1 = x0+1/8, top = (up ? 1 : -1)*(i+1)/8; B('deck', x0, x1, -.5, .5, top-.3, top);
-    if (up) B('rail', x0-.004, x0+.02, -.5+rt, .5-rt, top-1/8, top-.004); else B('rail', x1-.02, x1+.004, -.5+rt, .5-rt, top-1/8, top-.004);
-    for (const y0 of [-.5, .5-rt]) B('rail', x0, x1, y0, y0+rt, top, top+rh); }
-  const a = SG === 'a' ? 0 : .3; B('pier', a, a+.13, -.5, -.4, up ? 0 : -.2, 1.05); B('pier', a, a+.13, .4, .5, up ? 0 : -.2, 1.05); B('pier', a-.01, a+.14, -.52, .52, 1.05, 1.17); B('pier', a, a+.13, -.2, .2, 1.17, 1.24);
+// 試し:スタートとゴールを、扉ではなく、門(アーチ)つきの階段にする(?sg=1)。階段は、画面の真下(スタート)・真上(ゴール)へ延びる=マスの対角の向き。本体には入れていない
+//   地面の整え方:マスの角(階段の側)を、階段と同じ幅の踊り場で包む。マスの辺の残り(角から踊り場まで)に手すりを足して、階段の手すりへ繋ぐ
+const SG = new URLSearchParams(location.search).get('sg'), S2 = Math.SQRT1_2, RT = 1/16, RH = 3/16, CUT = 1-S2;   // CUT:踊り場の辺が、マスの辺と出会う所(角から .707)
+function stairMesh(up, seed) { const it = [], n = 24, X0 = .75, B = (part, x0, x1, y0, y1, z0, z1) => it.push({ kind:'box', part, b:{ x0, x1, y0, y1, z0:LG+z0, z1:LG+z1 } });
+  B('deck', .2, X0, -.5, .5, -.3, .002); for (const y0 of [-.5, .5-RT]) B('rail', .5-S2, X0, y0, y0+RT, 0, RH);   // 踊り場(マスの角を包む)と、その手すり
+  for (let i = 0; i < n; i++) { const x0 = X0+i/8, x1 = x0+1/8, top = (up ? 1 : -1)*(i+1)/8; B('deck', x0, x1, -.5, .5, top-.3, top);
+    if (up) B('rail', x0-.004, x0+.02, -.5+RT, .5-RT, top-1/8, top-.004); else B('rail', x1-.02, x1+.004, -.5+RT, .5-RT, top-1/8, top-.004);
+    for (const y0 of [-.5, .5-RT]) B('rail', x0, x1, y0, y0+RT, top-(up ? 1/8 : 0), top+RH); }
+  const a = X0-.14; B('post', a, a+.14, -.5, -.5+.1, 0, 1.05); B('post', a, a+.14, .5-.1, .5, 0, 1.05); B('post', a-.01, a+.15, -.52, .52, 1.05, 1.17); B('post', a, a+.14, -.2, .2, 1.17, 1.24);   // 門:階段の始まりに立つ
   return R.mesh(meshOf(tag(it, seed), { chips:V.chip })); }
-function diaMesh(up, seed) { const it = [], n = 14; for (let i = 0; i < n; i++) { const k = (up ? -1 : 1)*(i+1)*.22, top = LG+(up ? 1 : -1)*(i+1)*.25; it.push({ kind:'box', part:'deck', b:{ x0:k-.5, x1:k+.5, y0:k-.5, y1:k+.5, z0:top-.25, z1:top } }); }
-  return R.mesh(meshOf(tag(it, seed), { chips:V.chip })); }
-function stairOf(c, h, up) { const mid = [c[0]+.5, c[1]+.5]; if (SG === 'a') { const d = up ? h : [-h[0], -h[1]]; return { mesh:stairMesh(up, up ? 5 : 4), rot:d, at:[mid[0]+d[0]*.5, mid[1]+d[1]*.5], dir:d }; }
-  const q = up ? -1 : 1, d = [q*S2, q*S2]; if (SG === 'c') return { mesh:diaMesh(up, up ? 5 : 4), rot:[1, 0], at:mid, dir:d };
-  return { mesh:stairMesh(up, up ? 5 : 4), rot:d, at:[mid[0]+q*.3, mid[1]+q*.3], dir:d }; }
+function stairOf(c, up) { const q = up ? -1 : 1, d = [q*S2, q*S2]; return { mesh:stairMesh(up, up ? 5 : 4), rot:d, at:[c[0]+.5, c[1]+.5], dir:d }; }
+function sideRails(c, up, links) { const out = [], B = (x0, x1, y0, y1) => out.push({ kind:'box', part:'rail', theme:'arch', seed:0, b:{ x0:c[0]+x0, x1:c[0]+x1, y0:c[1]+y0, y1:c[1]+y1, z0:LG, z1:LG+RH } });
+  if (up) { if (!links.includes('nx')) B(0, RT, S2, 1); if (!links.includes('ny')) B(S2, 1, 0, RT); } else { if (!links.includes('px')) B(1-RT, 1, 0, CUT); if (!links.includes('py')) B(0, CUT, 1-RT, 1); } return out; }
 function makeEnts() { const T = L.derived, cellsOf = c => [{ x:c[0], y:c[1] }], out = [];
   const sh = T.start.h || [0,-1], sl = nameOf(sh), sc = L.start.cell;
-  out.push(makeEnt('start', 'start', sc, null, sh, tag(build({ theme:'arch', H:LG, cells:cellsOf(sc), links:SG ? [...new Set(SG === 'a' ? [sl, OPP[sl]] : [sl, 'px', 'py'])] : [sl] }, { period:1 })), SG ? [] : doorItems({ x:sc[0], y:sc[1], side:far(sl), H:LG, crown:false, leaf:['#6c7fa8', '#566a94', '#3f4f73'] }).map(it => ({ ...it, seed:0 }))));
-  if (SG) out[0].stair = stairOf(sc, sh, false);
+  out.push(makeEnt('start', 'start', sc, null, sh, tag(build({ theme:'arch', H:LG, cells:cellsOf(sc), links:SG ? [...new Set([sl, 'px', 'py'])] : [sl] }, { period:1 })), SG ? sideRails(sc, false, [sl]) : doorItems({ x:sc[0], y:sc[1], side:far(sl), H:LG, crown:false, leaf:['#6c7fa8', '#566a94', '#3f4f73'] }).map(it => ({ ...it, seed:0 }))));
+  if (SG) out[0].stair = stairOf(sc, false);
   for (const sp of L.spaces) { if (!sp.opt) continue; const t = T.types[sp.id], links = [nameOf([-t.inH[0], -t.inH[1]]), nameOf(t.outH)];
     out.push(makeEnt(sp.id, 'space', sp.init, t.inH, t.outH, tag(build({ theme:'arch', H:LG, cells:cellsOf(sp.init), links }, { period:1 }), 1.7+sp.id*2.1), [], [sp.home])); }
   const gh = HVEC[L.goal.opt.din] || [0,-1], gl = nameOf([-gh[0], -gh[1]]), gc = L.goal.cell, gz = LG-.16;   // ゴールは浮かぶ:足の代わりに、下へ不ぞろいに欠けた岩(仮)
   const rock = [[.02,.98,.02,.98,0,.2],[.08,.56,.1,.62,.2,.72],[.5,.94,.36,.92,.2,.48],[.3,.72,.56,.95,.2,.6],[.36,.6,.28,.56,.72,1.12],[.62,.86,.08,.4,.2,.4],[.14,.34,.66,.9,.2,.36]].map(([u0, u1, v0, v1, d0, d1]) => ({ kind:'box', part:'pier', b:{ x0:gc[0]+u0, x1:gc[0]+u1, y0:gc[1]+v0, y1:gc[1]+v1, z0:gz-d1, z1:gz-d0 } }));
-  out.push(makeEnt('goal', 'goal', gc, gh, null, [...tag(build({ theme:'arch', H:LG, cells:cellsOf(gc), links:SG ? [...new Set(SG === 'a' ? [gl, OPP[gl]] : [gl, 'nx', 'ny'])] : [gl] }, { period:1 })).filter(isTop), ...tag(rock, 3.3)], SG ? [] : doorItems({ x:gc[0], y:gc[1], side:far(gl), H:LG, crown:true }).map(it => ({ ...it, seed:0 }))));
-  if (SG) out[out.length-1].stair = stairOf(gc, gh, true);
+  out.push(makeEnt('goal', 'goal', gc, gh, null, [...tag(build({ theme:'arch', H:LG, cells:cellsOf(gc), links:SG ? [...new Set([gl, 'nx', 'ny'])] : [gl] }, { period:1 })).filter(isTop), ...tag(rock, 3.3)], SG ? sideRails(gc, true, [gl]) : doorItems({ x:gc[0], y:gc[1], side:far(gl), H:LG, crown:true }).map(it => ({ ...it, seed:0 }))));
+  if (SG) out[out.length-1].stair = stairOf(gc, true);
   return out; }
 const ent = key => ents.find(e => e.key === key), lastEnt = () => order.length ? ent(order[order.length-1]) : ent('start');
 const connected = e => e.kind === 'start' || (e.kind === 'space' && order.includes(e.key)) || (e.kind === 'goal' && (phase === 'clear' || phase === 'done'));
@@ -148,7 +148,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
     grid:{ stage:[-N, N, -N, N], hex:N, fade:[1.3, .3], mode:V.grid.mode, len:V.grid.len, color:rgb(V.grid.color), w:V.grid.w }, bg:rgb(V.bg), leg:V.leg, lamp:now % 1700 < 1350 ? 1 : .3, stain:{ color:rgb(V.stain.color), low:V.stain.low, lowH:V.stain.lowH, top:V.stain.top, topH:V.stain.topH, step:V.stain.step, topZ:LG-.16 } };
   const Z = [0, 0, -LG], offs = ents.map(e => [e.pos[0]-e.ref[0], e.pos[1]-e.ref[1], -LG]), rd = k => roads.map(r => ({ mesh:r.m[k], off:Z, texO:Z, edge:r.edge, grey:r.grey ? V.frame.grey : 0 }));
   const gs = e => e.kind === 'space' && !connected(e) ? V.frame.grey : 0, en = k => ents.map((e, i) => ({ mesh:e.m[k], off:offs[i], texO:offs[i], grey:gs(e) }));   // まだ繋いでいない空間は、枠の外(足など)の彩度を落とす
-  const st3 = ents.filter(e => e.stair).map(e => { const t = e.stair, up = e.kind === 'goal'; return { mesh:t.mesh, off:[t.at[0], t.at[1], -LG], rot:t.rot, edge:up ? [t.at[0]+t.dir[0]*1.3, t.at[1]+t.dir[1]*1.3, t.dir[0]/1.8, t.dir[1]/1.8] : null }; });
+  const st3 = ents.filter(e => e.stair).map(e => { const t = e.stair, up = e.kind === 'goal'; return { mesh:t.mesh, off:[t.at[0], t.at[1], -LG], rot:t.rot, edge:[t.at[0]+t.dir[0]*1.7, t.at[1]+t.dir[1]*1.7, t.dir[0]/1.8, t.dir[1]/1.8] }; });
   const top3 = [...en('top'), ...rd('top'), ...st3], legs3 = [...en('legs'), ...rd('legs')], bush3 = [...en('bush'), ...rd('bush')];
   const cams3 = ents.flatMap((e, i) => { const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
   const last = lastEnt(), right = cand != null ? ent(cand) : null, w = heroAt(); selSnow = false; poseHero(now, dt);
