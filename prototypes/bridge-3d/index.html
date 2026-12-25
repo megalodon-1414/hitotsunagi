@@ -47,7 +47,7 @@ import { drawPiece } from '../../src/camera-space/draw-box.js';
 import { THEMES, build, DECK } from '../../src/bridge/rule.js';
 import { makeTextures, rawTex } from '../../src/bridge/texture.js';
 import { paint, cameraItems, SUN } from '../../src/bridge/paint.js';
-import { meshOf, heroMesh, cameraMesh, bushMesh, gridPlane, isTop } from '../../src/bridge/mesh.js';
+import { meshOf, heroMesh, cameraMesh, droneMesh, doorItems, bushMesh, gridPlane, isTop } from '../../src/bridge/mesh.js';
 import { createRenderer, orthoVP, perspVP } from '../../src/bridge/gl.js';
 
 const $ = id => document.getElementById(id), cv = $('box'), g = cv.getContext('2d'), vid = $('vid'), vg = vid.getContext('2d'), tex = makeTextures();
@@ -58,8 +58,8 @@ const S = { joined:false, axis:'y', scene:'test' };   // 見た目ではない�
 const DEF = () => ({ mode:R ? 'C' : 'A', H:3.75, arch:{ walk:'#ffffff', cap:'#ecaf99', side:'#ecaf99', rail:'#ecaf99', strength:.5, texScale:1.5, bush:1 }, girder:{ walk:'#f2f1ec', cap:'#dfe2e0', side:'#b8c2c1', rail:'#c0563c', strength:.6, texScale:2, bush:0 },
   shade:{ color:'#00171a', amount:.5 }, bump:.35, water:'#e2e5ff', fixed:'world', rail:{ h:.1875, t:.0625 },
   shadow:{ color:'#006e73', alpha:.46, walk:.2, len:.76, angle:11, soft:2.3, dither:false }, noise:{ grain:.08, grainSize:1, grainDark:.2, screen:'laid', screenStr:.4 },
-  stain:{ color:'#5f7f86', low:.45, lowH:.7, top:.3, topH:.8, step:.0625 }, chip:1, veg:{ color:'#6f9a4c', amount:.3, size:.045, alpha:.6 }, bush:{ color:'#5f9440', size:.07, alpha:.8, speed:1, amp:.012 }, legIn:.0625, cell:{ mode:0, strength:.25, color:'#8a8f96' }, grid:{ mode:2, alpha:.7, len:.1, color:'#6f7890', w:.014 }, leg:{ start:.5, len:2.5, amount:.9 }, stageSpace:'arch', frame:{ style:0, color:'#e0412f', w:1.5, pad:.04, h:.45, grey:.85, fan:.4, fanLen:1 }, period:2,
-  cam:{ color:'#ece8dd', size:1.6, dx:0, dy:0, top:1.3, armYaw:225, armLen:.3, pole:.03, pan:0, tilt:0 },
+  stain:{ color:'#5f7f86', low:.45, lowH:.7, top:.3, topH:.8, step:.0625 }, chip:1, veg:{ color:'#6f9a4c', amount:.3, size:.045, alpha:.6 }, bush:{ color:'#5f9440', size:.07, alpha:.8, speed:1, amp:.012 }, legIn:.0625, cell:{ mode:6, strength:.5, color:'#8a8f96', len:.34 }, quality:2, grid:{ mode:5, alpha:.7, len:.1, color:'#6f7890', w:.014 }, leg:{ start:.5, len:2.5, amount:.9 }, stageSpace:'arch', frame:{ style:0, link:1, color:'#e0412f', w:1.5, pad:.04, h:.45, grey:.85, fan:.4, fanLen:1 }, period:2,
+  cam:{ kind:'drone', prop:'up', color:'#ffc21a', size:1.4, dx:0, dy:0, top:1.3, armYaw:225, armLen:.3, pole:.03, pan:0, tilt:0 },
   tone:{ sat:1.25, bright:.98, contrast:1.18 }, video:{ fov:64, fade:.5 } });
 let L = DEF();
 const NOISES = [['none','なし'],['paper','紙'],['grain','ざらつき'],['speckle','かすれ粒'],['halftone','網点'],['hatch','ハッチ'],['laid','紙のすじ']], YN = [[false,'なめらか'],[true,'粒']];
@@ -68,20 +68,20 @@ const PANEL = [
   ['テーマ:石のアーチ橋(道)', true, themeRows('arch')],
   ['テーマ:桁橋(空間)', true, themeRows('girder')],
   ['汚し(かくかく)と欠け', true, [['stain.color','汚しの色','color'],['stain.low','水際の濃さ','range',0,1,.05],['stain.lowH','水際の高さ','range',0,2,.05],['stain.top','上から垂れる濃さ','range',0,1,.05],['stain.topH','垂れる長さ','range',0,2,.05],['stain.step','かくかくの大きさ','range',.03125,.25,.03125],['chip','欠けの量','range',0,3,.25]]],
-  ['カメラの範囲の枠', true, [['frame.style','示し方','choice',[[0,'枠'],[1,'内側だけ色'],[2,'両方']]],['frame.color','色','color'],['frame.w','線の太さ','range',.5,4,.25],['frame.pad','枠の余白','range',0,.3,.02],['frame.h','囲む高さ','range',.1,1,.05],['frame.grey','外の色を抜く強さ','range',0,1,.05],['frame.fan','向きの扇の濃さ','range',0,1,.05],['frame.fanLen','扇の長さ','range',.3,2,.05]]],
-  ['マス目(箱庭全体。歩く面の高さに1枚)', true, [['grid.mode','表し方','choice',[[1,'線'],[2,'交点に十字'],[3,'交点に点'],[4,'交点にひし形']]],['grid.alpha','濃さ','range',0,1,.05],['grid.len','印の大きさ','range',.03,.3,.01],['grid.color','色','color'],['grid.w','線の太さ','range',.004,.04,.002]]],
+  ['カメラの範囲の枠', true, [['frame.style','示し方','choice',[[0,'枠'],[1,'内側だけ色'],[2,'両方']]],['frame.link','枠とカメラを結ぶ線','choice',[[0,'なし'],[1,'あり']]],['frame.color','色','color'],['frame.w','線の太さ','range',.5,4,.25],['frame.pad','枠の余白','range',0,.3,.02],['frame.h','囲む高さ','range',.1,1,.05],['frame.grey','外の色を抜く強さ','range',0,1,.05],['frame.fan','向きの扇の濃さ','range',0,1,.05],['frame.fanLen','扇の長さ','range',.3,2,.05]]],
+  ['マス目(箱庭全体。歩く面の高さに1枚)', true, [['grid.mode','表し方','choice',[[1,'線'],[2,'交点に十字'],[5,'交点に米印'],[3,'交点に点'],[4,'交点にひし形']]],['grid.alpha','濃さ','range',0,1,.05],['grid.len','印の大きさ','range',.03,.3,.01],['grid.color','色','color'],['grid.w','線の太さ','range',.004,.05,.002]]],
   ['足(ステージ1。下へ行くほど地の色に溶ける)', true, [['leg.start','溶け始める深さ','range',0,3,.1],['leg.len','溶けきるまでの長さ','range',.2,8,.1],['leg.amount','溶ける強さ','range',0,1,.05]]],
-  ['マスの見せ方(歩く面だけに足す印)', false, [['cell.mode','表し方','choice',[[0,'なし'],[1,'A 境目の線'],[2,'B 角の印'],[3,'C 市松'],[4,'D 内側の枠'],[5,'E 中心の点']]],['cell.strength','濃さ','range',0,1,.05],['cell.color','色','color']]],
+  ['道の上のマスの境目', true, [['cell.mode','表し方','choice',[[0,'なし'],[6,'縁から伸びる線'],[1,'A 境目の線'],[2,'B 角の印'],[3,'C 市松'],[4,'D 内側の枠'],[5,'E 中心の点']]],['cell.len','縁から伸びる長さ','range',.1,.5,.02],['cell.strength','濃さ','range',0,1,.05],['cell.color','色','color']]],
   ['苔(面に貼り付く。動かない)', true, [['veg.color','色','color'],['veg.amount','量','range',0,.8,.02],['veg.size','四角の大きさ','range',.02,.12,.005],['veg.alpha','濃さ','range',0,1,.05]]],
   ['茂み(面から浮く。ざわざわ)※量はテーマごと', true, [['bush.color','色','color'],['bush.size','四角の大きさ','range',.03,.14,.005],['bush.alpha','濃さ(透け)','range',.3,1,.05],['bush.speed','ざわざわの速さ','range',0,3,.1],['bush.amp','揺れ幅','range',0,.04,.002]]],
   ['手すりと足のずれ', true, [['rail.h','手すりの高さ','range',.0625,.375,.03125],['rail.t','手すりの厚み','range',.03125,.125,.03125],['legIn','足を内側へ','range',0,.1875,.03125]]],
-  ['監視カメラ(柱はマスの頂点に立つ)', true, [['cam.color','本体の色','color'],['cam.size','大きさ','range',1,2.5,.1],['cam.dx','柱の頂点(空間の奥の角から右下へ)','range',-2,3,1],['cam.dy','柱の頂点(空間の奥の角から左下へ)','range',-2,3,1],['cam.top','柱の高さ(歩く面から)','range',.2,3.5,.05],['cam.pole','柱の太さ','range',.015,.06,.005],['cam.armYaw','腕の向き','range',0,360,5],['cam.armLen','腕の長さ','range',.15,1.5,.05],['cam.pan','首を左右に','range',-40,40,1],['cam.tilt','首を上下に','range',-30,30,1]]],
+  ['監視カメラ(マスの交点の上)', true, [['cam.kind','形','choice',[['drone','浮かぶ球'],['pole','柱']]],['cam.prop','プロペラ','choice',[['up','上'],['down','下']]],['cam.color','本体の色','color'],['cam.size','大きさ','range',.8,2.5,.1],['cam.dx','交点(空間の奥の角から右下へ)','range',-2,3,1],['cam.dy','交点(空間の奥の角から左下へ)','range',-2,3,1],['cam.top','高さ(歩く面から)','range',.2,3.5,.05],['cam.pole','柱の太さ','range',.015,.06,.005],['cam.armYaw','腕の向き','range',0,360,5],['cam.armLen','腕の長さ','range',.15,1.5,.05],['cam.pan','首を左右に','range',-40,40,1],['cam.tilt','首を上下に','range',-30,30,1]]],
   ['陰の面(右下を向く面)と凹凸', true, [['shade.color','陰の色','color'],['shade.amount','陰の濃さ','range',0,1,.01],['bump','石の凹凸','range',0,1.5,.05]]],
   ['落ちる影', true, [['shadow.color','色','color'],['shadow.alpha','濃さ(側面・水面)','range',0,.8,.02],['shadow.walk','濃さ(歩く面)','range',0,.8,.02],['shadow.dither','縁のぼかし方','choice',YN],['shadow.len','長さ','range',.2,1.6,.01],['shadow.angle','向き','range',-40,40,1],['shadow.soft','縁のぼかし','range',0,3,.1]]],
   ['ノイズ(立体にだけかかる粒)', true, [['noise.grain','粒の強さ','range',0,.5,.01],['noise.grainSize','粒の大きさ','range',1,4,.5],['noise.grainDark','暗い所に寄せる','range',0,1,.05],['noise.screen','画面全体(おまけ)','choice',NOISES],['noise.screenStr','画面全体の強さ','range',0,1,.05]]],
   ['色味(全体)', true, [['tone.sat','彩度','range',0,2,.05],['tone.bright','明るさ','range',.6,1.4,.02],['tone.contrast','コントラスト','range',.6,1.6,.02],['water','水面の色(ステージ1では箱庭の地の色)','color']]],
   ['映像', false, [['video.fov','画角','range',30,80,1],['video.fade','白へ溶ける幅','range',0,1.5,.05]]],
-  ['形と描き方', true, [['H','橋の高さ','range',.5,4,.25],['period','足の周期(ステージ1の道)','range',1,3,1],['stageSpace','空間のテーマ(ステージ1)','choice',[['arch','道と同じ(石)'],['girder','桁橋']]],['mode','箱庭の描き方','choice',[['A','A 全部2D'],['B','B 道と手すり3D、足2D'],['C','C 全部3D']]],['fixed','模様の固定','choice',[['world','ステージに固定(動くと滑る)'],['chunk','空間ごとに固定']]]]],
+  ['形と描き方', true, [['quality','画面の細かさ(粗いほど軽い)','choice',[[1.5,'粗い'],[2,'ふつう'],[3,'細かい']]],['H','橋の高さ(実験の場面)','range',.5,4,.25],['period','足の周期(ステージ1の道)','range',1,3,1],['stageSpace','空間のテーマ(ステージ1)','choice',[['arch','道と同じ(石)'],['girder','桁橋']]],['mode','箱庭の描き方','choice',[['A','A 全部2D'],['B','B 道と手すり3D、足2D'],['C','C 全部3D']]],['fixed','模様の固定','choice',[['world','ステージに固定(動くと滑る)'],['chunk','空間ごとに固定']]]]],
 ];
 const get = k => k.split('.').reduce((o, p) => o[p], L), put = (k, v) => { const ps = k.split('.'), last = ps.pop(); ps.reduce((o, p) => o[p], L)[last] = v; };
 const refresh = [];
@@ -108,7 +108,7 @@ const off = [AWAY,0,0], water2d = { kind:'box', part:'water', b:{ x0:-8, x1:12, 
 const LG = 14;   // ステージ1の足の長さ(歩く面から下へ。箱庭の六角形の外まで伸びる)
 let it2 = {}, M = {}, CAM = null, mv = null, rev = 0, legA = 1, legT = 1, SC = null, D1 = null;
 const zero = [0,0,0];
-const camMesh = (cell, H) => cameraMesh({ color:L.cam.color, size:L.cam.size, base:[cell[0]+L.cam.dx, cell[1]+L.cam.dy], top:H+L.cam.top, armYaw:L.cam.armYaw, armLen:L.cam.armLen, pole:L.cam.pole, target:[cell[0]+.5, cell[1]+.5, H+.12], pan:L.cam.pan, tilt:L.cam.tilt });   // 柱は、空間の奥の角から数えた頂点に立つ
+const camMesh = (cell, H) => L.cam.kind === 'drone' ? droneMesh({ color:L.cam.color, size:L.cam.size, base:[cell[0]+L.cam.dx, cell[1]+L.cam.dy], z:H+L.cam.top, target:[cell[0]+.5, cell[1]+.5, H+.2], prop:L.cam.prop, pan:L.cam.pan, tilt:L.cam.tilt }) : cameraMesh({ color:L.cam.color, size:L.cam.size, base:[cell[0]+L.cam.dx, cell[1]+L.cam.dy], top:H+L.cam.top, armYaw:L.cam.armYaw, armLen:L.cam.armLen, pole:L.cam.pole, target:[cell[0]+.5, cell[1]+.5, H+.12], pan:L.cam.pan, tilt:L.cam.tilt });   // 柱は、空間の奥の角から数えた頂点に立つ
 // ステージのデータ(スケッチの書き出し)から、道・空間・道筋を読む。座標は、箱庭の見た目の場所(a, b)のまま。歩く面の高さを 0 とする。1マスの空間だけに対応(ステージ1用。仮)
 function readStage(d) { const h = p => [p[0]/2, p[1]/2], roads = [], route = [];
   for (const a of d.arrows.filter(a => a.type === 'wave')) { const [p, q] = a.pts.map(h), ax = p[0] === q[0] ? 1 : 0, n = Math.round(Math.abs(q[ax]-p[ax])), sg = Math.sign(q[ax]-p[ax]), cells = [];
@@ -119,29 +119,47 @@ function readStage(d) { const h = p => [p[0]/2, p[1]/2], roads = [], route = [];
   // 道筋:スタートから、道と空間を順にたどる
   let cur = roads.find(r => !roads.some(o => o !== r && Math.hypot(o.q[0]-r.p[0], o.q[1]-r.p[1]) < 1.5) && !spaces.some(s => Math.hypot(s.cell[0]+.5-r.p[0], s.cell[1]+.5-r.p[1]) < 1.2)) || roads[0]; const left = new Set(roads);
   while (cur) { left.delete(cur); route.push(cur.p, cur.q); const sp = spaces.find(s => Math.hypot(s.cell[0]+.5-cur.q[0], s.cell[1]+.5-cur.q[1]) < 1.2); if (!sp) break; route.push([sp.cell[0]+.5, sp.cell[1]+.5]); cur = [...left].find(r => Math.hypot(sp.cell[0]+.5-r.p[0], sp.cell[1]+.5-r.p[1]) < 1.2); }
-  return { roads, spaces, route, N:d.size || 6 }; }
+  const nameOf = v => v[0] > 0 ? 'px' : v[0] < 0 ? 'nx' : v[1] > 0 ? 'py' : 'ny', opp = { px:'nx', nx:'px', py:'ny', ny:'py' }, far = l => ['nx', 'ny'].includes(opp[l]) ? opp[l] : l === 'nx' ? 'ny' : 'nx';   // 扉は、道の出る辺の向かい。それが手前の辺なら、奥の別の辺
+  const p0 = route[0], d0 = [Math.sign(route[1][0]-p0[0]), Math.sign(route[1][1]-p0[1])], pz = route[route.length-1], pq = route[route.length-2], dz = [Math.sign(pz[0]-pq[0]), Math.sign(pz[1]-pq[1])];
+  const start = { cell:[Math.floor(p0[0]-d0[0]*.5), Math.floor(p0[1]-d0[1]*.5)], link:nameOf(d0) }, goal = { cell:[Math.floor(pz[0]+dz[0]*.5), Math.floor(pz[1]+dz[1]*.5)], link:nameOf([-dz[0], -dz[1]]) }; start.door = far(start.link); goal.door = far(goal.link);
+  return { roads, spaces, route, start, goal, N:d.size || 6 }; }
 function rebuild() { const H = L.H, road = build({ theme:'arch', H, cells:ROAD }, { period:1 }).map(it => ({ ...it, theme:'arch', seed:0, grp:'road' }));
   const space = build({ theme:'girder', H, cells:SPACE, axis:S.axis }, { period:1 }).map(it => ({ ...it, theme:'girder', off, seed:SEED, grp:'space' }));
   const cam = cameraItems([3.4,1.0], [2.5,.5,H+.2], H+1.0).map(it => ({ ...it, off, grp:'space' })), ghost = a => a.map(it => ({ ...it, ghost:true }));
   it2 = { all:[...road, ...space, ...cam, water2d], roadLegs:road.filter(it => !isTop(it)), spaceLegs:space.filter(it => !isTop(it)), ghosts:[...ghost(road.filter(isTop)), ...ghost(space.filter(isTop))], cam };
   if (R) { const o = { chips:L.chip }; M.roadTop = R.mesh(meshOf(road.filter(isTop), o), M.roadTop); M.roadLegs = R.mesh(meshOf(it2.roadLegs, o), M.roadLegs); M.spaceTop = R.mesh(meshOf(space.filter(isTop), o), M.spaceTop); M.spaceLegs = R.mesh(meshOf(it2.spaceLegs, o), M.spaceLegs);
     M.roadBush = R.mesh(bushMesh(road, L.arch.bush, L.bush.size, L.bush.color), M.roadBush); M.spaceBush = R.mesh(bushMesh(space, L.girder.bush, L.bush.size, L.bush.color), M.spaceBush);
-    CAM = camMesh([2, 0], H); M.cam = R.mesh(CAM.data, M.cam);   // カメラは空間に付いて動く(位置は空間が道に繋がった時の座標)
+    CAM = camMesh([2, 0], H); M.cam = R.mesh(CAM.data, M.cam); M.camProp = CAM.prop ? R.mesh(CAM.prop, M.camProp) : null;   // カメラは空間に付いて動く(位置は空間が道に繋がった時の座標)
     M.hero = M.hero || R.mesh(heroMesh()); M.water = R.mesh(meshOf([{ kind:'box', part:'water', b:{ x0:-12, x1:16, y0:-12, y1:16, z0:-.3, z1:0 }, col:[L.water, L.water, L.water] }]), M.water); }
   if (R) buildScene(H); rev++; }
 // 場面:描く部品の一覧(3D)。実験の場面と、ステージ1(箱庭)
 function buildScene(H) { const o = { chips:L.chip }, bush = (items, n) => bushMesh(items, n, L.bush.size, L.bush.color);
-  if (S.scene === 'stage' && D1) { const m = M.st = M.st || { sp:[] }, T = D1, N = T.N, ZS = [0, 0, -LG], th = L.stageSpace;   // 立体は高さ LG で作り、全体を LG だけ下げて描く(歩く面が高さ 0 = 箱庭の見た目の場所に乗る。足は下へ、箱庭の外まで)
-    const road = T.roads.flatMap(r => build({ theme:'arch', H:LG, cells:r.cells.map(([x, y]) => ({ x, y })) }, { period:L.period })).map(it => ({ ...it, theme:'arch', seed:0 }));
-    m.rTop = R.mesh(meshOf(road.filter(isTop), o), m.rTop); m.rLegs = R.mesh(meshOf(road.filter(it => !isTop(it)), o), m.rLegs); m.rBush = R.mesh(bush(road, L.arch.bush), m.rBush);
-    const parts = [{ top:m.rTop, legs:m.rLegs, bush:m.rBush, off:ZS, texO:() => ZS }], cams = [];
-    T.spaces.forEach((s, i) => { const k = m.sp[i] = m.sp[i] || {}, items = build({ theme:th, H:LG, cells:[{ x:s.cell[0], y:s.cell[1] }], links:s.links }, { period:1 }).map(it => ({ ...it, theme:th, seed:s.seed }));
-      k.top = R.mesh(meshOf(items.filter(isTop), o), k.top); k.legs = R.mesh(meshOf(items.filter(it => !isTop(it)), o), k.legs); k.bush = R.mesh(bush(items, L[th].bush), k.bush); const info = camMesh(s.cell, LG); k.cam = R.mesh(info.data, k.cam);
-      parts.push({ top:k.top, legs:k.legs, bush:k.bush, off:s.off, texO:() => L.fixed === 'chunk' ? [-s.seed, -s.seed*.6, 0] : s.off }); cams.push({ mesh:k.cam, info, off:s.off, cell:s.cell }); });
+  if (S.scene === 'stage' && D1) { const m = M.st = M.st || {}, T = D1, N = T.N, ZS = [0, 0, -LG], th = L.stageSpace, DV = { px:[1,0], nx:[-1,0], py:[0,1], ny:[0,-1] };   // 立体は高さ LG で作り、全体を LG だけ下げて描く(歩く面が高さ 0 = 箱庭の見た目の場所に乗る。足は下へ、箱庭の外まで)
+    const inHex = ([a, b]) => a >= -N && a+1 <= N && b >= -N && b+1 <= N && a-b-1 >= -N && a+1-b <= N;
+    const run = (cell, dir, max = 99) => { const out = [], d = DV[dir]; for (let c = [cell[0]+d[0], cell[1]+d[1]]; inHex(c) && out.length < max; c = [c[0]+d[0], c[1]+d[1]]) out.push(c); return out; };   // 空間から、箱庭の端まで伸びる道
+    const tag = (items, theme, seed = 0) => items.map(it => ({ ...it, theme, seed })), cellsOf = cs => cs.map(([x, y]) => ({ x, y }));
+    const part = (key, items, extra, more = {}) => { const k = m[key] = m[key] || {}; k.top = R.mesh(meshOf([...items.filter(isTop), ...(extra || [])], o), k.top); k.legs = R.mesh(meshOf(items.filter(it => !isTop(it)), o), k.legs); k.bush = R.mesh(bush(items, L[items[0] ? items[0].theme : 'arch'].bush), k.bush); return { top:k.top, legs:k.legs, bush:k.bush, off:ZS, texO:() => ZS, ...more }; };
+    const road = (cells, dir) => tag(build({ theme:'arch', H:LG, cells:cellsOf(cells), axis:DV[dir][0] ? 'x' : 'y' }, { period:L.period }), 'arch');
+    const edgeOf = (cells, dir) => { const c = cells[cells.length-1], d = DV[dir]; return [d[0] > 0 ? c[0] : d[0] < 0 ? c[0]+1 : 0, d[1] > 0 ? c[1] : d[1] < 0 ? c[1]+1 : 0, d[0], d[1]]; };   // 道の先の1マス:進む向きへ溶ける
+    const parts = [], cams = [];
+    // スタートとゴール(動かない。仮):塔の上の1マスと、扉
+    const ends = [T.start, T.goal].flatMap((e, i) => [...tag(build({ theme:'arch', H:LG, cells:cellsOf([e.cell]), links:[e.link] }, { period:1 }), 'arch'), ...doorItems({ x:e.cell[0], y:e.cell[1], side:e.door, H:LG, crown:i === 1, leaf:i === 1 ? ['#4f8f86', '#3f7f78', '#2f615c'] : ['#6c7fa8', '#566a94', '#3f4f73'] }).map(it => ({ ...it, seed:0 }))]);
+    parts.push(part('ends', ends.filter(it => it.part !== 'door' && !(it.part === 'post' && it.b.z1 > LG+.5)), ends.filter(it => it.part === 'door' || (it.part === 'post' && it.b.z1 > LG+.5))));
+    // 繋いだ後:データの道筋
+    parts.push(part('road', T.roads.flatMap(r => tag(build({ theme:'arch', H:LG, cells:cellsOf(r.cells) }, { period:L.period }), 'arch')), null, { when:'solved' }));
+    // 繋ぐ前:道は、空間から延びて見えているもの。スタートからは1マスだけ。まだ繋いでいない空間とゴールからは、箱庭の端まで。どれも、先の1マスが溶ける
+    const stub = run(T.start.cell, T.start.link, 1), gl2 = run(T.goal.cell, T.goal.link);
+    if (stub.length) parts.push(part('stub', road(stub, T.start.link), null, { when:'init', edge:edgeOf(stub, T.start.link) }));
+    if (gl2.length) parts.push(part('goalRoad', road(gl2, T.goal.link), null, { when:'init', edge:edgeOf(gl2, T.goal.link) }));
+    T.spaces.forEach((s, i) => { const items = tag(build({ theme:th, H:LG, cells:cellsOf([s.cell]), links:s.links }, { period:1 }), th, s.seed), info = camMesh(s.cell, LG), k = m['cam'+i] = m['cam'+i] || {}; k.cam = R.mesh(info.data, k.cam); k.prop = info.prop ? R.mesh(info.prop, k.prop) : null;
+      parts.push(part('sp'+i, items, null, { off:s.off, texO:() => L.fixed === 'chunk' ? [-s.seed, -s.seed*.6, 0] : s.off })); cams.push({ mesh:k.cam, prop:k.prop, info, off:s.off, cell:s.cell });
+      const at = [s.cell[0]+s.init[0], s.cell[1]+s.init[1]], rel = () => [s.off[0]-s.init[0], s.off[1]-s.init[1], -LG];   // 空間から延びる道は、初めの場所で作り、空間と一緒に動かす
+      s.links.forEach((dir, j) => { const cs = run(at, dir); if (cs.length) parts.push(part('sp'+i+'r'+j, road(cs, dir), null, { when:'init', off:rel, texO:rel, edge:edgeOf(cs, dir) })); }); });
+    const c5 = e => [e.cell[0]+.5, e.cell[1]+.5], sv = DV[T.start.link];
     SC = { stage:[-N, N, -N, N], hex:N, H:LG, deck:0, parts, cams, sel:SC && SC.name === 'stage' ? Math.min(SC.sel, cams.length-1) : 0, name:'stage', light:[[0, 0, -2], 12],
-      walk:now => along(S.joined && !mv ? T.route : [T.route[0], [T.route[1][0], T.route[1][1]+.25]], now),
+      walk:now => along(S.joined && !mv ? [c5(T.start), ...T.route, c5(T.goal)] : [c5(T.start), [c5(T.start)[0]+sv[0]*1.1, c5(T.start)[1]+sv[1]*1.1]], now),
       fit:(W, Hh) => ({ sc:Math.min((W-4)/(2*N*K), (Hh-4)/(2*N)), tx:W/2, ty:Hh/2 }) }; }   // 箱庭の六角形を、画面の幅いっぱいに
-  else SC = { stage:[-1, 6, -2, 5], hex:0, H, deck:H, name:'test', light:[[2, 2, 1], 7], sel:0, walk:walker, cams:[{ mesh:M.cam, info:CAM, off, cell:[2, 0] }],
+  else SC = { stage:[-1, 6, -2, 5], hex:0, H, deck:H, name:'test', light:[[2, 2, 1], 7], sel:0, walk:walker, cams:[{ mesh:M.cam, prop:M.camProp, info:CAM, off, cell:[2, 0] }],
     parts:[{ top:M.roadTop, legs:M.roadLegs, bush:M.roadBush, off:zero, texO:() => zero }, { top:M.spaceTop, legs:M.spaceLegs, bush:M.spaceBush, off, texO:() => L.fixed === 'chunk' ? [-SEED, -SEED*.6, 0] : off }],
     fit:(W, Hh) => { const sc = Math.min(W/(9.3*K), Hh/(6.2+(H-1.5)*.8)); return { sc, tx:W/2-.5*K*sc, ty:Hh/2+(H-1.5)*.42*sc-1.1*sc }; } };
   M.grid = R.mesh(gridPlane(SC.deck+.004, SC.stage), M.grid); R.setLight(...SC.light); }
@@ -166,7 +184,7 @@ function along(pts, now) { const seg = pts.slice(1).map((p, i) => Math.hypot(p[0
     return { x:a[0]+(b[0]-a[0])*t, y:a[1]+(b[1]-a[1])*t, z:L.H, fx:(b[0]-a[0])/seg[i]*k, fy:(b[1]-a[1])/seg[i]*k }; } d -= seg[i]; } }
 const view2 = on => ({ tex, mode:'multiply', strength:.6, texScale:2, byTex:{ stone:{ strength:L.arch.strength, texScale:L.arch.texScale }, concrete:{ strength:L.girder.strength, texScale:L.girder.texScale } },
   two:false, line:0, fixed:L.fixed, rev, det:{ shade:true, tide:true, streak:true, edge:true, amount:.5 }, shadow:{ on, style:'solid', alpha:L.shadow.alpha, color:L.shadow.color, soft:L.shadow.soft, cool:true } });
-function size(c) { const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); } return [dpr, W, H]; }
+function size(c) { const dpr = Math.min(devicePixelRatio || 1, L.quality), W = c.clientWidth, H = c.clientHeight; if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); } return [dpr, W, H]; }
 function screenGrain(c, ctx) { if (L.noise.screen === 'none' || L.noise.screenStr <= 0) return; ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = L.noise.screenStr; ctx.fillStyle = ctx.createPattern(tex[L.noise.screen].light, 'repeat'); ctx.fillRect(0,0,c.width,c.height); ctx.restore(); }
 
 // カメラが映す範囲の示し方(画面の上に平らに描く):映すマスを四角で囲む(枠)か、四角の外の色を抜く(内側だけ色)。枠からカメラへ引出し線、レンズの前に向きを示す扇
@@ -183,11 +201,12 @@ function frameMarks(sc, H, W, Hh, tx, ty) { const F = L.frame, P2 = (x, y, z) =>
     if (F.style !== 1) { g.strokeRect(X0, Y0, X1-X0, Y1-Y0); const t = Math.max(3, (X1-X0)*.07), L2 = Math.max(6, (X1-X0)*.17);
       for (const [cx, cy, sx, sy] of [[X0,Y0,1,1],[X1,Y1,-1,-1]]) { g.lineWidth = w*2.2; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx+sx*L2, cy); g.lineTo(cx, cy); g.lineTo(cx, cy+sy*L2); g.stroke();   // 対角の2つの角は太く、内側を少し塗る(線は枠の外へ出さない)
         g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx+sx*t, cy); g.lineTo(cx, cy+sy*t); g.closePath(); g.fill(); } }
-    const q = [Math.max(X0, Math.min(X1, eye[0])), Math.max(Y0, Math.min(Y1, eye[1]))];   // 引出し線:枠のいちばん近い所からカメラへ。カメラが枠の中にあるときは引かない
+    if (I.hub) { if (F.link && F.style !== 1) { const b = P2(I.eye[0]-I.dir[0]*.2+c.off[0], I.eye[1]-I.dir[1]*.2+c.off[1], I.eye[2]-I.dir[2]*.2+c.off[2]); g.lineWidth = w*.8; g.beginPath(); g.moveTo(X0, Y0); g.lineTo(...b); g.lineTo(X1, Y0); g.stroke(); } continue; }   // 浮かぶカメラ:引出し線は引かない。枠の上の2つの角と、細い線で結ぶ(なしにもできる)
+    const q = [Math.max(X0, Math.min(X1, eye[0])), Math.max(Y0, Math.min(Y1, eye[1]))];   // 柱のカメラ:枠のいちばん近い所からカメラへ引出し線
     if (q[0] !== eye[0] || q[1] !== eye[1]) { g.lineWidth = w; g.beginPath(); g.moveTo(...q); g.lineTo(...eye); g.stroke(); } g.fillRect(eye[0]-w*1.4, eye[1]-w*1.4, w*2.8, w*2.8); }
   g.restore(); }
 
-let frames = 0, last = performance.now(), prev = last, cost = 0;
+let frames = 0, last = performance.now(), prev = last, cost = 0, shKey = null;
 function frame(now) { if (window.__look3d.stop) return; const dt = Math.min(.1, (now-prev)/1000); prev = now;
   if (mv) { const t = Math.min(1, (now-mv.t0)/1400), e = t >= 1 ? 1 : t*t*(3-2*t); for (const it of mv.items) { it.off[0] = it.from[0]+(it.to[0]-it.from[0])*e; it.off[1] = it.from[1]+(it.to[1]-it.from[1])*e; } if (t >= 1) { mv = null; legT = 1; } }
   legA += Math.sign(legT-legA)*Math.min(Math.abs(legT-legA), dt/(legT ? .45 : .12));   // 足(2D の付属物):動き始めにすっと消え、形が決まってから現れる
@@ -196,11 +215,11 @@ function frame(now) { if (window.__look3d.stop) return; const dt = Math.min(.1, 
   requestAnimationFrame(frame); }
 function draw(now) { const [dpr, W, Hh] = size(cv), [d2] = size(vid), H = L.H, stage = S.scene === 'stage', A = SC ? SC.walk(now) : walker(now), { sc, tx, ty } = SC ? SC.fit(W, Hh) : { sc:Math.min(W/(9.3*K), Hh/(6.2+(H-1.5)*.8)), tx:W/2-.5*K*Math.min(W/(9.3*K), Hh/(6.2+(H-1.5)*.8)), ty:Hh/2 }, mode = !R ? 'A' : stage ? 'C' : L.mode;
   const look = { strength:[L.arch.strength, L.girder.strength], texScale:[L.arch.texScale, L.girder.texScale], bump:L.bump, shadow:L.shadow.alpha, shadowCol:rgb(L.shadow.color), shadowWalk:L.shadow.walk, soft:L.shadow.soft, dither:L.shadow.dither, grain:L.noise.grain, grainSize:L.noise.grainSize*dpr, grainDark:L.noise.grainDark,
-    veg:{ color:rgb(L.veg.color), amount:L.veg.amount, size:L.veg.size, alpha:L.veg.alpha }, bush:{ alpha:L.bush.alpha, time:now/1000*L.bush.speed, amp:L.bush.amp }, cell:{ mode:L.cell.mode, strength:L.cell.strength, color:rgb(L.cell.color) }, grid:{ stage:SC ? SC.stage : [0,0,0,0], hex:SC ? SC.hex : 0, mode:L.grid.mode, len:L.grid.len, color:rgb(L.grid.color), w:L.grid.w }, bg:rgb(L.water), leg:stage ? [L.leg.start, L.leg.len, L.leg.amount] : [0, 1, 0], lamp:now % 1700 < 1350 ? 1 : .3,   // ランプ:にじませず、ぱっと点いたり消えたりする
+    veg:{ color:rgb(L.veg.color), amount:L.veg.amount, size:L.veg.size, alpha:L.veg.alpha }, bush:{ alpha:L.bush.alpha, time:now/1000*L.bush.speed, amp:L.bush.amp }, cell:{ mode:L.cell.mode, strength:L.cell.strength, color:rgb(L.cell.color), len:L.cell.len }, grid:{ stage:SC ? SC.stage : [0,0,0,0], hex:SC ? SC.hex : 0, mode:L.grid.mode, len:L.grid.len, color:rgb(L.grid.color), w:L.grid.w }, bg:rgb(L.water), leg:stage ? [L.leg.start, L.leg.len, L.leg.amount] : [0, 1, 0], lamp:now % 1700 < 1350 ? 1 : .3,   // ランプ:にじませず、ぱっと点いたり消えたりする
     stain:{ color:rgb(L.stain.color), low:L.stain.low, lowH:L.stain.lowH, top:L.stain.top, topH:L.stain.topH, step:L.stain.step, topZ:(SC ? SC.H : H)-.16 } };
-  const hero3 = { mesh:M.hero, off:[A.x, A.y, SC ? SC.deck : H], rot:[A.fx, A.fy] }, ps = SC ? SC.parts : [], top3 = ps.map(p => ({ mesh:p.top, off:p.off, texO:p.texO() })), legs3 = ps.map(p => ({ mesh:p.legs, off:p.off, texO:p.texO() })), bush3 = ps.map(p => ({ mesh:p.bush, off:p.off })), grid3 = L.grid.alpha > 0 ? [{ mesh:M.grid, off:zero, blend:true, alpha:L.grid.alpha }] : [], cams3 = SC ? SC.cams.map(c => ({ mesh:c.mesh, off:c.off })) : [];   // マス目は、歩く面の高さの1枚だけ(箱庭の場所は見た目の場所なので、高さごとの格子は作らない)
+  const hero3 = { mesh:M.hero, off:[A.x, A.y, SC ? SC.deck : H], rot:[A.fx, A.fy] }, solved = S.joined && !mv, ps = (SC ? SC.parts : []).filter(p => !p.when || (p.when === 'solved') === solved).map(p => { const o = typeof p.off === 'function' ? p.off() : p.off; return { p, o, texO:p.texO(), edge:p.edge && [p.edge[0]+o[0], p.edge[1]+o[1], p.edge[2], p.edge[3]] }; }), top3 = ps.map(q => ({ mesh:q.p.top, off:q.o, texO:q.texO, edge:q.edge })), legs3 = ps.map(q => ({ mesh:q.p.legs, off:q.o, texO:q.texO, edge:q.edge })), bush3 = ps.map(q => ({ mesh:q.p.bush, off:q.o, edge:q.edge })), grid3 = L.grid.alpha > 0 ? [{ mesh:M.grid, off:zero, blend:true, alpha:L.grid.alpha }] : [], cams3 = SC ? SC.cams.flatMap((c, i) => { const bob = c.prop ? Math.sin(now/650+i*2.1)*.035 : 0, sp = now/1000*14+i; return [{ mesh:c.mesh, off:[c.off[0], c.off[1], c.off[2]+bob] }, ...(c.prop ? [{ mesh:c.prop, off:[c.info.hub[0]+c.off[0], c.info.hub[1]+c.off[1], c.info.hub[2]+c.off[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }] : [])]; }) : [];   // 浮かぶカメラ:ゆっくり上下し、プロペラが回る   // マス目は、歩く面の高さの1枚だけ(箱庭の場所は見た目の場所なので、高さごとの格子は作らない)
   g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = C.bg; g.fillRect(0,0,W,Hh);
-  if (R) { if (glc.width !== cv.width || glc.height !== cv.height) { glc.width = cv.width; glc.height = cv.height; } R.shadow(mode === 'C' ? [...top3, ...legs3, ...bush3, hero3, ...cams3] : [...top3, hero3, ...cams3]); }
+  if (R) { if (glc.width !== cv.width || glc.height !== cv.height) { glc.width = cv.width; glc.height = cv.height; } const key = stage ? [rev, solved, ...ps.map(q => q.o[0]+','+q.o[1])].join('|') : null; if (!stage || key !== shKey) { R.shadow(stage ? [...top3, ...legs3, ...cams3] : mode === 'C' ? [...top3, ...legs3, ...bush3, hero3, ...cams3] : [...top3, hero3, ...cams3]); shKey = key; } }   // 箱庭では、影の地図は物が動いたときだけ作り直す(人物の影は入れない。軽くするため)
   const to2 = () => { g.setTransform(dpr,0,0,dpr,0,0); g.translate(tx, ty); };
   if (mode === 'A') { to2(); paint(g, sc, [...it2.all, { kind:'fn', part:'hero', b:{ x0:A.x-.17, x1:A.x+.17, y0:A.y-.17, y1:A.y+.17, z0:H, z1:H+.62 }, draw:(c, s2) => drawPiece(c, s2, A, { ps:.6 }) }], view2('all')); }
   else { const vp = orthoVP(sc, tx, ty, W, Hh), vpt = [0, 0, glc.width, glc.height];
