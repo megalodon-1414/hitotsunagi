@@ -34,32 +34,35 @@ function part(items, extra = [], old = {}) { const o = { chips:V.chip };
 const inHex = (a, b) => Math.abs(a) < N && Math.abs(b) < N && Math.abs(a-b) < N;
 function makeEnt(key, kind, cell, inH, outH, items, extra, also = []) { const e = { key, kind, ref:cell.slice(), pos:cell.slice(), slide:null, inH, outH, m:part(items, extra) };
   // カメラ(浮かぶ球):空間の手前の角から、もう1つ手前の交点。低く浮き、プロペラは下。(仮。カメラごとの置き場所は、後でステージのデータに持たせる)
-  const d = SG && kind === 'start' ? [2, 0, .2, 'down'] : [2, 2, .2, 'down'];   // 試し:階段が真下へ延びるスタートは、カメラを右へよける   // 箱庭の枠の外(余白)へ出てもよい
+  const d = [2, 2, .2, 'down'];   // 箱庭の枠の外(余白)へ出てもよい
   const info = droneMesh({ color:V.cam.color, size:V.cam.size, base:[cell[0]+d[0], cell[1]+d[1]], z:LG+d[2], target:[cell[0]+.5, cell[1]+.5, LG+.2], prop:d[3] });
   e.cam = { info, body:R.mesh(info.data), prop:R.mesh(info.prop) }; return e; }
-// 試し:スタートとゴールを、扉ではなく、門(アーチ)つきの階段にする(?sg=1)。階段は、画面の真下(スタート)・真上(ゴール)へ延びる=マスの対角の向き。本体には入れていない
+// スタートとゴールは、扉ではなく階段(0059)。階段は、画面の真下(スタート)・真上(ゴール)へ延びる=マスの対角の向き。スタートは画面の外の下から上ってくる。ゴールは浮いたまま、階段が画面の外の上へ続く。スタートだけ、階段の始まりに門が立つ
 //   地面の整え方:マスの角(階段の側)を、階段と同じ幅の踊り場で包む。マスの辺の残り(角から踊り場まで)に手すりを足して、階段の手すりへ繋ぐ
-const SG = new URLSearchParams(location.search).get('sg'), S2 = Math.SQRT1_2, RT = 1/16, RH = 3/16, CUT = 1-S2;   // CUT:踊り場の辺が、マスの辺と出会う所(角から .707)
-function stairMesh(up, seed) { const it = [], n = 24, X0 = .75, B = (part, x0, x1, y0, y1, z0, z1) => it.push({ kind:'box', part, b:{ x0, x1, y0, y1, z0:LG+z0, z1:LG+z1 } });
+const S2 = Math.SQRT1_2, RT = 1/16, RH = 3/16, CUT = 1-S2, X0 = .75, INTRO = 2.6;   // CUT:踊り場の辺が、マスの辺と出会う所(角から .707)
+function stairMesh(up, seed) { const it = [], n = 24, B = (part, x0, x1, y0, y1, z0, z1) => it.push({ kind:'box', part, b:{ x0, x1, y0, y1, z0:LG+z0, z1:LG+z1 } });
   B('deck', .2, X0, -.5, .5, -.3, .002); for (const y0 of [-.5, .5-RT]) B('rail', .5-S2, X0, y0, y0+RT, 0, RH);   // 踊り場(マスの角を包む)と、その手すり
   for (let i = 0; i < n; i++) { const x0 = X0+i/8, x1 = x0+1/8, top = (up ? 1 : -1)*(i+1)/8; B('deck', x0, x1, -.5, .5, top-.3, top);
     if (up) B('rail', x0-.004, x0+.02, -.5+RT, .5-RT, top-1/8, top-.004); else B('rail', x1-.02, x1+.004, -.5+RT, .5-RT, top-1/8, top-.004);
     for (const y0 of [-.5, .5-RT]) B('rail', x0, x1, y0, y0+RT, top-(up ? 1/8 : 0), top+RH); }
+  if (up) return R.mesh(meshOf(tag(it, seed), { chips:V.chip }));   // ゴールは門なし
   const a = X0-.14; B('post', a, a+.14, -.5, -.5+.1, 0, 1.05); B('post', a, a+.14, .5-.1, .5, 0, 1.05); B('post', a-.01, a+.15, -.52, .52, 1.05, 1.17); B('post', a, a+.14, -.2, .2, 1.17, 1.24);   // 門:階段の始まりに立つ
   return R.mesh(meshOf(tag(it, seed), { chips:V.chip })); }
+const stairZ = (x, up) => x > X0 ? (up ? 1 : -1)*(Math.floor((x-X0)*8)+1)/8 : 0, stairEdge = t => [t.at[0]+t.dir[0]*1.7, t.at[1]+t.dir[1]*1.7, t.dir[0]/1.8, t.dir[1]/1.8];   // 階段の上での足の高さ(段ごと)、階段が先へ溶ける所
+const noCorner = (items, c, up) => items.filter(it => !(it.part === 'post' && it.b && (up ? it.b.x1 <= c[0]+RT+1e-6 && it.b.y1 <= c[1]+RT+1e-6 : it.b.x0 >= c[0]+1-RT-1e-6 && it.b.y0 >= c[1]+1-RT-1e-6)));   // 階段の側の角に立つ柱は、踊り場の真ん中に残るので外す
 function stairOf(c, up) { const q = up ? -1 : 1, d = [q*S2, q*S2]; return { mesh:stairMesh(up, up ? 5 : 4), rot:d, at:[c[0]+.5, c[1]+.5], dir:d }; }
 function sideRails(c, up, links) { const out = [], B = (x0, x1, y0, y1) => out.push({ kind:'box', part:'rail', theme:'arch', seed:0, b:{ x0:c[0]+x0, x1:c[0]+x1, y0:c[1]+y0, y1:c[1]+y1, z0:LG, z1:LG+RH } });
   if (up) { if (!links.includes('nx')) B(0, RT, S2, 1); if (!links.includes('ny')) B(S2, 1, 0, RT); } else { if (!links.includes('px')) B(1-RT, 1, 0, CUT); if (!links.includes('py')) B(0, CUT, 1-RT, 1); } return out; }
 function makeEnts() { const T = L.derived, cellsOf = c => [{ x:c[0], y:c[1] }], out = [];
   const sh = T.start.h || [0,-1], sl = nameOf(sh), sc = L.start.cell;
-  out.push(makeEnt('start', 'start', sc, null, sh, tag(build({ theme:'arch', H:LG, cells:cellsOf(sc), links:SG ? [...new Set([sl, 'px', 'py'])] : [sl] }, { period:1 })), SG ? sideRails(sc, false, [sl]) : doorItems({ x:sc[0], y:sc[1], side:far(sl), H:LG, crown:false, leaf:['#6c7fa8', '#566a94', '#3f4f73'] }).map(it => ({ ...it, seed:0 }))));
-  if (SG) out[0].stair = stairOf(sc, false);
+  out.push(makeEnt('start', 'start', sc, null, sh, tag(noCorner(build({ theme:'arch', H:LG, cells:cellsOf(sc), links:[...new Set([sl, 'px', 'py'])] }, { period:1 }), sc, false)), sideRails(sc, false, [sl])));
+  out[0].stair = stairOf(sc, false);
   for (const sp of L.spaces) { if (!sp.opt) continue; const t = T.types[sp.id], links = [nameOf([-t.inH[0], -t.inH[1]]), nameOf(t.outH)];
     out.push(makeEnt(sp.id, 'space', sp.init, t.inH, t.outH, tag(build({ theme:'arch', H:LG, cells:cellsOf(sp.init), links }, { period:1 }), 1.7+sp.id*2.1), [], [sp.home])); }
   const gh = HVEC[L.goal.opt.din] || [0,-1], gl = nameOf([-gh[0], -gh[1]]), gc = L.goal.cell, gz = LG-.16;   // ゴールは浮かぶ:足の代わりに、下へ不ぞろいに欠けた岩(仮)
   const rock = [[.02,.98,.02,.98,0,.2],[.08,.56,.1,.62,.2,.72],[.5,.94,.36,.92,.2,.48],[.3,.72,.56,.95,.2,.6],[.36,.6,.28,.56,.72,1.12],[.62,.86,.08,.4,.2,.4],[.14,.34,.66,.9,.2,.36]].map(([u0, u1, v0, v1, d0, d1]) => ({ kind:'box', part:'pier', b:{ x0:gc[0]+u0, x1:gc[0]+u1, y0:gc[1]+v0, y1:gc[1]+v1, z0:gz-d1, z1:gz-d0 } }));
-  out.push(makeEnt('goal', 'goal', gc, gh, null, [...tag(build({ theme:'arch', H:LG, cells:cellsOf(gc), links:SG ? [...new Set([gl, 'nx', 'ny'])] : [gl] }, { period:1 })).filter(isTop), ...tag(rock, 3.3)], SG ? sideRails(gc, true, [gl]) : doorItems({ x:gc[0], y:gc[1], side:far(gl), H:LG, crown:true }).map(it => ({ ...it, seed:0 }))));
-  if (SG) out[out.length-1].stair = stairOf(gc, true);
+  out.push(makeEnt('goal', 'goal', gc, gh, null, [...tag(noCorner(build({ theme:'arch', H:LG, cells:cellsOf(gc), links:[...new Set([gl, 'nx', 'ny'])] }, { period:1 }), gc, true)).filter(isTop), ...tag(rock, 3.3)], sideRails(gc, true, [gl])));
+  out[out.length-1].stair = stairOf(gc, true);
   return out; }
 const ent = key => ents.find(e => e.key === key), lastEnt = () => order.length ? ent(order[order.length-1]) : ent('start');
 const connected = e => e.kind === 'start' || (e.kind === 'space' && order.includes(e.key)) || (e.kind === 'goal' && (phase === 'clear' || phase === 'done'));
@@ -90,7 +93,7 @@ function connect() { if (phase !== 'play' || cand == null) return;
   const ns = stateOf(L, [...order, cand]); if (!ns.ok) { phase = 'fail'; fails++; phaseT0 = performance.now(); ui(); return; }
   order.push(cand); cand = ns.goal ? 'goal' : null; setState(ns, true); }
 function undo() { if (phase !== 'play' || !order.length) return; order.pop(); const ns = stateOf(L, order); cand = ns.goal ? 'goal' : null; walkD = 0; setState(ns, true); }
-function again() { order = []; cand = null; phase = 'play'; walkD = 0; setState(stateOf(L, order), false); }
+function again() { order = []; cand = null; phase = 'play'; walkD = -INTRO; setState(stateOf(L, order), false); }
 
 // ---- 人物の道筋(スタート → 繋いだ空間と道 → 道の端。クリアのときはゴールまで) ----
 function buildWalk() { const pts = [[L.start.cell[0]+.5, L.start.cell[1]+.5]], push = p => { const q = pts[pts.length-1]; if (Math.hypot(p[0]-q[0], p[1]-q[1]) > 1e-6) pts.push(p); };
@@ -98,11 +101,13 @@ function buildWalk() { const pts = [[L.start.cell[0]+.5, L.start.cell[1]+.5]], p
   let from = 0, dd = 0, q0 = pts[0]; { const flat = [pts[0]]; for (const leg of st.legs) { if (leg.kind === 'space') from = Math.max(0, dd-1); for (const p of leg.pts) { const q = flat[flat.length-1], l = Math.hypot(p[0]-q[0], p[1]-q[1]); if (l > 1e-6) { dd += l; flat.push(p); } } } }   // 映像を押して見直すときの始まり:最後に繋いだ空間の1マス手前
   const segs = []; let d = 0; for (let i = 1; i < pts.length; i++) { const a = pts[i-1], b = pts[i], len = Math.hypot(b[0]-a[0], b[1]-a[1]); segs.push({ a, d, len, dir:[(b[0]-a[0])/len, (b[1]-a[1])/len] }); d += len; }
   walk = { segs, total:d, first:pts[0], from }; }
-function heroAt() { const d = Math.min(walkD, walk.total); if (!walk.segs.length) return { x:walk.first[0], y:walk.first[1], fx:1, fy:0 };
+function heroAt() { if (walkD < 0) { const t = ent('start').stair, x = -walkD; return { x:t.at[0]+S2*x, y:t.at[1]+S2*x, z:stairZ(x, false), fx:-S2, fy:-S2, edge:stairEdge(t) }; }   // 始まり:階段を上ってくる
+  const d = Math.min(walkD, walk.total); if (!walk.segs.length) return { x:walk.first[0], y:walk.first[1], fx:1, fy:0 };
   let s = walk.segs[walk.segs.length-1]; for (const q of walk.segs) if (d <= q.d+q.len) { s = q; break; } const k = Math.min(s.len, d-s.d); return { x:s.a[0]+s.dir[0]*k, y:s.a[1]+s.dir[1]*k, fx:s.dir[0], fy:s.dir[1] }; }
 // まだ繋いでいない空間には、その映像の人物がいる:延びる道の端から歩いてきて、空間を通り、反対の端まで歩いていく。少し間を置いて繰り返す。道の先では、道と同じように地の色へ溶ける(急に消えない)
 function actorAt(e, now) { const c = [e.pos[0]+.5, e.pos[1]+.5], x = ext[e.key] || {}, mid = r => { const k = r.cells[r.cells.length-1]; return [k.x+.5, k.y+.5]; };
-  if (e.kind !== 'space') { const u = (now/1000+.2) % (1/WALK+.7) * WALK; if (u > 1) return null; const k = Math.min(0, u-.5); return { x:c[0]+e.inH[0]*k, y:c[1]+e.inH[1]*k, fx:e.inH[0], fy:e.inH[1], d:Math.min(u, .5) }; }   // ゴール:入口から真ん中まで(仮)
+  if (e.kind !== 'space') { const u = (now/1000+.2) % ((.5+INTRO)/WALK+.7) * WALK; if (u > .5+INTRO) return null; if (u < .5) return { x:c[0]+e.inH[0]*(u-.5), y:c[1]+e.inH[1]*(u-.5), fx:e.inH[0], fy:e.inH[1], d:u };
+    const x = u-.5; return { x:c[0]-S2*x, y:c[1]-S2*x, z:stairZ(x, true), fx:-S2, fy:-S2, edge:stairEdge(e.stair), d:u }; }   // ゴール:入口から真ん中へ、そのまま階段を上っていく(先で溶ける)
   const a = x.back ? mid(x.back) : [c[0]-e.inH[0]*.5, c[1]-e.inH[1]*.5], b = x.fwd ? mid(x.fwd) : [c[0]+e.outH[0]*.5, c[1]+e.outH[1]*.5], la = Math.hypot(c[0]-a[0], c[1]-a[1]), lb = Math.hypot(b[0]-c[0], b[1]-c[1]);
   const d = (now/1000*WALK+e.key*1.7) % (la+lb+.9); if (d > la+lb) return null;
   if (d < la) { const k = la-d; return { x:c[0]-e.inH[0]*k, y:c[1]-e.inH[1]*k, fx:e.inH[0], fy:e.inH[1], edge:x.back && x.back.edge, d }; }
@@ -127,7 +132,7 @@ function tick(now, dt) {
   if (phase === 'fail' && now-phaseT0 > FAIL) { phase = 'play'; ui(); } }
 let geo = { sc:20, tx:0, ty:0 };
 const HH = .75, me = { parts:heroParts(), amp:0, d:0 };
-function poseHero(now, dt) { const mv = Math.abs(walkD-me.d) > 1e-6 ? 1 : 0; me.d = walkD; me.amp += (mv-me.amp)*Math.min(1, dt*7); M.hero = R.mesh(heroBake(me.parts, heroPose({ phase:walkPhase(walkD, HH), amp:me.amp, t:now/1000 }), HH), M.hero); }
+function poseHero(now, dt) { const mv = Math.abs(walkD-me.d) > 1e-6 ? 1 : 0; me.d = walkD; me.amp += (mv-me.amp)*Math.min(1, dt*7); M.hero = R.mesh(heroBake(me.parts, heroPose({ phase:walkPhase(walkD+INTRO, HH), amp:me.amp, t:now/1000 }), HH), M.hero); }
 const P2 = (x, y, z) => [(x-y)*K*geo.sc, ((x+y)/2-z)*geo.sc];
 function rectOf(e) { const pts = [], pad = V.frame.pad*geo.sc; for (const x of [e.pos[0], e.pos[0]+1]) for (const y of [e.pos[1], e.pos[1]+1]) for (const z of [0, V.frame.h]) pts.push(P2(x, y, z));
   return { X0:Math.min(...pts.map(p => p[0]))-pad, X1:Math.max(...pts.map(p => p[0]))+pad, Y0:Math.min(...pts.map(p => p[1]))-pad, Y1:Math.max(...pts.map(p => p[1]))+pad }; }
@@ -148,12 +153,12 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
     grid:{ stage:[-N, N, -N, N], hex:N, fade:[1.3, .3], mode:V.grid.mode, len:V.grid.len, color:rgb(V.grid.color), w:V.grid.w }, bg:rgb(V.bg), leg:V.leg, lamp:now % 1700 < 1350 ? 1 : .3, stain:{ color:rgb(V.stain.color), low:V.stain.low, lowH:V.stain.lowH, top:V.stain.top, topH:V.stain.topH, step:V.stain.step, topZ:LG-.16 } };
   const Z = [0, 0, -LG], offs = ents.map(e => [e.pos[0]-e.ref[0], e.pos[1]-e.ref[1], -LG]), rd = k => roads.map(r => ({ mesh:r.m[k], off:Z, texO:Z, edge:r.edge, grey:r.grey ? V.frame.grey : 0 }));
   const gs = e => e.kind === 'space' && !connected(e) ? V.frame.grey : 0, en = k => ents.map((e, i) => ({ mesh:e.m[k], off:offs[i], texO:offs[i], grey:gs(e) }));   // まだ繋いでいない空間は、枠の外(足など)の彩度を落とす
-  const st3 = ents.filter(e => e.stair).map(e => { const t = e.stair, up = e.kind === 'goal'; return { mesh:t.mesh, off:[t.at[0], t.at[1], -LG], rot:t.rot, edge:[t.at[0]+t.dir[0]*1.7, t.at[1]+t.dir[1]*1.7, t.dir[0]/1.8, t.dir[1]/1.8] }; });
+  const st3 = ents.filter(e => e.stair).map(e => { const t = e.stair; return { mesh:t.mesh, off:[t.at[0], t.at[1], -LG], rot:t.rot, edge:stairEdge(t) }; });
   const top3 = [...en('top'), ...rd('top'), ...st3], legs3 = [...en('legs'), ...rd('legs')], bush3 = [...en('bush'), ...rd('bush')];
   const cams3 = ents.flatMap((e, i) => { const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
   const last = lastEnt(), right = cand != null ? ent(cand) : null, w = heroAt(); selSnow = false; poseHero(now, dt);
-  const people = [{ mesh:M.hero, off:[w.x, w.y, 0], rot:[w.fx, w.fy] }];
-  for (const e of ents) { if (e.kind === 'start' || connected(e) || e.slide) continue; let a; if (e === right && e.kind === 'space' && phase === 'play') { a = loopAt(e, now); if (a.snow) { selSnow = true; continue; } } else a = actorAt(e, now); if (a) people.push({ mesh:M.other[walkFrame(a.d, HH, M.other.length)], off:[a.x, a.y, 0], rot:[a.fx, a.fy], edge:a.edge }); }   // ほかの空間の人物は、色なし(灰色)
+  const people = [{ mesh:M.hero, off:[w.x, w.y, w.z || 0], rot:[w.fx, w.fy], edge:w.edge }];
+  for (const e of ents) { if (e.kind === 'start' || connected(e) || e.slide) continue; let a; if (e === right && e.kind === 'space' && phase === 'play') { a = loopAt(e, now); if (a.snow) { selSnow = true; continue; } } else a = actorAt(e, now); if (a) people.push({ mesh:M.other[walkFrame(a.d, HH, M.other.length)], off:[a.x, a.y, a.z || 0], rot:[a.fx, a.fy], edge:a.edge }); }   // ほかの空間の人物は、色なし(灰色)
   const waiting = ents.filter(e => e.kind === 'space' && !connected(e));
   look.frames = waiting.slice(0, 4).map(e => { const r = rectOf(e); return [(r.X0+tx)*dpr, glc.height-(r.Y1+ty)*dpr, (r.X1+tx)*dpr, glc.height-(r.Y0+ty)*dpr]; });   // 枠の中では、色のまま
   const vp = orthoVP(sc, tx, ty, W, H), vpt = [0, 0, glc.width, glc.height], to2 = c => { c.setTransform(dpr,0,0,dpr,0,0); c.translate(tx, ty); };
@@ -223,7 +228,7 @@ try { R = createRenderer(glc);
   Object.assign(THEMES.arch.col, { walk:V.walk, cap:V.side, side:V.side, sideD:mixHex(V.side, V.shade, V.shadeAmount), rail:V.side, railD:mixHex(V.side, V.shade, V.shadeAmount) }); THEMES.arch.ins = V.legIn; THEMES.arch.rh = V.rail.h; THEMES.arch.rt = V.rail.t;
   const an = (-45+V.shadow.angle)*Math.PI/180; SUN[0] = V.shadow.len*Math.cos(an); SUN[1] = V.shadow.len*Math.sin(an); R.setSun();
   setPat(+(q.get('look') || 2));
-  L = buildLevel(stage); N = L.size; R.setLight([0, 0, -2], N*2); M.other = heroWalkFrames(OTHER, HH, 16).map(d => R.mesh(d)); M.grid = R.mesh(gridPlane(.004, [-N, N, -N, N])); ents = makeEnts();
+  L = buildLevel(stage); N = L.size; R.setLight([0, 0, -2], N*2); M.other = heroWalkFrames(OTHER, HH, 16).map(d => R.mesh(d)); M.grid = R.mesh(gridPlane(.004, [-N, N, -N, N])); ents = makeEnts(); walkD = -INTRO;
   if (L.problems.length) { elMsg.textContent = 'このステージは、まだ遊べません:' + L.problems.join(' / '); elMsg.hidden = false; }
   setState(stateOf(L, order), false); prev = performance.now(); requestAnimationFrame(frame);
   // 確かめ用(tools/check):空間の画面上の場所、今の状態。前の見た目の遊べる版と同じ形
