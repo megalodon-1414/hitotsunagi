@@ -4,7 +4,8 @@
 //   const m = R.mesh(Float32Array)            // mesh.js の頂点
 //   R.shadow(list)                            // 影の地図を作り直す。list:[{ mesh, off, rot }]
 //   R.draw(list, { vp, viewport:[x,y,w,h], clear:[r,g,b,a], clip:[x0,x1,y0,y1], fade 範囲の外で白へ溶ける幅, look })   // list:[{ mesh, off, texO, rot }]
-//   look:{ strength [石, 金属] 模様の強さ, texScale [石, 金属] 模様1枚が占めるマス, bump 凹凸の強さ, shadow 影の濃さ, shadowCol [r,g,b], shadowWalk 歩く面に落ちる影の濃さ, soft 影の縁のぼかし, dither 縁を粒でぼかすか, grain 粒のノイズの強さ, grainSize 粒の大きさ(画素), grainDark 暗い所に寄せる度合い }
+//   look:{ strength [石, 金属] 模様の強さ, texScale [石, 金属] 模様1枚が占めるマス, bump 凹凸の強さ, shadow 影の濃さ, shadowCol [r,g,b], shadowWalk 歩く面に落ちる影の濃さ, soft 影の縁のぼかし, dither 縁を粒でぼかすか, grain 粒のノイズの強さ, grainSize 粒の大きさ(画素), grainDark 暗い所に寄せる度合い,
+//          stain { color [r,g,b], low 水際の濃さ, lowH 高さ, top 床の下から垂れる汚しの濃さ, topH 長さ, step かくかくの大きさ, topZ 床の下の高さ } }
 //   R.setSun()                                // paint.js の SUN を書き換えた後に呼ぶ
 // 模様は「場所の座標」から決める(面の向きごとに別の方向から当てる)。式は paint.js の 2D の貼り方と同じなので、2D で描いた足と模様が繋がる。
 import { K } from '../camera-space/base.js';
@@ -14,12 +15,13 @@ import { SUN } from './paint.js';
 const VS = `#version 300 es
 in vec3 aPos; in vec3 aNor; in vec3 aCol; in vec3 aMat;
 uniform mat4 uVP, uLight; uniform vec3 uOff, uTexO; uniform vec2 uRot;
-out vec3 vW, vT, vN, vC, vM; out vec4 vL;
+out vec3 vW, vT, vN, vC, vM, vP; out vec4 vL;
 void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z); vN = vec3(aNor.x*uRot.x-aNor.y*uRot.y, aNor.x*uRot.y+aNor.y*uRot.x, aNor.z);
-  vW = p+uOff; vT = p+uTexO; vC = aCol; vM = aMat; vL = uLight*vec4(vW, 1.); gl_Position = uVP*vec4(vW, 1.); }`;
+  vP = p; vW = p+uOff; vT = p+uTexO; vC = aCol; vM = aMat; vL = uLight*vec4(vW, 1.); gl_Position = uVP*vec4(vW, 1.); }`;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
-in vec3 vW, vT, vN, vC, vM; in vec4 vL; out vec4 o;
+in vec3 vW, vT, vN, vC, vM, vP; in vec4 vL; out vec4 o;
+uniform vec3 uStainCol; uniform float uStainLow, uStainLowH, uStainTop, uStainTopH, uStainStep, uTopZ;
 uniform sampler2D uStone, uStoneN, uMetal; uniform sampler2DShadow uSh;
 uniform float uBump, uShadow, uShadowWalk, uUseClip, uFade, uGrain, uGrainSize, uGrainDark, uDither, uSoft; uniform vec2 uStr, uScl; uniform vec3 uShCol, uSun; uniform vec4 uClip;
 vec2 tri(vec3 a, float sc, out vec3 T, out vec3 B) {                                         // 面の向きごとに、別の方向から模様を当てる(2D の貼り方と同じ式)
@@ -27,13 +29,18 @@ vec2 tri(vec3 a, float sc, out vec3 T, out vec3 B) {                            
   if (a.y > a.z) { T = vec3(1., 0., 0.); B = vec3(0., 0., 1.); return vec2(vT.x/sc-.71, -vT.z/sc); }
   T = vec3(1., 0., 0.); B = vec3(0., -1., 0.); return vec2(vT.x/sc, vT.y/sc); }
 float hash(vec2 p) { p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float steps(float u, float q, float sd) { return floor((hash(vec2(floor(u/(q*5.)), sd))*.5+hash(vec2(floor(u/(q*2.)), sd+3.1))*.32+hash(vec2(floor(u/q), sd+9.7))*.18)*7.)/7.; }   // かくかくした縁の高さ(0〜1)
 void main() { float fade = 0.; vec2 gc = floor(gl_FragCoord.xy/uGrainSize);   // gc:粒のます目(画面に固定)
   if (uUseClip > .5) { float d = max(max(uClip.x-vW.x, vW.x-uClip.y), max(uClip.z-vW.y, vW.y-uClip.w)); if (d > uFade) discard; if (uFade > 0.) fade = smoothstep(0., uFade, d); }   // 映像:範囲の外は切り落とす。少し外までは、色を白へ寄せて溶かす(透けさせない)
   vec3 n = normalize(vN), a = abs(n), col = vC, T, B; float lit = dot(n, uSun);
-  if (vM.z > .5) col *= .82+.24*smoothstep(-.1, .5, lit);                                  // 人物など:光で丸く塗る
+  if (vM.z > 2.5) { o = vec4(mix(col, vec3(1.), fade), 1.); return; }                      // ランプ:自分で光る(影も粒も付けない)
+  if (vM.z > .5 && vM.z < 1.5) col *= .74+.34*smoothstep(-.2, .6, lit);                    // 人物・カメラ:光で丸く塗る
   else if (vM.x > .5) { bool stone = vM.x < 1.5; float st = (stone ? uStr.x : uStr.y)*vM.y; vec2 uv = tri(a, stone ? uScl.x : uScl.y, T, B);
     if (stone) { col *= mix(1., texture(uStone, uv).r, st); vec3 t = texture(uStoneN, uv).xyz*2.-1.; vec3 nn = normalize(T*t.x+B*t.y+n*t.z); col *= 1.+uBump*vM.y*(dot(nn, uSun)-lit); }
-    else col *= mix(1., texture(uMetal, uv).r, st); }
+    else col *= mix(1., texture(uMetal, uv).r, st);
+    if (vM.z > 1.5 && a.z < .7 && uStainStep > 0.) { bool px = a.x > a.y; float su = px ? vP.y : vP.x, sd = (px ? 0. : 40.)+floor((px ? vP.x : vP.y)*8.+.5)*.37, q = uStainStep; vec2 cell = floor(vec2(su, vP.z)/q);   // 汚し(足・桁の側面):水際から上がるものと、床の下から垂れるもの。縁はかくかく、近くに小さな四角が散る
+      float lo = uStainLowH*(.3+.7*steps(su, q, sd+1.)), zc = (cell.y+.5)*q; if (zc < lo || (zc < lo+q*3. && hash(cell+sd+17.) > .9)) col = mix(col, uStainCol, uStainLow);
+      float hi = uStainTopH*(.15+.85*steps(su, q, sd+5.)), dc = uTopZ-zc; if (dc < hi || (dc < hi+q*3. && hash(cell+sd+29.) > .9)) col = mix(col, uStainCol, uStainTop); } }
   if (lit > .01) { vec3 p = vL.xyz*.5+.5; float s = 0.; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += texture(uSh, vec3(p.xy+vec2(float(i), float(j))*uSoft/1024., p.z-.0025-uSoft*.0006));
     s /= 9.; if (uDither > .5) s = step(hash(gc+7.3), s);                                   // 影の縁を、なめらかにではなく粒でぼかす
     bool walk = a.z > .5 && vM.x > .5 && vM.y < .01;                                         // 歩く面(道の上の面)は、影の濃さを別に決める
@@ -84,7 +91,8 @@ export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', 
     draw(list, o) { const [x, y, w, h] = o.viewport, L = o.look; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, y, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y, w, h); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
       gl.clearColor(...(o.clear || [0,0,0,0])); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(main.p); const u = main.u; gl.uniformMatrix4fv(u.uVP, false, o.vp); gl.uniformMatrix4fv(u.uLight, false, light); gl.uniform3fv(u.uSun, sun);
-      gl.uniform2fv(u.uScl, L.texScale); gl.uniform2fv(u.uStr, L.strength); gl.uniform1f(u.uBump, L.bump); gl.uniform1f(u.uSoft, L.soft || 0); gl.uniform1f(u.uFade, o.fade || 0); gl.uniform1f(u.uShadowWalk, L.shadowWalk === undefined ? L.shadow : L.shadowWalk); gl.uniform1f(u.uGrain, L.grain || 0); gl.uniform1f(u.uGrainSize, Math.max(1, L.grainSize || 1)); gl.uniform1f(u.uGrainDark, L.grainDark || 0); gl.uniform1f(u.uDither, L.dither ? 1 : 0); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
+      gl.uniform2fv(u.uScl, L.texScale); gl.uniform2fv(u.uStr, L.strength); gl.uniform1f(u.uBump, L.bump); gl.uniform1f(u.uSoft, L.soft || 0); gl.uniform1f(u.uFade, o.fade || 0); gl.uniform1f(u.uShadowWalk, L.shadowWalk === undefined ? L.shadow : L.shadowWalk); gl.uniform1f(u.uGrain, L.grain || 0); gl.uniform1f(u.uGrainSize, Math.max(1, L.grainSize || 1)); gl.uniform1f(u.uGrainDark, L.grainDark || 0); gl.uniform1f(u.uDither, L.dither ? 1 : 0);
+      const st = L.stain || {}; gl.uniform3fv(u.uStainCol, st.color || [0,0,0]); gl.uniform1f(u.uStainLow, st.low || 0); gl.uniform1f(u.uStainLowH, st.lowH || 0); gl.uniform1f(u.uStainTop, st.top || 0); gl.uniform1f(u.uStainTopH, st.topH || 0); gl.uniform1f(u.uStainStep, st.step || 0); gl.uniform1f(u.uTopZ, st.topZ || 0); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
       gl.uniform1f(u.uUseClip, o.clip ? 1 : 0); if (o.clip) gl.uniform4fv(u.uClip, o.clip);
       for (const [i, name, t] of [[0,'uStone',tex.stone || white],[1,'uStoneN',tex.stoneN || flat],[2,'uMetal',tex.metal || white],[3,'uSh',shTex]]) { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); }
       each(list, main, it => gl.uniform3fv(u.uTexO, it.texO || it.off || [0,0,0])); gl.disable(gl.SCISSOR_TEST); } }; }

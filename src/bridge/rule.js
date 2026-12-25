@@ -6,9 +6,9 @@ export const mod = (a, n) => ((a % n) + n) % n;
 
 // テーマ:空間や道が持つ、橋の形と色(どれも仮)。under 下の形、pw 足の半分の幅、rail 手すりの形、rt・rh 手すりの厚みと高さ(高さは一律)、lamp 街灯の周期(0 はなし)、tex 側面の模様
 export const THEMES = {
-  arch:   { name:'石のアーチ橋', under:'arch', pw:U, crown:U, rail:'solid', rt:U, rh:2*U, lamp:2, tex:'stone',
+  arch:   { name:'石のアーチ橋', under:'arch', pw:U, crown:U, rail:'solid', rt:U/2, rh:1.5*U, lamp:2, tex:'stone',
             col:{ walk:'#f4efe3', cap:'#e9dfca', side:'#cdb999', sideD:'#a8926f', rail:'#d6c4a5', railD:'#b29c79' } },
-  girder: { name:'桁橋', under:'girder', pw:U, gd:2*U, gin:U, rail:'post', rt:U/2, rh:2*U, lamp:0, tex:'concrete',
+  girder: { name:'桁橋', under:'girder', pw:U, gd:2*U, gin:U, rail:'post', rt:U/4, rh:1.5*U, lamp:0, tex:'concrete',
             col:{ walk:'#f2f1ec', cap:'#dfe2e0', side:'#b8c2c1', sideD:'#8c999a', rail:'#c0563c', railD:'#98402b' } },
 };
 const SIDES = ['px','nx','py','ny'], OPP = { px:'nx', nx:'px', py:'ny', ny:'py' };
@@ -28,12 +28,12 @@ export function span(th, period, zb, u) { const c0 = Math.floor((u-.5)/period)*p
   const a = (p1-p0)/2, top = zb-th.crown, b = Math.min(a, top-ZMIN); return { p0, p1, a, m:(p0+p1)/2, b, zs:top-b }; }
 export function soffit(th, period, zb, u) { const s = span(th, period, zb, u); if (u <= s.p0+1e-9 || u >= s.p1-1e-9) return 0;
   return s.zs + s.b*Math.sqrt(Math.max(0, 1-((u-s.m)/s.a)**2)); }
+// アーチの1マス分の下の線。足のあるマスでは、足の上(アーチの付け根の高さ zs)で平らにする。足そのものは、別の箱(pier)として出す
 function profile(th, period, zb, w) { const N = 24, pts = [], pier = mod(w, period) === 0, zs = span(th, period, zb, w+.25).zs;
   for (let i = 0; i <= N; i++) { const u = w+i/N, z = soffit(th, period, zb, u);
-    if (pier && Math.abs(u-(w+.5-th.pw)) < 1e-9) { pts.push([u, zs], [u, 0]); continue; }
-    if (pier && Math.abs(u-(w+.5+th.pw)) < 1e-9) { pts.push([u, 0], [u, zs]); continue; }
+    if (pier && u >= w+.5-th.pw-1e-9 && u <= w+.5+th.pw+1e-9) { pts.push([u, zs]); continue; }
     pts.push([u, i === 0 || i === N ? Math.max(z, soffit(th, period, zb, u+(i ? -1e-6 : 1e-6))) : z]); }
-  return { pts, pier:pier ? { u:w+.5+th.pw, zs } : null }; }
+  return { pts, pier:pier ? { zs } : null, zmin:Math.min(...pts.map(p => p[1])) }; }
 
 const strip = (c, side, a0, a1, rt) => side === 'py' ? { x0:c.x+a0, x1:c.x+a1, y0:c.y+1-rt, y1:c.y+1 } : side === 'ny' ? { x0:c.x+a0, x1:c.x+a1, y0:c.y, y1:c.y+rt }
   : side === 'px' ? { x0:c.x+1-rt, x1:c.x+1, y0:c.y+a0, y1:c.y+a1 } : { x0:c.x, x1:c.x+rt, y0:c.y+a0, y1:c.y+a1 };
@@ -49,7 +49,8 @@ export function build(chunk, opt = {}) { const th = THEMES[chunk.theme], period 
     // 下の形
     if (th.under === 'arch') {
       if (ax === 'c') box('pier', { x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+1 }, 0, zb);   // 角は、塔(水面まで詰まった塊)
-      else { const p = profile(th, period, zb, w); out.push({ kind:'arch', axis:ax, x:c.x, y:c.y, zb, prof:p.pts, pier:p.pier, endHi:!(ax === 'x' ? has(c.x+1, c.y) : has(c.x, c.y+1)), b:{ x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+1, z0:0, z1:zb }, cell:i }); }
+      else { const p = profile(th, period, zb, w); if (p.pier) box('pier', ax === 'x' ? { x0:cx-th.pw, x1:cx+th.pw, y0:c.y, y1:c.y+1 } : { x0:c.x, x1:c.x+1, y0:cy-th.pw, y1:cy+th.pw }, 0, p.pier.zs);
+        out.push({ kind:'arch', axis:ax, x:c.x, y:c.y, zb, prof:p.pts, pier:null, endHi:!(ax === 'x' ? has(c.x+1, c.y) : has(c.x, c.y+1)), b:{ x0:c.x, x1:c.x+1, y0:c.y, y1:c.y+1, z0:p.zmin, z1:zb }, cell:i }); }
     } else { const g = th.gin, z0 = zb-th.gd;
       box('girder', { x0:c.x+g, x1:c.x+1-g, y0:c.y+g, y1:c.y+1-g }, z0, zb);
       for (const k of L) box('girder', k === 'px' ? { x0:c.x+1-g, x1:c.x+1, y0:c.y+g, y1:c.y+1-g } : k === 'nx' ? { x0:c.x, x1:c.x+g, y0:c.y+g, y1:c.y+1-g } : k === 'py' ? { x0:c.x+g, x1:c.x+1-g, y0:c.y+1-g, y1:c.y+1 } : { x0:c.x+g, x1:c.x+1-g, y0:c.y, y1:c.y+g }, z0, zb);
