@@ -3,9 +3,10 @@
 //   R.texture(name, 画像かキャンバス)         // 'stone' 'metal'(明るさだけの模様)、'stoneN'(石の凹凸)
 //   const m = R.mesh(Float32Array)            // mesh.js の頂点
 //   R.shadow(list)                            // 影の地図を作り直す。list:[{ mesh, off, rot }]
+//   list の部品に blend:true, alpha を付けると、奥行きを書かずに透かして描く(格子の面。最後に並べる)
 //   R.draw(list, { vp, viewport:[x,y,w,h], clear:[r,g,b,a], clip:[x0,x1,y0,y1], fade 範囲の外で白へ溶ける幅, look })   // list:[{ mesh, off, texO, rot }]
 //   look:{ strength [石, 金属] 模様の強さ, texScale [石, 金属] 模様1枚が占めるマス, bump 凹凸の強さ, shadow 影の濃さ, shadowCol [r,g,b], shadowWalk 歩く面に落ちる影の濃さ, soft 影の縁のぼかし, dither 縁を粒でぼかすか, grain 粒のノイズの強さ, grainSize 粒の大きさ(画素), grainDark 暗い所に寄せる度合い,
-//          veg { color [r,g,b], amount 量, size 四角の大きさ, alpha 濃さ }(面に貼り付く苔。動かない), bush { alpha 濃さ, time 時刻, amp 揺れ幅 }(面から浮く茂み), cell { mode 1 線・2 角の印・3 市松・4 内側の枠・5 中心の点, strength, color }(歩く面のマスの見せ方), lamp ランプの明るさ(0〜1),
+//          veg { color [r,g,b], amount 量, size 四角の大きさ, alpha 濃さ }(面に貼り付く苔。動かない), bush { alpha 濃さ, time 時刻, amp 揺れ幅 }(面から浮く茂み), grid { stage [x0,x1,y0,y1], color, w 線の幅 }(格子の面), cell { mode 1 線・2 角の印・3 市松・4 内側の枠・5 中心の点, strength, color }(歩く面のマスの見せ方), lamp ランプの明るさ(0〜1),
 //          stain { color [r,g,b], low 水際の濃さ, lowH 高さ, top 床の下から垂れる汚しの濃さ, topH 長さ, step かくかくの大きさ, topZ 床の下の高さ } }
 //   R.setSun()                                // paint.js の SUN を書き換えた後に呼ぶ
 // 模様は「場所の座標」から決める(面の向きごとに別の方向から当てる)。式は paint.js の 2D の貼り方と同じなので、2D で描いた足と模様が繋がる。
@@ -19,13 +20,13 @@ uniform mat4 uVP, uLight; uniform vec3 uOff, uTexO; uniform vec2 uRot; uniform f
 out vec3 vW, vT, vN, vC, vM, vP; out vec4 vL;
 float hs(vec2 p) { p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z);
-  if (aMat.z > 3.5) { float t = floor(uBushTime*(1.5+aMat.y*2.)+aMat.y*7.); p += (vec3(hs(vec2(aMat.y*91., t)), hs(vec2(t, aMat.y*57.)), hs(vec2(aMat.y*33.+t, 4.)))-.5)*uBushAmp; }   // 茂みの四角:1枚ずつ、ときどき少し動く(ざわざわ)
+  if (aMat.z > 3.5 && aMat.z < 4.5) { float t = floor(uBushTime*(1.5+aMat.y*2.)+aMat.y*7.); p += (vec3(hs(vec2(aMat.y*91., t)), hs(vec2(t, aMat.y*57.)), hs(vec2(aMat.y*33.+t, 4.)))-.5)*uBushAmp; }   // 茂みの四角:1枚ずつ、ときどき少し動く(ざわざわ)
   vN = vec3(aNor.x*uRot.x-aNor.y*uRot.y, aNor.x*uRot.y+aNor.y*uRot.x, aNor.z);
   vP = p; vW = p+uOff; vT = p+uTexO; vC = aCol; vM = aMat; vL = uLight*vec4(vW, 1.); gl_Position = uVP*vec4(vW, 1.); }`;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 vW, vT, vN, vC, vM, vP; in vec4 vL; out vec4 o;
-uniform vec3 uVegCol, uCellCol; uniform float uVeg, uVegSize, uVegAlpha, uLamp, uBushAlpha, uCell, uCellStr;
+uniform vec3 uVegCol, uCellCol, uGridCol; uniform vec4 uStage; uniform float uGridW, uAlpha; uniform float uVeg, uVegSize, uVegAlpha, uLamp, uBushAlpha, uCell, uCellStr;
 uniform vec3 uStainCol; uniform float uStainLow, uStainLowH, uStainTop, uStainTopH, uStainStep, uTopZ;
 uniform sampler2D uStone, uStoneN, uMetal; uniform sampler2DShadow uSh;
 uniform float uBump, uShadow, uShadowWalk, uUseClip, uFade, uGrain, uGrainSize, uGrainDark, uDither, uSoft; uniform vec2 uStr, uScl; uniform vec3 uShCol, uSun; uniform vec4 uClip;
@@ -39,6 +40,9 @@ float steps(float u, float q, float sd) { return floor((hash(vec2(floor(u/(q*5.)
 void main() { float fade = 0.; vec2 gc = floor(gl_FragCoord.xy/uGrainSize);   // gc:粒のます目(画面に固定)
   if (uUseClip > .5) { float d = max(max(uClip.x-vW.x, vW.x-uClip.y), max(uClip.z-vW.y, vW.y-uClip.w)); if (d > uFade) discard; if (uFade > 0.) fade = smoothstep(0., uFade, d); }   // 映像:範囲の外は切り落とす。少し外までは、色を白へ寄せて溶かす(透けさせない)
   vec3 n = normalize(vN), a = abs(n), col = vC, T, B; float lit = dot(n, uSun);
+  if (vM.z > 5.5) { if (vW.x < uStage.x-.02 || vW.x > uStage.y+.02 || vW.y < uStage.z-.02 || vW.y > uStage.w+.02) discard; vec2 gf = abs(fract(vW.xy+.5)-.5); float ge = min(gf.x, gf.y), gm = 1.-smoothstep(uGridW, uGridW+fwidth(ge)*1.5, ge);   // 格子の面:マスの境目の線だけを描く
+    if (gm < .02) discard; o = vec4(uGridCol, gm*uAlpha); return; }
+  if (vM.z > 4.5) { o = vec4(mix(col, vec3(1.), fade), 1.); return; }                           // 標識:平らな色
   if (vM.z > 3.5) { if (hash(floor(gl_FragCoord.xy)+vM.y*91.) > uBushAlpha) discard; o = vec4(mix(col*(lit > 0. ? 1. : .72), vec3(1.), fade), 1.); return; }   // 茂みの四角:点々に抜いて、少し透けて見せる
   if (vM.z > 2.5) { o = vec4(mix(col*uLamp, vec3(1.), fade), 1.); return; }                      // ランプ:自分で光る(影も粒も付けない)
   if (vM.z > .5 && vM.z < 1.5) col *= .74+.34*smoothstep(-.2, .6, lit);                    // 人物・カメラ:光で丸く塗る
@@ -103,7 +107,7 @@ export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', 
     setLight, setSun() { setLight(LC, LR); },
     shadow(list) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SH, SH); gl.disable(gl.SCISSOR_TEST); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
       gl.useProgram(depth.p); gl.uniformMatrix4fv(depth.u.uLight, false, light); each(list, depth); gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null); },
-    draw(list, o) { const [x, y, w, h] = o.viewport, L = o.look; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, y, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y, w, h); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+    draw(list, o) { const [x, y, w, h] = o.viewport, L = o.look; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, y, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(x, y, w, h); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);   // 透けるのは格子の面だけ(ほかは不透明)
       gl.clearColor(...(o.clear || [0,0,0,0])); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(main.p); const u = main.u; gl.uniformMatrix4fv(u.uVP, false, o.vp); gl.uniformMatrix4fv(u.uLight, false, light); gl.uniform3fv(u.uSun, sun);
       gl.uniform2fv(u.uScl, L.texScale); gl.uniform2fv(u.uStr, L.strength); gl.uniform1f(u.uBump, L.bump); gl.uniform1f(u.uSoft, L.soft || 0); gl.uniform1f(u.uFade, o.fade || 0); gl.uniform1f(u.uShadowWalk, L.shadowWalk === undefined ? L.shadow : L.shadowWalk); gl.uniform1f(u.uGrain, L.grain || 0); gl.uniform1f(u.uGrainSize, Math.max(1, L.grainSize || 1)); gl.uniform1f(u.uGrainDark, L.grainDark || 0); gl.uniform1f(u.uDither, L.dither ? 1 : 0);
@@ -111,4 +115,5 @@ export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', 
       const st = L.stain || {}; gl.uniform3fv(u.uStainCol, st.color || [0,0,0]); gl.uniform1f(u.uStainLow, st.low || 0); gl.uniform1f(u.uStainLowH, st.lowH || 0); gl.uniform1f(u.uStainTop, st.top || 0); gl.uniform1f(u.uStainTopH, st.topH || 0); gl.uniform1f(u.uStainStep, st.step || 0); gl.uniform1f(u.uTopZ, st.topZ || 0); gl.uniform1f(u.uShadow, L.shadow); gl.uniform3fv(u.uShCol, L.shadowCol);
       gl.uniform1f(u.uUseClip, o.clip ? 1 : 0); if (o.clip) gl.uniform4fv(u.uClip, o.clip);
       for (const [i, name, t] of [[0,'uStone',tex.stone || white],[1,'uStoneN',tex.stoneN || flat],[2,'uMetal',tex.metal || white],[3,'uSh',shTex]]) { gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], i); }
-      each(list, main, it => gl.uniform3fv(u.uTexO, it.texO || it.off || [0,0,0])); gl.disable(gl.SCISSOR_TEST); } }; }
+      const gd = L.grid || {}; gl.uniform4fv(u.uStage, gd.stage || [0,0,0,0]); gl.uniform3fv(u.uGridCol, gd.color || [0,0,0]); gl.uniform1f(u.uGridW, gd.w || .01);
+      each(list, main, it => { gl.uniform3fv(u.uTexO, it.texO || it.off || [0,0,0]); gl.uniform1f(u.uAlpha, it.alpha === undefined ? 1 : it.alpha); gl.depthMask(!it.blend); }); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); } }; }

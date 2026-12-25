@@ -1,6 +1,6 @@
 // 橋の部品(rule.js)から、3D で描くための三角形を作る(画面なし)。
 //   1つの頂点 = 位置3 + 面の向き3 + 色3 + 素材3(模様の種類 0 なし・1 石・2 金属 / 模様の強さ / 塗り方)。合わせて 12 個の数。
-//   塗り方:0 面ごとの決まった色(道・手すり)、2 同じく決まった色で、汚しが付く(足・桁)、1 光で丸く塗る(人物・カメラ)、3 自分で光る(ランプ)、4 茂みの四角(素材の2つ目は、揺れの種)
+//   塗り方:0 面ごとの決まった色(道・手すり)、2 同じく決まった色で、汚しが付く(足・桁)、1 光で丸く塗る(人物・カメラ)、3 自分で光る(ランプ)、4 茂みの四角(素材の2つ目は、揺れの種)、5 影も光も付けない平らな色(標識)、6 格子の面(線の所だけ描く)
 //   面の色は 2D の描き方(paint.js)と同じ決まり:上の面・左下の面・右下の面で、テーマの色を使い分ける。
 import { THEMES, U } from './rule.js';
 import { rng, seedOf } from './detail.js';
@@ -55,6 +55,9 @@ export function meshOf(items, opt = {}) { const out = [], push = (p, n, c, m) =>
     quad(at(u0,c0,zS), at(u0,c0+1,zS), at(u0,c0+1,zb), at(u0,c0,zb), ax ? [-1,0,0] : [0,-1,0], ax ? cy : cx, m); }
   return new Float32Array(out); }
 
+// 格子の面:高さ z の水平な面。線の所だけ描かれる(gl.js)。bounds は [x0, x1, y0, y1]
+export function gridPlane(z, [x0, x1, y0, y1]) { const out = []; for (const [x, y] of [[x0,y0],[x1,y0],[x1,y1],[x0,y0],[x1,y1],[x0,y1]]) out.push(x, y, z, 0, 0, 1, 0, 0, 0, 0, 0, 6); return new Float32Array(out); }
+
 // 茂み:面から少し浮いた、緑の小さな四角の集まり。足・桁・床の側面に、かたまりで付く(手すりには付けない)。場所は部品の位置から決めた乱数で決まる
 //   amount 量, size 四角の大きさ, hex 色。四角は面と平行で、面の縁からはみ出してよい
 export function bushMesh(items, amount, size, hex) { const out = [], base = rgb(hex); if (amount <= 0) return new Float32Array(0);
@@ -94,7 +97,12 @@ export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,
   const k = c.size || 1, pk = 1+(k-1)*.5, X = [1,0,0], Y = [0,1,0], Z = [0,0,1], [bx, by] = c.base, zt = c.top, ya = c.armYaw*Math.PI/180, a = [Math.cos(ya), Math.sin(ya), 0], side = [-a[1], a[0], 0];
   // 柱(八角形)、根元の輪、腕の付け根の輪、頭の輪、黄色い札
   prism(bx, by, 0, zt+.16, .05*pk, 8, '#50565a'); prism(bx, by, 0, .1, .075*pk, 8, '#3d4245'); prism(bx, by, zt-.06, zt+.06, .064*pk, 8, '#3d4245'); prism(bx, by, zt+.16, zt+.2, .06*pk, 8, '#3d4245');
-  obox([bx, by+.058*pk, zt-.55], X, Y, Z, .11*pk, .008, .11*pk, '#f4c21f'); obox([bx, by+.058*pk+.009, zt-.55], X, Y, Z, .075*pk, .002, .012*pk, '#2b2a27');
+  // 丸い標識(目の印)。手前(見る人の側)を向く。影も光も付けない平らな色
+  { const n = [Math.SQRT1_2, Math.SQRT1_2, 0], rt = [Math.SQRT1_2, -Math.SQRT1_2, 0], R0 = .13*pk, ct = add([bx, by, zt-.52], n, .05*pk+.014), FLAT = [0,0,5];
+    const fan = (pts, lift, hex) => { const col = rgb(hex), c0 = add(ct, n, lift), P2 = p => add(add(c0, rt, p[0]), Z, p[1]); for (let i = 0; i < pts.length; i++) tri([c0, P2(pts[i]), P2(pts[(i+1)%pts.length])], n, col, FLAT); };
+    const circ = (r, cx = 0, cy = 0, m = 20) => Array.from({ length:m }, (_, i) => [cx+Math.cos(i/m*6.2832)*r, cy+Math.sin(i/m*6.2832)*r]), lens = (a2, h) => [...Array.from({ length:11 }, (_, i) => { const x = -a2+2*a2*i/10; return [x, h*(1-(x/a2)**2)]; }), ...Array.from({ length:9 }, (_, i) => { const x = a2-2*a2*(i+1)/10; return [x, -h*(1-(x/a2)**2)]; })];
+    obox(add([bx, by, zt-.52], n, .05*pk+.005), n, rt, Z, .008, .03*pk, .03*pk, '#3d4245');
+    fan(circ(R0), 0, '#22252a'); fan(circ(R0*.88), .002, '#f7f4ec'); fan(lens(R0*.7, R0*.36), .004, '#22252a'); fan(lens(R0*.62, R0*.29), .006, '#f7f4ec'); fan(circ(R0*.27), .008, '#22252a'); fan(circ(R0*.19), .01, '#f7f4ec'); fan(circ(R0*.15), .012, '#22252a'); fan(circ(R0*.05, R0*.06, R0*.06, 10), .014, '#f7f4ec'); }
   // 腕(横に張り出す)と、斜めの支え
   const E0 = add([bx, by, zt], a, c.armLen); obox(add([bx, by, zt], a, c.armLen/2), a, side, Z, c.armLen/2+.02, .024*pk, .024*pk, '#5b6064');
   const br0 = [bx, by, zt-.22], br1 = add([bx, by, zt-.02], a, c.armLen*.55), bd = nm([br1[0]-br0[0], br1[1]-br0[1], br1[2]-br0[2]]), bl = Math.hypot(br1[0]-br0[0], br1[1]-br0[1], br1[2]-br0[2]); obox(add(br0, bd, bl/2), bd, side, nm(cr(bd, side)), bl/2, .012*pk, .012*pk, '#5b6064');
