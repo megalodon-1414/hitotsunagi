@@ -18,6 +18,7 @@ const PAGES = [
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
+  { name: 'play3d', file: 'play3d/index.html', play: 'play', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
   { name: 'bridge-3d', file: 'prototypes/bridge-3d/index.html', play: 'look3d', seconds: 2 },
   { name: 'bridge-set', file: 'prototypes/bridge-look/set.html', play: 'none', seconds: 2 },
@@ -67,7 +68,7 @@ const PLAYERS = {
     await want('遊べる状態で始まる', st => st.problems.length === 0 && st.phase === 'play' && st.cand === null);
     await shot('start');
     await tap(1); await want('空間を押すと、右の枠の候補になる', st => st.cand === 1);
-    await page.click('#go'); await want('向きの合わない映像は繋がらない', st => st.phase === 'fail' && st.order.length === 0);
+    await page.click('#go'); await want('向きの合わない映像は繋がらない', st => (st.phase === 'fail' || st.fails > 0) && st.order.length === 0);   // fails:繋がらなかった回数(新しい見た目の版。揺れが短く、確かめる前に終わることがある)
     await page.waitForFunction(() => window.__play.state().phase === 'play');
     await tap(0); await page.click('#go'); await want('1つ目が繋がる', st => st.order.join() === '0' && st.cand === null);
     await page.waitForTimeout(900); await shot('one');

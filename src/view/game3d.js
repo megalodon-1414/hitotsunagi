@@ -1,0 +1,156 @@
+// 新しい見た目(橋の形・3D)の遊べる版。上に箱庭、下に映像の枠2つ(左:最後に繋いだ映像、右:次に繋ぐ候補)、「繋げる」「巻き戻し」(0049)。
+// ・決まりの計算は src/rules、ステージを遊べる形に直すのは level.js(どちらも画面なし。前の見た目の遊べる版 game.js と同じ物を使う)。ここは描くことと、操作だけ
+// ・形は src/bridge(橋の形の決まり、立体、描画)。見た目の値は、実験ページ prototypes/bridge-3d でユーザーが決めた設定の写し(下の V)
+// ・箱庭の場所は見た目の場所。歩く面を高さ 0 に置き、足は下へ伸ばして地の色に溶かす。六角形の外は見せない。映像は、同じ立体をカメラの位置から遠近つきで撮る
+// ・まだ無いこと:繋がるとき・繋がらないとき・クリアの演出の作り込み、カメラごとの置き場所、高さのあるステージ
+import { K } from '../camera-space/base.js';
+import { THEMES, build } from '../bridge/rule.js';
+import { makeTextures, rawTex } from '../bridge/texture.js';
+import { SUN } from '../bridge/paint.js';
+import { meshOf, heroMesh, droneMesh, doorItems, bushMesh, gridPlane, isTop } from '../bridge/mesh.js';
+import { createRenderer, orthoVP, perspVP } from '../bridge/gl.js';
+import { buildLevel, stateOf } from './level.js';
+
+const V = { walk:'#ffffff', side:'#ecaf99', shade:'#00171a', shadeAmount:.5, strength:.5, texScale:1.5, bushAmount:1, bump:.35, bg:'#e2e5ff', rail:{ h:.1875, t:.0625 }, legIn:.0625, period:2, chip:1,
+  shadow:{ color:'#006e73', alpha:.46, walk:.2, len:.76, angle:11, soft:2.3 }, grain:.08, grainDark:.2, screenStr:.4,
+  stain:{ color:'#5f7f86', low:.45, lowH:.7, top:.3, topH:.8, step:.0625 }, veg:{ color:'#6f9a4c', amount:.3, size:.045, alpha:.6 }, bush:{ color:'#5f9440', size:.07, alpha:.8, speed:1, amp:.012 },
+  cell:{ mode:6, strength:.5, color:'#8a8f96', len:.34 }, grid:{ mode:1, alpha:.2, len:.09, color:'#6f7890', w:.001 }, leg:[.5, 2.5, .9],
+  frame:{ color:'#e0412f', w:1.5, pad:.04, h:.45, grey:.85, fan:.4 }, cam:{ color:'#ffc21a', size:1.4 }, video:{ fov:52, fade:.9, lift:.45 }, quality:2 };
+const SLIDE = 520, WALK = 1.1, PAUSE = 1.1, FAST = 3.2, FAIL = 700, LG = 14;   // 空間が動く時間(ミリ秒)、歩く速さ(マス/秒)、道の端で待つ秒、クリアの通し歩きの速さの倍率、繋がらないときに揺れる時間、足の長さ
+const $ = id => document.getElementById(id), bx = $('box'), g = bx.getContext('2d'), cvL = $('camL'), cvR = $('camR'), bGo = $('go'), bUndo = $('undo'), elDone = $('done'), elMsg = $('msg');
+const rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)/255), mixHex = (a, b, t) => '#'+[1,3,5].map(i => Math.round(parseInt(a.slice(i, i+2), 16)*(1-t)+parseInt(b.slice(i, i+2), 16)*t).toString(16).padStart(2, '0')).join('');
+const DV = { px:[1,0], nx:[-1,0], py:[0,1], ny:[0,-1] }, nameOf = v => v[0] > 0 ? 'px' : v[0] < 0 ? 'nx' : v[1] > 0 ? 'py' : 'ny', OPP = { px:'nx', nx:'px', py:'ny', ny:'py' }, HVEC = { R:[0,-1], L:[-1,0], r:[1,0], l:[0,1] };
+const far = l => ['nx', 'ny'].includes(OPP[l]) ? OPP[l] : l === 'nx' ? 'ny' : 'nx';   // 扉は、道の出る辺の向かい。それが手前の辺なら、奥の別の辺(仮)
+const tex = makeTextures(), glc = document.createElement('canvas'); let R = null;
+let L = null, N = 6, order = [], st = null, cand = null, phase = 'play', phaseT0 = 0, ents = [], roads = [], pool = [], walk = null, walkD = 0, prev = 0, shKey = null, M = {}, fails = 0;
+
+// ---- 立体 ----
+const tag = (items, seed = 0) => items.map(it => ({ ...it, theme:'arch', seed }));
+function part(items, extra = [], old = {}) { const o = { chips:V.chip };
+  return { top:R.mesh(meshOf([...items.filter(isTop), ...extra], o), old.top), legs:R.mesh(meshOf(items.filter(it => !isTop(it)), o), old.legs), bush:R.mesh(bushMesh(items, V.bushAmount, V.bush.size, V.bush.color), old.bush) }; }
+const inHex = (a, b) => Math.abs(a) < N && Math.abs(b) < N && Math.abs(a-b) < N;
+function makeEnt(key, kind, cell, inH, outH, items, extra, also = []) { const e = { key, kind, ref:cell.slice(), pos:cell.slice(), slide:null, inH, outH, m:part(items, extra) };
+  // カメラ(浮かぶ球):空間の手前の角から、もう1つ手前の交点。低く浮き、プロペラは下。箱庭の外に出るときは、横の交点か、奥の角の上(仮。カメラごとの置き場所は、後でステージのデータに持たせる)
+  const d = [[2, 2, .2, 'down'], [2, -1, .9, 'up'], [-1, 2, .9, 'up'], [0, 0, 1.3, 'up']].find(k => [cell, ...also].every(c => inHex(c[0]+k[0], c[1]+k[1]))) || [0, 0, 1.3, 'up'];
+  const info = droneMesh({ color:V.cam.color, size:V.cam.size, base:[cell[0]+d[0], cell[1]+d[1]], z:LG+d[2], target:[cell[0]+.5, cell[1]+.5, LG+.2], prop:d[3] });
+  e.cam = { info, body:R.mesh(info.data), prop:R.mesh(info.prop) }; return e; }
+function makeEnts() { const T = L.derived, cellsOf = c => [{ x:c[0], y:c[1] }], out = [];
+  const sh = T.start.h || [0,-1], sl = nameOf(sh), sc = L.start.cell;
+  out.push(makeEnt('start', 'start', sc, null, sh, tag(build({ theme:'arch', H:LG, cells:cellsOf(sc), links:[sl] }, { period:1 })), doorItems({ x:sc[0], y:sc[1], side:far(sl), H:LG, crown:false, leaf:['#6c7fa8', '#566a94', '#3f4f73'] }).map(it => ({ ...it, seed:0 }))));
+  for (const sp of L.spaces) { if (!sp.opt) continue; const t = T.types[sp.id], links = [nameOf([-t.inH[0], -t.inH[1]]), nameOf(t.outH)];
+    out.push(makeEnt(sp.id, 'space', sp.init, t.inH, t.outH, tag(build({ theme:'arch', H:LG, cells:cellsOf(sp.init), links }, { period:1 }), 1.7+sp.id*2.1), [], [sp.home])); }
+  const gh = HVEC[L.goal.opt.din] || [0,-1], gl = nameOf([-gh[0], -gh[1]]), gc = L.goal.cell, gz = LG-.16;   // ゴールは浮かぶ:足の代わりに、下へ不ぞろいに欠けた岩(仮)
+  const rock = [[.02,.98,.02,.98,0,.2],[.08,.56,.1,.62,.2,.72],[.5,.94,.36,.92,.2,.48],[.3,.72,.56,.95,.2,.6],[.36,.6,.28,.56,.72,1.12],[.62,.86,.08,.4,.2,.4],[.14,.34,.66,.9,.2,.36]].map(([u0, u1, v0, v1, d0, d1]) => ({ kind:'box', part:'pier', b:{ x0:gc[0]+u0, x1:gc[0]+u1, y0:gc[1]+v0, y1:gc[1]+v1, z0:gz-d1, z1:gz-d0 } }));
+  out.push(makeEnt('goal', 'goal', gc, gh, null, [...tag(build({ theme:'arch', H:LG, cells:cellsOf(gc), links:[gl] }, { period:1 })).filter(isTop), ...tag(rock, 3.3)], doorItems({ x:gc[0], y:gc[1], side:far(gl), H:LG, crown:true }).map(it => ({ ...it, seed:0 }))));
+  return out; }
+const ent = key => ents.find(e => e.key === key), lastEnt = () => order.length ? ent(order[order.length-1]) : ent('start');
+const connected = e => e.kind === 'start' || (e.kind === 'space' && order.includes(e.key)) || (e.kind === 'goal' && (phase === 'clear' || phase === 'done'));
+
+// 道:状態の道のマスを、まっすぐな続きごとにまとめて、橋にする。まだ繋いでいない空間から延びる道は、箱庭の端の1マス外まで作る(枠の外へ続いて見える)。自分の列の先の1マスは、先へ溶かす(0051)
+function buildRoads() { const runs = []; let cur = null;
+  for (const c of st.roads) { const p = cur && cur.cells[cur.cells.length-1];
+    if (!cur || cur.own !== c.own || cur.v[0] !== c.v[0] || cur.v[1] !== c.v[1] || Math.abs(p.x-c.x)+Math.abs(p.y-c.y) !== 1) { cur = { own:c.own, v:c.v, cells:[], fade:false }; runs.push(cur); }
+    cur.cells.push(c); if (c.fade) cur.fade = true; }
+  roads = runs.map((r, i) => { const cells = r.cells.map(c => ({ x:c.x, y:c.y })), last = cells[cells.length-1], mine = r.own === 'hero'; let edge = null;
+    if (r.fade && mine) edge = [r.v[0] > 0 ? last.x : r.v[0] < 0 ? last.x+1 : 0, r.v[1] > 0 ? last.y : r.v[1] < 0 ? last.y+1 : 0, r.v[0], r.v[1]];
+    else if (r.fade) cells.push({ x:last.x+r.v[0], y:last.y+r.v[1] });
+    pool[i] = part(tag(build({ theme:'arch', H:LG, cells, axis:r.v[0] ? 'x' : 'y' }, { period:V.period })), [], pool[i]); return { m:pool[i], grey:!mine, edge }; }); }
+
+// ---- 状態 ----
+function setState(ns, animate) { st = ns; const now = performance.now();
+  for (const e of ents) if (e.kind === 'space') { const to = st.places[e.key]; if (to[0] !== e.pos[0] || to[1] !== e.pos[1]) { if (animate) e.slide = { t0:now, from:e.pos.slice(), to:to.slice() }; else { e.pos = to.slice(); e.slide = null; } } }
+  buildRoads(); buildWalk(); shKey = null; ui(); }
+function ui() { const playing = phase === 'play' || phase === 'fail'; $('ui').hidden = phase === 'done'; elDone.hidden = phase !== 'done';
+  bGo.disabled = phase !== 'play' || cand == null; bUndo.disabled = phase !== 'play' || !order.length;
+  cvL.parentElement.className = 'cam' + (phase === 'fail' ? ' shake' : ''); cvR.parentElement.className = 'cam' + (phase === 'fail' ? ' shake' : !playing ? ' off' : cand == null ? ' empty' : ''); }
+function select(key) { if (phase !== 'play' || key === 'start' || key === 'goal' || order.includes(key)) return; cand = cand === key ? null : key; if (cand == null && st.goal) cand = 'goal'; ui(); }
+function connect() { if (phase !== 'play' || cand == null) return;
+  if (cand === 'goal') { if (!st.goal) return; phase = 'clear'; setState(stateOf(L, order, true), true); return; }
+  const ns = stateOf(L, [...order, cand]); if (!ns.ok) { phase = 'fail'; fails++; phaseT0 = performance.now(); ui(); return; }
+  order.push(cand); cand = ns.goal ? 'goal' : null; setState(ns, true); }
+function undo() { if (phase !== 'play' || !order.length) return; order.pop(); const ns = stateOf(L, order); cand = ns.goal ? 'goal' : null; walkD = 0; setState(ns, true); }
+function again() { order = []; cand = null; phase = 'play'; walkD = 0; setState(stateOf(L, order), false); }
+
+// ---- 人物の道筋(スタート → 繋いだ空間と道 → 道の端。クリアのときはゴールまで) ----
+function buildWalk() { const pts = [[L.start.cell[0]+.5, L.start.cell[1]+.5]], push = p => { const q = pts[pts.length-1]; if (Math.hypot(p[0]-q[0], p[1]-q[1]) > 1e-6) pts.push(p); };
+  for (const leg of st.legs) leg.pts.forEach(push); if (phase === 'clear' || phase === 'done') push([L.goal.cell[0]+.5, L.goal.cell[1]+.5]);
+  const segs = []; let d = 0; for (let i = 1; i < pts.length; i++) { const a = pts[i-1], b = pts[i], len = Math.hypot(b[0]-a[0], b[1]-a[1]); segs.push({ a, d, len, dir:[(b[0]-a[0])/len, (b[1]-a[1])/len] }); d += len; }
+  walk = { segs, total:d, first:pts[0] }; }
+function heroAt() { const d = Math.min(walkD, walk.total); if (!walk.segs.length) return { x:walk.first[0], y:walk.first[1], fx:1, fy:0 };
+  let s = walk.segs[walk.segs.length-1]; for (const q of walk.segs) if (d <= q.d+q.len) { s = q; break; } const k = Math.min(s.len, d-s.d); return { x:s.a[0]+s.dir[0]*k, y:s.a[1]+s.dir[1]*k, fx:s.dir[0], fy:s.dir[1] }; }
+// まだ繋いでいない空間には、その映像の人物がいる:入口の辺から出口の辺へ歩き、少し間を置いて繰り返す。ゴールは、入口から真ん中まで
+function actorAt(e, now) { const c = [e.pos[0]+.5, e.pos[1]+.5], T = 1/WALK+.7, u = (now/1000+(e.kind === 'space' ? e.key*.37 : .2)) % T * WALK; if (u > 1) return null;
+  const h = u < .5 || !e.outH ? e.inH : e.outH, k = u-.5; if (!e.outH && u > .5) return { x:c[0], y:c[1], fx:h[0], fy:h[1] }; return { x:c[0]+h[0]*k, y:c[1]+h[1]*k, fx:h[0], fy:h[1] }; }
+
+// ---- 毎コマ ----
+function size(c, sq) { const dpr = Math.min(devicePixelRatio || 1, V.quality), W = c.clientWidth, H = sq ? W : c.clientHeight; if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); } return [dpr, W, H]; }
+function grain(c, ctx) { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = V.screenStr; ctx.fillStyle = ctx.createPattern(tex.laid.light, 'repeat'); ctx.fillRect(0, 0, c.width, c.height); ctx.restore(); }
+function tick(now, dt) {
+  for (const e of ents) if (e.slide) { const k = Math.min(1, (now-e.slide.t0)/SLIDE), q = k*k*(3-2*k); e.pos = [e.slide.from[0]+(e.slide.to[0]-e.slide.from[0])*q, e.slide.from[1]+(e.slide.to[1]-e.slide.from[1])*q]; if (k >= 1) { e.pos = e.slide.to; e.slide = null; } }
+  const clear = phase === 'clear'; walkD += dt*WALK*(clear ? FAST : 1);
+  if (clear && walkD >= walk.total) { phase = 'done'; ui(); } else if (phase === 'play' && walkD > walk.total+PAUSE*WALK) walkD = 0;
+  if (phase === 'fail' && now-phaseT0 > FAIL) { phase = 'play'; ui(); } }
+let geo = { sc:20, tx:0, ty:0 };
+const P2 = (x, y, z) => [(x-y)*K*geo.sc, ((x+y)/2-z)*geo.sc];
+function rectOf(e) { const pts = [], pad = V.frame.pad*geo.sc; for (const x of [e.pos[0], e.pos[0]+1]) for (const y of [e.pos[1], e.pos[1]+1]) for (const z of [0, V.frame.h]) pts.push(P2(x, y, z));
+  return { X0:Math.min(...pts.map(p => p[0]))-pad, X1:Math.max(...pts.map(p => p[0]))+pad, Y0:Math.min(...pts.map(p => p[1]))-pad, Y1:Math.max(...pts.map(p => p[1]))+pad }; }
+const eyeOf = e => [e.cam.info.eye[0]+e.pos[0]-e.ref[0], e.cam.info.eye[1]+e.pos[1]-e.ref[1], e.cam.info.eye[2]-LG];
+function frame(now) { const dt = Math.min(.1, (now-prev)/1000); prev = now; tick(now, dt);
+  const [dpr, W, H] = size(bx), sc = Math.min((W-8)/(2*N*K), (H-8)/(2*N)), tx = W/2, ty = H/2; geo = { sc, tx, ty };
+  if (glc.width !== bx.width || glc.height !== bx.height) { glc.width = bx.width; glc.height = bx.height; }
+  const look = { strength:[V.strength, V.strength], texScale:[V.texScale, V.texScale], bump:V.bump, shadow:V.shadow.alpha, shadowCol:rgb(V.shadow.color), shadowWalk:V.shadow.walk, soft:V.shadow.soft, dither:false, grain:V.grain, grainSize:dpr, grainDark:V.grainDark,
+    veg:{ color:rgb(V.veg.color), amount:V.veg.amount, size:V.veg.size, alpha:V.veg.alpha }, bush:{ alpha:V.bush.alpha, time:now/1000*V.bush.speed, amp:V.bush.amp }, cell:{ mode:V.cell.mode, strength:V.cell.strength, color:rgb(V.cell.color), len:V.cell.len },
+    grid:{ stage:[-N, N, -N, N], hex:N, mode:V.grid.mode, len:V.grid.len, color:rgb(V.grid.color), w:V.grid.w }, bg:rgb(V.bg), leg:V.leg, lamp:now % 1700 < 1350 ? 1 : .3, stain:{ color:rgb(V.stain.color), low:V.stain.low, lowH:V.stain.lowH, top:V.stain.top, topH:V.stain.topH, step:V.stain.step, topZ:LG-.16 } };
+  const Z = [0, 0, -LG], offs = ents.map(e => [e.pos[0]-e.ref[0], e.pos[1]-e.ref[1], -LG]), rd = k => roads.map(r => ({ mesh:r.m[k], off:Z, texO:Z, edge:r.edge, grey:r.grey ? V.frame.grey : 0 }));
+  const top3 = [...ents.map((e, i) => ({ mesh:e.m.top, off:offs[i], texO:offs[i] })), ...rd('top')], legs3 = [...ents.map((e, i) => ({ mesh:e.m.legs, off:offs[i], texO:offs[i] })), ...rd('legs')], bush3 = [...ents.map((e, i) => ({ mesh:e.m.bush, off:offs[i] })), ...rd('bush')];
+  const cams3 = ents.flatMap((e, i) => { const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
+  const w = heroAt(), people = [{ mesh:M.hero, off:[w.x, w.y, 0], rot:[w.fx, w.fy] }, ...ents.filter(e => e.kind !== 'start' && !connected(e) && !e.slide).map(e => actorAt(e, now)).filter(Boolean).map(a => ({ mesh:M.hero, off:[a.x, a.y, 0], rot:[a.fx, a.fy] }))];
+  const key = [roads.length, st.order.join(), phase === 'clear' || phase === 'done', ...ents.map(e => e.pos.join())].join('|'); if (key !== shKey) { R.shadow([...top3, ...legs3, ...cams3]); shKey = key; }   // 影の地図は、物が動いたときだけ作り直す
+  const waiting = ents.filter(e => e.kind === 'space' && !connected(e));
+  look.frames = waiting.slice(0, 4).map(e => { const r = rectOf(e); return [(r.X0+tx)*dpr, glc.height-(r.Y1+ty)*dpr, (r.X1+tx)*dpr, glc.height-(r.Y0+ty)*dpr]; });   // 枠の中では、延びる道も色のまま
+  const vp = orthoVP(sc, tx, ty, W, H), vpt = [0, 0, glc.width, glc.height];
+  R.draw([...top3, ...legs3, ...bush3, ...cams3, { mesh:M.grid, off:[0,0,0], blend:true, alpha:V.grid.alpha }], { vp, viewport:vpt, look }); R.draw(people, { vp, viewport:vpt, look, keep:true });   // 人物は、ほかの物の上から描く
+  // 箱庭は六角形。その外は見せない
+  const to2 = () => { g.setTransform(dpr,0,0,dpr,0,0); g.translate(tx, ty); }, hx = [[-N,-N],[0,-N],[N,0],[N,N],[0,N],[-N,0]].map(([a, b]) => P2(a, b, 0)), path = () => { g.beginPath(); hx.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); };
+  g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle = '#e9e4d8'; g.fillRect(0, 0, W, H); to2(); g.save(); path(); g.fillStyle = V.bg; g.fill(); g.clip(); g.setTransform(1,0,0,1,0,0); g.drawImage(glc, 0, 0); to2(); marks(); g.restore(); to2(); path(); g.strokeStyle = '#2b2a27'; g.lineWidth = 1.5; g.stroke(); grain(bx, g);
+  // 映像
+  const last = lastEnt(), right = cand != null ? ent(cand) : null, col = o => ({ ...o, grey:0 }), all = [...top3.map(col), ...legs3.map(col), ...bush3.map(col), ...people];
+  const video = (cv, e) => { const [d2, w2] = size(cv, true), c = cv.getContext('2d'); c.setTransform(1,0,0,1,0,0); if (!e) { c.fillStyle = '#ded8ca'; c.fillRect(0, 0, cv.width, cv.height); return; }
+    const eye = eyeOf(e), dir = e.cam.info.dir; eye[2] += V.video.lift;   // 映像は、カメラのレンズの位置と向きから撮る。マスの外は白へ溶ける
+    R.draw(all, { vp:perspVP(eye, [eye[0]+dir[0], eye[1]+dir[1], eye[2]+dir[2]], V.video.fov, 1, .1, 60, true), viewport:[0, 0, cv.width, cv.height], clear:[1,1,1,1], clip:[e.pos[0], e.pos[0]+1, e.pos[1], e.pos[1]+1], fade:V.video.fade, look:{ ...look, bg:[1,1,1], frames:[] } });
+    c.drawImage(glc, 0, glc.height-cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height); grain(cv, c); };
+  if (phase === 'clear' || phase === 'done') { const here = ents.find(e => w.x >= e.pos[0] && w.x <= e.pos[0]+1 && w.y >= e.pos[1] && w.y <= e.pos[1]+1); if (here) frame.follow = here; video(cvL, frame.follow || last); video(cvR, null); }   // 通しで歩く人物を、その場所のカメラが映す
+  else { video(cvL, last); video(cvR, right); }
+  requestAnimationFrame(frame); }
+// 枠(画面の上に平らに描く):左の映像の空間は実線、右の候補は点線、まだ繋いでいない空間は細い線。レンズから出る光が、枠の幅まで開く
+function marks() { const F = V.frame, rgbv = [1,3,5].map(i => parseInt(F.color.slice(i, i+2), 16)).join(','); if (phase === 'done') return;
+  const last = lastEnt(), right = cand != null ? ent(cand) : null;
+  for (const e of ents) { const on = e === last || e === right; if (!on && connected(e)) continue; const { X0, X1, Y0, Y1 } = rectOf(e), eye = P2(...eyeOf(e));
+    g.save(); g.globalAlpha = on ? 1 : .5;
+    { const out = eye[0] < X0 || eye[0] > X1 || eye[1] < Y0 || eye[1] > Y1, cx = (X0+X1)/2-eye[0], cy = (Y0+Y1)/2-eye[1]; let pa, pb;
+      if (out) { const cs = [[X0,Y0],[X1,Y0],[X1,Y1],[X0,Y1]].map(p => ({ p, a:Math.atan2(cx*(p[1]-eye[1])-cy*(p[0]-eye[0]), cx*(p[0]-eye[0])+cy*(p[1]-eye[1])) })).sort((u, v) => u.a-v.a); pa = cs[0].p; pb = cs[3].p; } else { pa = [X0, Y0]; pb = [X1, Y0]; }
+      const gr = g.createLinearGradient(eye[0], eye[1], (pa[0]+pb[0])/2, (pa[1]+pb[1])/2); gr.addColorStop(0, `rgba(${rgbv},${F.fan})`); gr.addColorStop(1, `rgba(${rgbv},${F.fan*.15})`); g.fillStyle = gr; g.beginPath(); g.moveTo(...eye); g.lineTo(...pa); g.lineTo(...pb); g.closePath(); g.fill(); }
+    g.strokeStyle = g.fillStyle = F.color; const lw = F.w*(on ? 1.5 : .7); g.lineWidth = lw; g.setLineDash(e === right ? [6, 4] : []); g.strokeRect(X0, Y0, X1-X0, Y1-Y0); g.setLineDash([]);
+    if (e === last) { const t = Math.max(3, (X1-X0)*.07), L2 = Math.max(6, (X1-X0)*.17); for (const [cx, cy, sx, sy] of [[X0,Y0,1,1],[X1,Y1,-1,-1]]) { g.lineWidth = lw*2; g.beginPath(); g.moveTo(cx+sx*L2, cy); g.lineTo(cx, cy); g.lineTo(cx, cy+sy*L2); g.stroke(); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx+sx*t, cy); g.lineTo(cx, cy+sy*t); g.closePath(); g.fill(); } }
+    g.restore(); } }
+
+// ---- 操作 ----
+bx.addEventListener('pointerdown', ev => { if (!L) return; const r = bx.getBoundingClientRect(), x = ev.clientX-r.left-geo.tx, y = ev.clientY-r.top-geo.ty;
+  const hit = ents.filter(e => e.kind === 'space' && !order.includes(e.key)).find(e => { const q = rectOf(e), c = P2(...eyeOf(e)); return (x > q.X0-6 && x < q.X1+6 && y > q.Y0-6 && y < q.Y1+6) || Math.hypot(x-c[0], y-c[1]) < 22; });   // 空間か、そのカメラを押す
+  if (hit) select(hit.key); });
+bGo.addEventListener('click', connect); bUndo.addEventListener('click', undo); $('again').addEventListener('click', again);
+
+// ---- 始める ----
+const img = src => new Promise((ok, ng) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ng(new Error('読み込めない:'+src)); im.src = new URL('../../assets/tex/'+src, import.meta.url); });
+const q = new URLSearchParams(location.search), stageNo = (q.get('stage') || '1').padStart(2, '0');
+try { R = createRenderer(glc);
+  const [stage, ao, nrm, metal] = await Promise.all([fetch(new URL(`../data/stages/${stageNo}.json`, import.meta.url)).then(r => r.json()), img('paving-ao.jpg'), img('paving-normal.jpg'), img('metal-mix.jpg')]);
+  R.texture('stone', rawTex(ao).light); R.texture('stoneN', nrm); R.texture('metal', rawTex(metal).light);
+  Object.assign(THEMES.arch.col, { walk:V.walk, cap:V.side, side:V.side, sideD:mixHex(V.side, V.shade, V.shadeAmount), rail:V.side, railD:mixHex(V.side, V.shade, V.shadeAmount) }); THEMES.arch.ins = V.legIn; THEMES.arch.rh = V.rail.h; THEMES.arch.rt = V.rail.t;
+  const an = (-45+V.shadow.angle)*Math.PI/180; SUN[0] = V.shadow.len*Math.cos(an); SUN[1] = V.shadow.len*Math.sin(an); R.setSun();
+  L = buildLevel(stage); N = L.size; R.setLight([0, 0, -2], N*2); M.hero = R.mesh(heroMesh()); M.grid = R.mesh(gridPlane(.004, [-N, N, -N, N])); ents = makeEnts();
+  if (L.problems.length) { elMsg.textContent = 'このステージは、まだ遊べません:' + L.problems.join(' / '); elMsg.hidden = false; }
+  setState(stateOf(L, order), false); prev = performance.now(); requestAnimationFrame(frame);
+  // 確かめ用(tools/check):空間の画面上の場所、今の状態。前の見た目の遊べる版と同じ形
+  window.__play = { ready:true, at:key => { const r = bx.getBoundingClientRect(), b = rectOf(ent(key)); return [r.left+geo.tx+(b.X0+b.X1)/2, r.top+geo.ty+(b.Y0+b.Y1)/2]; }, state:() => ({ order:order.slice(), cand, phase, fails, goal:st.goal, problems:L.problems }), select, connect, undo };
+} catch (e) { elMsg.textContent = 'この端末では表示できません:' + e.message; elMsg.hidden = false; console.error('新しい見た目の遊べる版:', e.message); }
