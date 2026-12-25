@@ -73,7 +73,7 @@ export function bushMesh(items, amount, size, hex) { const out = [], base = rgb(
   return new Float32Array(out); }
 
 // 人物(仮の形):胴・頭・手・目。前は +x。足元が原点。光で丸く塗る
-export function heroMesh(ps = .6) { const out = [], body = rgb('#e8702a'), eye = [.1,.1,.1], k = ps/.6;
+export function heroMesh(ps = .6, color = '#e8702a') { const out = [], body = rgb(color), eye = [.1,.1,.1], k = ps/.6;
   const ball = (cx, cy, cz, rx, ry, rz, col, nu = 12, nv = 8) => { const pt = (i, j) => { const a = i/nu*Math.PI*2, b = j/nv*Math.PI, n = [Math.sin(b)*Math.cos(a), Math.sin(b)*Math.sin(a), Math.cos(b)]; return [[cx+n[0]*rx, cy+n[1]*ry, cz+n[2]*rz], n]; };
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) for (const [a, b] of [[i,j],[i+1,j],[i+1,j+1],[i,j],[i+1,j+1],[i,j+1]]) { const [p, n] = pt(a, b); out.push(p[0]*k, p[1]*k, p[2]*k, n[0], n[1], n[2], col[0], col[1], col[2], 0, 0, 1); } };
   ball(0, 0, .2, .125, .125, .18, body); ball(0, 0, .49, .11, .11, .11, body); ball(.02, .15, .24, .04, .04, .04, body, 8, 6); ball(.02, -.15, .24, .04, .04, .04, body, 8, 6); ball(.085, .035, .51, .032, .032, .032, eye, 8, 6);
