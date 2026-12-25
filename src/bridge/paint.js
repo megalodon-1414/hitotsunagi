@@ -76,18 +76,18 @@ function drawItem(it, o) { const O = V.fixed === 'chunk' ? [o[0]+(it.seed || 0),
     face([W(b.x1,b.y0,b.z1), W(b.x1,b.y1,b.z1), W(b.x1,b.y1,b.z0), W(b.x1,b.y0,b.z0)], t.x, 'x', b.x1+o[0], t.tex, O, t.k, deco && { part, rect:[b.y0,b.y1,b.z0,b.z1], at:b.x1, tones:{ self:t.x, other:t.y, top:t.z }, lit }, o);
     if (deco && V.det && V.det.chip && lit !== false) chips(it, t, W); return; }
   // アーチ:トンネルの中に見える足の面 → 切り口(先が無いとき) → 手前の面(アーチの形)
-  const { x, y, zb, prof } = it, zE = prof[prof.length-1][1], w0 = it.axis === 'x' ? x : y;
+  const { x, y, zb, prof } = it, zE = prof[prof.length-1][1], w0 = it.axis === 'x' ? x : y, ins = it.ins || 0, Wa = (px, py, pz) => W(px, y+ins+(py-y)*(1-2*ins), pz), Wb = (px, py, pz) => W(x+ins+(px-x)*(1-2*ins), py, pz);   // ins:床の縁から内側へ引っ込む量
   const sof = u => { for (let i = 0; i < prof.length-1; i++) if (u <= prof[i+1][0]+1e-9) { const a = prof[i], b = prof[i+1], d = b[0]-a[0]; return d < 1e-9 ? Math.max(a[1], b[1]) : Math.max(a[1], b[1], a[1]+(b[1]-a[1])*(u-a[0])/d); } return prof[prof.length-1][1]; };
   const solid = (u, v) => u > w0+.02 && u < w0+.98 && v < zb-.04 && (sof(u) <= .001 ? true : v > sof(u)+.1);
   // トンネルの中:足の面と、アーチの内側のうち立ち上がりが急な所(こちらを向くので見える)。下の線を1区間ずつ見て、上がる量が進む量より大きい区間を面にする
   const inner = f => { for (let i = 0; i < prof.length-1; i++) { const a = prof[i], b = prof[i+1]; if (b[1]-a[1] > b[0]-a[0]+1e-9) f(a, b); } };
   const In = (a, b, c0) => ({ inner:true, rect:[c0, c0+1, Math.min(a[1], b[1]), Math.max(a[1], b[1])], at:a[0], lit });
-  if (it.axis === 'x') { inner((a, b) => face([W(a[0],y,a[1]), W(a[0],y+1,a[1]), W(b[0],y+1,b[1]), W(b[0],y,b[1])], t.x, 'x', a[0]+o[0], t.tex, O, t.k, In(a, b, y), o));
-    if (it.endHi) face([W(x+1,y,zE), W(x+1,y+1,zE), W(x+1,y+1,zb), W(x+1,y,zb)], t.x, 'x', x+1+o[0], t.tex, O, t.k);
-    face([W(x,y+1,zb), W(x+1,y+1,zb), ...prof.slice().reverse().map(p => W(p[0], y+1, p[1]))], t.y, 'y', y+1+o[1], t.tex, O, t.k, { part:'arch', rect:[x,x+1,0,zb], at:y+1, prof, solid, tones:{ self:t.y, other:t.x, top:t.z }, lit }, o); }
-  else { inner((a, b) => face([W(x,a[0],a[1]), W(x+1,a[0],a[1]), W(x+1,b[0],b[1]), W(x,b[0],b[1])], t.y, 'y', a[0]+o[1], t.tex, O, t.k, In(a, b, x), o));
-    if (it.endHi) face([W(x,y+1,zE), W(x+1,y+1,zE), W(x+1,y+1,zb), W(x,y+1,zb)], t.y, 'y', y+1+o[1], t.tex, O, t.k);
-    face([W(x+1,y,zb), W(x+1,y+1,zb), ...prof.slice().reverse().map(p => W(x+1, p[0], p[1]))], t.x, 'x', x+1+o[0], t.tex, O, t.k, { part:'arch', rect:[y,y+1,0,zb], at:x+1, prof, solid, tones:{ self:t.x, other:t.y, top:t.z }, lit }, o); } }
+  if (it.axis === 'x') { inner((a, b) => face([Wa(a[0],y,a[1]), Wa(a[0],y+1,a[1]), Wa(b[0],y+1,b[1]), Wa(b[0],y,b[1])], t.x, 'x', a[0]+o[0], t.tex, O, t.k, In(a, b, y), o));
+    if (it.endHi) face([Wa(x+1,y,zE), Wa(x+1,y+1,zE), Wa(x+1,y+1,zb), Wa(x+1,y,zb)], t.x, 'x', x+1+o[0], t.tex, O, t.k);
+    face([Wa(x,y+1,zb), Wa(x+1,y+1,zb), ...prof.slice().reverse().map(p => Wa(p[0], y+1, p[1]))], t.y, 'y', y+1-ins+o[1], t.tex, O, t.k, { part:'arch', rect:[x,x+1,0,zb], at:y+1-ins, prof, solid, tones:{ self:t.y, other:t.x, top:t.z }, lit }, o); }
+  else { inner((a, b) => face([Wb(x,a[0],a[1]), Wb(x+1,a[0],a[1]), Wb(x+1,b[0],b[1]), Wb(x,b[0],b[1])], t.y, 'y', a[0]+o[1], t.tex, O, t.k, In(a, b, x), o));
+    if (it.endHi) face([Wb(x,y+1,zE), Wb(x+1,y+1,zE), Wb(x+1,y+1,zb), Wb(x,y+1,zb)], t.y, 'y', y+1+o[1], t.tex, O, t.k);
+    face([Wb(x+1,y,zb), Wb(x+1,y+1,zb), ...prof.slice().reverse().map(p => Wb(x+1, p[0], p[1]))], t.x, 'x', x+1-ins+o[0], t.tex, O, t.k, { part:'arch', rect:[y,y+1,0,zb], at:x+1-ins, prof, solid, tones:{ self:t.x, other:t.y, top:t.z }, lit }, o); } }
 
 // 部品ごとに、模様まで描いた小さな絵を取っておき、毎コマはそれを置くだけにする(模様を毎コマ貼り直すと重い)。
 // 描き直すのは、見た目の設定・大きさが変わったときと、「ステージに固定」で動いている間(模様が面の上を滑るので)
@@ -106,9 +106,9 @@ function groundShadow(items, T, C) { const sh = V.shadow, W = g.canvas.width, H 
     const poly = pts => { c.beginPath(); pts.forEach((p, i) => { const q = P(p[0], p[1], 0); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.closePath(); c.fill(); }, dn = (x, y, z) => [x+SUN[0]*z, y+SUN[1]*z];
     for (const it of items) { if (it.kind === 'fn' || it.part === 'water' || it.noShadow) continue; const o = it.off || ZERO, b = it.b;
       if (it.kind === 'box') { const pts = []; for (const z of [b.z0, b.z1]) for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) pts.push(dn(x+o[0], y+o[1], z+o[2])); poly(hull(pts)); continue; }
-      const ring = [[it.axis === 'x' ? it.x : it.y, it.zb], [(it.axis === 'x' ? it.x : it.y)+1, it.zb], ...it.prof.slice().reverse()], at = (u, v, z) => it.axis === 'x' ? dn(u+o[0], v+o[1], z+o[2]) : dn(v+o[0], u+o[1], z+o[2]), c0 = it.axis === 'x' ? it.y : it.x;
-      poly(ring.map(p => at(p[0], c0, p[1]))); poly(ring.map(p => at(p[0], c0+1, p[1])));   // アーチ:形の両端と、その間をつなぐ帯
-      ring.forEach((p, i) => { const q = ring[(i+1)%ring.length]; poly([at(p[0], c0, p[1]), at(q[0], c0, q[1]), at(q[0], c0+1, q[1]), at(p[0], c0+1, p[1])]); }); }
+      const ring = [[it.axis === 'x' ? it.x : it.y, it.zb], [(it.axis === 'x' ? it.x : it.y)+1, it.zb], ...it.prof.slice().reverse()], at = (u, v, z) => it.axis === 'x' ? dn(u+o[0], v+o[1], z+o[2]) : dn(v+o[0], u+o[1], z+o[2]), c0 = (it.axis === 'x' ? it.y : it.x)+(it.ins || 0), c1 = c0+1-2*(it.ins || 0);
+      poly(ring.map(p => at(p[0], c0, p[1]))); poly(ring.map(p => at(p[0], c1, p[1])));   // アーチ:形の両端と、その間をつなぐ帯
+      ring.forEach((p, i) => { const q = ring[(i+1)%ring.length]; poly([at(p[0], c0, p[1]), at(q[0], c0, q[1]), at(q[0], c1, q[1]), at(p[0], c1, p[1])]); }); }
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = shadowStyle(c, T.a*1.2, [T.e, T.f]); c.fillRect(0, 0, W, H);
     if (sh.soft > 0) { const f = 1+sh.soft*3, t = C.tmp || (C.tmp = document.createElement('canvas')), tc = t.getContext('2d'); t.width = Math.max(1, Math.round(W/f)); t.height = Math.max(1, Math.round(H/f));   // 縁をぼかす:小さく写してから、元の大きさに戻す
       tc.drawImage(cv, 0, 0, t.width, t.height); c.globalCompositeOperation = 'copy'; c.drawImage(t, 0, 0, W, H); }
