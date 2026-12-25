@@ -38,9 +38,14 @@ const PLAYERS = {
     const st = await page.evaluate(() => window.__look3d.state()); if (st.moving || st.off[0] !== 0 || st.legA < .95) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:着いた後の状態がおかしい ${JSON.stringify([st.off, st.legA])}`);
     await shot('joined'); await page.click('#turn'); await page.waitForTimeout(700);
     // 調整パネル:設定を変える → 書き出す → 読み込む、で同じ設定に戻るか
-    const same = await page.evaluate(() => { const L = window.__look3d; L.set('H', 3); L.set('arch.side', '#8fa3b5'); L.set('shadow.soft', 2); L.set('shadow.angle', 20); L.set('noise.grain', .3); L.set('shadow.dither', true); L.set('shade.color', '#203060'); L.set('video.fade', 1); L.set('chip', 2); L.set('veg.amount', .6); L.set('arch.bush', 2); L.set('cell.mode', 2); L.set('grid.air', .6); L.set('frame.color', '#2a6fdb'); L.set('frame.fan', .7); L.set('cam.color', '#c8d2e0'); L.set('cam.x', 4); L.set('cam.y', 2); L.set('legIn', .125); L.set('rail.h', .25); L.set('cam.armYaw', 200); L.set('cam.tilt', -8); L.set('stain.step', .125); const a = L.dump(); L.load(JSON.parse(a)); return L.dump() === a; });
+    const same = await page.evaluate(() => { const L = window.__look3d; L.set('H', 3); L.set('arch.side', '#8fa3b5'); L.set('shadow.soft', 2); L.set('shadow.angle', 20); L.set('noise.grain', .3); L.set('shadow.dither', true); L.set('shade.color', '#203060'); L.set('video.fade', 1); L.set('chip', 2); L.set('veg.amount', .6); L.set('arch.bush', 2); L.set('cell.mode', 2); L.set('grid.alpha', .6); L.set('frame.style', 2); L.set('frame.color', '#2a6fdb'); L.set('frame.fan', .7); L.set('cam.color', '#c8d2e0'); L.set('cam.dx', 2); L.set('cam.dy', 1); L.set('cam.top', 2.5); L.set('legIn', .125); L.set('rail.h', .25); L.set('cam.armYaw', 200); L.set('cam.tilt', -8); L.set('stain.step', .125); const a = L.dump(); L.load(JSON.parse(a)); return L.dump() === a; });
     if (!same) await page.evaluate(() => console.error('橋を3Dで描く実験:書き出した設定を読み込んでも、同じ設定に戻らない'));
     await page.waitForTimeout(500); await shot('tuned');
+    // ステージ1(箱庭)の場面:空間を繋いで、解いた場所に着くか
+    await page.evaluate(() => { const L = window.__look3d; L.load({}); L.set('scene', 'stage'); }); await page.waitForTimeout(600); await shot('stage');
+    await page.click('#go'); await page.waitForTimeout(1900); await page.click('#sel'); await page.waitForTimeout(300);
+    const sg = await page.evaluate(() => window.__look3d.state()); if (sg.scene !== 'stage' || sg.moving || !sg.spaces.length || sg.spaces.some(o => o[0] !== 0 || o[1] !== 0)) await page.evaluate(m => console.error(m), `橋を3Dで描く実験:ステージ1で、空間が解いた場所に着いていない ${JSON.stringify(sg.spaces)}`);
+    await shot('stage-joined');
   },
   // 橋の見た目の実験:空間を繋ぐ(模様が滑る間も動くか)→ 設定をいくつか切り替える → 空間を回す
   look: async (page, seconds, shot) => {
