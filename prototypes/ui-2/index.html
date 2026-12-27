@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>画面の作り直しの見本</title>
+<style>
+/* 画面の作り直しの見本(2026-12-28)。本体(play3d)と同じゲームを、決まった寸法と文字の決まりで組み直したもの。考え方は README.md。
+   寸法は 4 の倍数だけ。文字は 4 段だけ。押せる物は 48px 以上。色だけで区別しない(札の文字と形を足す)。 */
+:root{
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;--s8:32px;          /* すきま */
+  --r1:8px;--r2:12px;                                                  /* 角の丸み */
+  --t-s:12px;--t-m:14px;--t-l:17px;--t-xl:20px;                        /* 文字 */
+  --hit:48px;                                                          /* 押せる物の最小 */
+  --ink:#2b2a27;--ink2:#5c584f;--paper:#e9e4d8;--card:#f6f2e8;--line:#8a857a;--next:#c2371f;--me:#b8501a;--sig:#ffcf3a;
+  --fast:110ms;--mid:240ms;--slow:400ms;--ease:cubic-bezier(.2,0,.38,.9);
+}
+html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:var(--t-m)/1.45 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+main{position:relative;max-width:480px;margin:0 auto;height:100dvh;overflow:hidden;--w:min(100vw,480px)}
+.layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#box{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:manipulation}
+button{font:inherit;color:inherit;touch-action:manipulation;-webkit-appearance:none;appearance:none}
+[hidden]{display:none!important}
+
+/* 上の帯:ステージの名前、進み具合、設定。箱庭の上に浮かせる */
+#top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:var(--s3);padding:calc(var(--s2) + env(safe-area-inset-top)) calc(var(--s3) + env(safe-area-inset-right)) var(--s2) calc(var(--s4) + env(safe-area-inset-left));pointer-events:none}
+#stage{font-size:var(--t-s);font-weight:700;letter-spacing:.08em;color:var(--ink2)}
+#prog{display:flex;align-items:center;gap:var(--s1);flex:1}
+#prog i{display:block;width:10px;height:10px;border-radius:50%;border:2px solid var(--ink);box-sizing:border-box;transition:background var(--mid) var(--ease)}
+#prog i.on{background:var(--ink)}
+#prog i.end{border-radius:2px}                                       /* スタートとゴールは四角(形でも区別) */
+#prog i.goal.on{background:var(--me);border-color:var(--me)}
+#prog u{display:block;width:var(--s3);height:2px;background:var(--line);transition:background var(--mid) var(--ease)}
+#prog u.on{background:var(--ink)}
+#gear{pointer-events:auto;width:var(--hit);height:var(--hit);border:0;background:none;font-size:22px;line-height:1;border-radius:50%}
+
+/* 下:案内の1行、映像の枠2つ、操作 */
+#bottom{position:absolute;left:0;right:0;bottom:0;padding:0 calc(var(--s4) + env(safe-area-inset-right)) calc(var(--s4) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left))}
+#coach{min-height:20px;margin:0 0 var(--s2);text-align:center;font-size:var(--t-m);font-weight:700;transition:opacity var(--mid) var(--ease)}
+#coach.bad{color:var(--next)}
+#cams{display:flex;justify-content:center;align-items:flex-start;gap:var(--s3)}
+.cam{position:relative;line-height:0;border:3px solid var(--ink);border-radius:var(--r1);background:#fff;transition:opacity var(--fast) var(--ease)}
+.cam+.cam{border-color:var(--next)}
+.cam canvas{display:block;width:min(calc((var(--w) - 2*var(--s4) - var(--s3) - 12px)/2),21dvh);aspect-ratio:1/1;border-radius:5px}
+.cam::before{position:absolute;left:-3px;top:-3px;z-index:1;padding:0 var(--s2);height:22px;line-height:22px;font-size:var(--t-s);font-weight:700;color:#fff;background:var(--ink);border-radius:var(--r1) 0 var(--r1) 0;content:"● いま"}
+.cam+.cam::before{background:var(--next);content:"▶ つぎ"}
+.cam.empty{border-style:dashed;border-color:var(--line);background:var(--card)}
+.cam.empty::before{background:var(--line)}
+.cam.empty canvas{opacity:0}
+.cam.empty::after{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:var(--s2);line-height:1.45;text-align:center;white-space:pre;font-size:var(--t-m);color:var(--ink2);content:"箱庭のカメラを\A えらぶ"}
+.cam.dim{opacity:.4}.cam.off{opacity:.25}
+.cam.shake{animation:shake .14s linear 3}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+#ui,#done{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s4)}
+#ui button,#done button{min-height:var(--hit);padding:0 var(--s4);border:2px solid var(--ink);border-radius:var(--r2);background:var(--paper);font-size:var(--t-l);font-weight:700;transition:transform var(--fast) var(--ease),background var(--fast) var(--ease)}
+#ui button:active,#done button:active{transform:scale(.97)}
+#undo{flex:0 0 auto;font-size:var(--t-m)!important}
+#undo::before{content:"↩ "}
+#go{flex:1;background:var(--ink)!important;color:var(--paper)}
+#ui button:disabled{border-color:var(--line);color:var(--line);background:var(--paper)!important;border-style:dashed}   /* 押せないことは、薄さではなく、破線と色で示す */
+#done b{flex:1;font-size:var(--t-xl);letter-spacing:.2em}
+#done button{background:var(--me);border-color:var(--me);color:#fff}
+#msg{position:absolute;left:var(--s4);right:var(--s4);top:calc(64px + env(safe-area-inset-top));padding:var(--s3) var(--s4);border:2px solid var(--ink);border-radius:var(--r2);background:var(--card);font-size:var(--t-m)}
+
+/* 設定の紙:ふだん使わない物(確認用の数字、見え方の切り替え)は、ここへしまう */
+#shade{position:absolute;inset:0;background:rgba(43,42,39,.35);z-index:8}
+#sheet{position:absolute;left:0;right:0;bottom:0;z-index:9;padding:var(--s4) calc(var(--s4) + env(safe-area-inset-right)) calc(var(--s6) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));background:var(--card);border-top:2px solid var(--ink);border-radius:var(--r2) var(--r2) 0 0}
+#sheet h2{margin:0 0 var(--s3);font-size:var(--t-l)}
+#sheet .row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--hit);border-top:1px solid var(--line);font-size:var(--t-m)}
+#sheet .row button,#close{min-height:var(--hit);padding:0 var(--s4);border:2px solid var(--ink);border-radius:var(--r2);background:var(--paper);font-size:var(--t-m);font-weight:700}
+#sheet input[type=checkbox]{width:24px;height:24px}
+#fps{font-size:var(--t-s);color:var(--ink2);padding:var(--s3) 0;flex:1;text-align:right}
+#close{display:block;width:100%;margin-top:var(--s4);background:var(--ink);color:var(--paper)}
+@media (prefers-reduced-motion:reduce){.cam.shake{animation:none}*{transition-duration:1ms!important}}
+</style></head><body><main>
+<canvas id="box"></canvas>
+<div id="top"><span id="stage">ステージ 1</span><div id="prog" aria-label="進み具合"></div><button id="gear" aria-label="設定">⚙</button></div>
+<div id="bottom">
+<p id="coach" aria-live="polite"></p>
+<div id="cams"><div class="cam"><canvas id="camL"></canvas></div><div class="cam"><canvas id="camR"></canvas></div></div>
+<div id="ui"><button id="undo">巻き戻し</button><button id="go">繋げる</button></div>
+<div id="done" hidden><b>ひとつなぎ</b><button id="again">もう一度</button></div>
+</div>
+<div id="msg" hidden></div>
+<div id="shade" hidden></div>
+<div id="sheet" hidden><h2>設定</h2>
+<label class="row">演出を短くする<input type="checkbox" id="short"></label>
+<div class="row">見え方<button id="pat">見え方</button></div>
+<div class="row">確認用の数字(押すと軽量化を切り替え)<div id="fps"></div></div>
+<button id="close">とじる</button></div>
+</main>
+<script>
+// 「繋げる」の演出は、見本(connect-fx)で今いちばん新しい形を、そのまま使う。「演出を短くする」か、端末の「視差効果を減らす」で、半分の長さになる
+(() => { const DEF = { join:.5, a:1.1, b:1.4, sig:.7, absorb:.8, fly:.9, write:.8, grow:.9, back:.7 }, rm = matchMedia('(prefers-reduced-motion: reduce)').matches; let short = rm; try { const v = localStorage.getItem('hito-ui2-short'); if (v != null) short = v === '1'; } catch (e) {}
+  const F = window.__fx = { kind:'b', sig1:true, sig2:true, dim:true, t:{} }, apply = () => { for (const k in DEF) F.t[k] = DEF[k]*(short ? .5 : 1); }; apply();
+  const $ = id => document.getElementById(id), cb = $('short'); cb.checked = short; cb.onchange = () => { short = cb.checked; apply(); try { localStorage.setItem('hito-ui2-short', short ? '1' : '0'); } catch (e) {} };
+  const open = on => { $('sheet').hidden = $('shade').hidden = !on; }; $('gear').onclick = () => open(true); $('close').onclick = $('shade').onclick = () => open(false);
+  $('stage').textContent = 'ステージ '+(new URLSearchParams(location.search).get('stage') || 1);
+  // 案内の1行と、進み具合。本体の状態を読むだけで、遊び方は変えない
+  const coach = $('coach'), prog = $('prog'); let last = '', lastP = '', failT = 0, fails = 0;
+  setInterval(() => { const P = window.__play; if (!P || !P.ready) return; const s = P.state(), fx = P.fx(), now = performance.now(); if (s.fails > fails) { fails = s.fails; failT = now; if (navigator.vibrate) navigator.vibrate([40, 60, 40]); }
+    const n = s.order.length, all = s.spaces, done = s.phase === 'done' || s.phase === 'clear';
+    let t = '', bad = false;
+    if (done) t = 'スタートからゴールまで、ひとつなぎ';
+    else if (s.phase === 'fx') t = fx < 3 ? '2つの映像が、続けて流れる' : '映像のとおりに、空間が繋がる';
+    else if (now-failT < 2200) { t = '映像として繋がらない。人物の向きを見くらべる'; bad = true; }
+    else if (s.cand === 'goal') t = 'ゴールへ繋げる';
+    else if (s.cand != null) t = '「いま」から「つぎ」へ、映像を繋げる';
+    else t = n === 0 ? 'つぎに映すカメラを、箱庭からえらぶ' : 'つぎのカメラを えらぶ';
+    if (t !== last) { last = t; coach.textContent = t; coach.className = bad ? 'bad' : ''; }
+    const key = n+'/'+all+'/'+done; if (key !== lastP) { lastP = key; let h = '<i class="end on" title="スタート"></i>'; for (let i = 0; i < all; i++) h += `<u class="${i < n ? 'on' : ''}"></u><i class="${i < n ? 'on' : ''}"></i>`; h += `<u class="${done ? 'on' : ''}"></u><i class="end goal ${done ? 'on' : ''}" title="ゴール"></i>`; prog.innerHTML = h; if (n && navigator.vibrate) navigator.vibrate(20); }
+  }, 120); })();
+</script>
+<script type="module" src="../../src/view/game3d.js"></script>
+</body></html>

@@ -126,7 +126,7 @@ function actorAt(e, now) { const c = [e.pos[0]+.5, e.pos[1]+.5], x = ext[e.key] 
 //   ・映像は毎秒12コマ。2つあるときは、半コマずらして交代で撮る
 //   ・色の調子(彩度・明るさ・コントラスト)は、画面全体のフィルターではなく、描くときに計算する
 const main = document.querySelector('main'), over = document.createElement('canvas'), og = over.getContext('2d');
-for (const c of [glc, over]) { c.className = 'layer'; main.insertBefore(c, $('fps')); }
+for (const c of [glc, over]) c.className = 'layer'; bx.after(glc, over);   // 箱庭のすぐ上に重ねる(ほかの部品の並びに頼らない)
 const TONE = [1.25, .98, 1.18], toneCss = hex => { const c = rgb(hex), l = c[0]*.213+c[1]*.715+c[2]*.072; return 'rgb('+c.map(v => Math.round(255*Math.max(0, Math.min(1, ((l+(v-l)*TONE[0])*TONE[1]-.5)*TONE[2]+.5)))).join(',')+')'; };
 function size(c, sq) { const dpr = Math.min(devicePixelRatio || 1, V.quality), W = c.clientWidth, H = sq ? W : c.clientHeight; if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); } return [dpr, W, H]; }
 function grain(c, ctx) { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = V.screenStr; ctx.fillStyle = ctx.createPattern(tex.laid.light, 'repeat'); ctx.fillRect(0, 0, c.width, c.height); ctx.restore(); }
@@ -282,5 +282,5 @@ try { R = createRenderer(glc);
   if (L.problems.length) { elMsg.textContent = 'このステージは、まだ遊べません:' + L.problems.join(' / '); elMsg.hidden = false; }
   setState(stateOf(L, order), false); prev = performance.now(); requestAnimationFrame(frame);
   // 確かめ用(tools/check):空間の画面上の場所、今の状態。前の見た目の遊べる版と同じ形
-  window.__play = { ready:true, at:key => { const r = bx.getBoundingClientRect(), b = rectOf(ent(key)); return [r.left+geo.tx+(b.X0+b.X1)/2, r.top+geo.ty+(b.Y0+b.Y1)/2]; }, state:() => ({ order:order.slice(), cand, phase, fails, goal:st.goal, problems:L.problems }), select, connect, undo, again, fx:() => fx ? fx.stage : -1 };
+  window.__play = { ready:true, at:key => { const r = bx.getBoundingClientRect(), b = rectOf(ent(key)); return [r.left+geo.tx+(b.X0+b.X1)/2, r.top+geo.ty+(b.Y0+b.Y1)/2]; }, state:() => ({ order:order.slice(), cand, phase, fails, goal:st.goal, problems:L.problems, spaces:ents.filter(e => e.kind === 'space').length }), select, connect, undo, again, fx:() => fx ? fx.stage : -1 };
 } catch (e) { elMsg.textContent = 'この端末では表示できません:' + e.message; elMsg.hidden = false; console.error('新しい見た目の遊べる版:', e.message); }
