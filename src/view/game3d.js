@@ -161,7 +161,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
   const gs = e => e.kind === 'space' && !connected(e) ? V.frame.grey : 0, en = k => ents.map((e, i) => { const f = fx && e === fx.e; if (f && (fx.hide || (k !== 'top' && fx.legZ <= -3.99))) return { mesh:null }; return { mesh:e.m[k], off:f && k !== 'top' ? [offs[i][0], offs[i][1], offs[i][2]+fx.legZ] : offs[i], texO:offs[i], grey:gs(e) }; });   // まだ繋いでいない空間は、枠の外(足など)の彩度を落とす
   const st3 = ents.filter(e => e.stair).map(e => { const t = e.stair; return { mesh:t.mesh, off:[t.at[0], t.at[1], -LG], rot:t.rot, edge:stairEdge(t) }; });
   const top3 = [...en('top'), ...rd('top'), ...st3], legs3 = [...en('legs'), ...rd('legs')], bush3 = [...en('bush'), ...rd('bush')];
-  const cams3 = ents.flatMap((e, i) => { if (fx && FX.kind === 'a' && e === fx.e && fx.stage === 4) return []; const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
+  const cams3 = ents.flatMap((e, i) => { if (fx && FX.kind === 'a' && e === fx.e && fx.stage === G.fly) return []; const bob = Math.sin(now/650+i*2.1)*.035, sp = now/1000*14+i, o = offs[i], hub = e.cam.info.hub; return [{ mesh:e.cam.body, off:[o[0], o[1], o[2]+bob] }, { mesh:e.cam.prop, off:[hub[0]+o[0], hub[1]+o[1], hub[2]+o[2]+bob], rot:[Math.cos(sp), Math.sin(sp)] }]; });
   const last = lastEnt(), right = cand != null ? ent(cand) : null, w = fx ? fxHero(now) : heroAt(); selSnow = false; poseHero(now, dt);
   const people = w ? [{ mesh:M.hero, off:[w.x, w.y, w.z || 0], rot:[w.fx, w.fy], edge:w.edge }] : [];
   for (const e of ents) { if (e.kind === 'start' || connected(e) || e.slide || (fx && e === fx.e && fx.stage >= 2)) continue; let a; if (e === right && e.kind === 'space' && phase === 'play') { a = loopAt(e, now); if (a.snow) { selSnow = true; continue; } } else a = actorAt(e, now); if (a && a.s !== undefined) M.goer = R.mesh(heroBake(goer, stairPose(a.s, true, 1), HH), M.goer); if (a) people.push({ mesh:a.s !== undefined ? M.goer : M.other[walkFrame(a.d, HH, M.other.length)], off:[a.x, a.y, a.z || 0], rot:[a.fx, a.fy], edge:a.edge }); }   // ほかの空間の人物は、色なし(灰色)
@@ -169,7 +169,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
   look.frames = waiting.slice(0, 4).map(e => { const r = rectOf(e); return [(r.X0+tx)*dpr, glc.height-(r.Y1+ty)*dpr, (r.X1+tx)*dpr, glc.height-(r.Y0+ty)*dpr]; });   // 枠の中では、色のまま
   const vp = orthoVP(sc, tx, ty, W, H), vpt = [0, 0, glc.width, glc.height], to2 = c => { c.setTransform(dpr,0,0,dpr,0,0); c.translate(tx, ty); };
   // 1 風景:変わったときだけ、下の層に描き直す
-  const baseKey = [W, H, dpr, pat, stN, phase === 'clear' || phase === 'done', ...ents.map(e => e.pos.join())].join('|'), key = baseKey+'|'+(fx && fx.stage >= 3 ? now+'|'+fx.hide : '')+'|'+(light ? Math.floor(now/(rbCost > 50 ? 2000 : 250)) : now);   // 茂みの刻み。風景の描き直しが重い端末では、2秒に1回へ落とす
+  const baseKey = [W, H, dpr, pat, stN, phase === 'clear' || phase === 'done', ...ents.map(e => e.pos.join())].join('|'), key = baseKey+'|'+(fx && fx.stage >= G.absorb && fx.stage < G.back ? now+'|'+fx.hide : '')+'|'+(light ? Math.floor(now/(rbCost > 50 ? 2000 : 250)) : now);   // 茂みの刻み。風景の描き直しが重い端末では、2秒に1回へ落とす
   if (key !== sceneKey) { sceneKey = key; const r0 = performance.now(); if (baseKey !== shKey) { R.shadow([...top3, ...legs3, ...cams3]); shKey = baseKey; }
     R.draw([...top3, ...legs3, ...bush3, { mesh:M.grid, off:[0,0,0], blend:true, alpha:V.grid.alpha }], { vp, viewport:vpt, look });
     const hx = [[-N,-N],[0,-N],[N,0],[N,N],[0,N],[-N,0]].map(([a, b]) => P2(a, b, 0)), hexPath = () => { hx.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); };
@@ -183,48 +183,58 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
     c.drawImage(glc, 0, glc.height-cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height); grain(cv, c); };
   const clearing = phase === 'clear' || phase === 'done', two = !clearing && right;
   if (!light || now-vidT >= 1000/(two ? 24 : 12)) { vidT = now; vidN++;
-    if (fx) { if (fx.stage < 2) { video(cvL, last); video(cvR, fx.e); } else if (fx.stage === 2) video(cvR, fx.e); else { video(cvL, last, true); video(cvR, null); blankR = false; } }   // 空間が消えてから、足と道が伸び終わるまで、映像は砂嵐のまま
+    if (fx) { if (fx.stage < 2) { video(cvL, last); video(cvR, fx.e); } else if (fx.stage === G.b) video(cvR, fx.e); else { video(cvL, last, true); video(cvR, null); blankR = false; } }   // 空間が消えてから、足と道が伸び終わるまで、映像は砂嵐のまま
     else if (clearing) { const here = ents.find(e => w.x >= e.pos[0] && w.x <= e.pos[0]+1 && w.y >= e.pos[1] && w.y <= e.pos[1]+1); if (here) frame.follow = here; video(cvL, frame.follow || last); if (blankR) { video(cvR, null); blankR = false; } }   // 通しで歩く人物を、その場所のカメラが映す
     else if (!right) { video(cvL, last); if (blankR) { video(cvR, null); blankR = false; } }
     else { blankR = true; if (!light) { video(cvL, last); video(cvR, right, selSnow); } else if (vidN % 2) video(cvL, last); else video(cvR, right, selSnow); } }
   // 3 人物とドローン:毎コマ。ほかの物の上から、はっきり描く
   R.draw([...people, ...cams3], { vp, viewport:vpt, look:{ ...look, frames:[] } });
   // 4 枠、引出し線、パルス、砂嵐
-  og.setTransform(1,0,0,1,0,0); og.clearRect(0, 0, over.width, over.height); to2(og); marks(og, now, W, H); if (fx) fxMarks(og, now);
+  og.setTransform(1,0,0,1,0,0); og.clearRect(0, 0, over.width, over.height); to2(og); marks(og, now, W, H); if (fx) fxMarks(og, now, W);
   // 重さの表示と、画面の細かさの調整(実際のコマの間隔で決める。始めの3秒は見ない。45コマの平均が毎秒30コマを切ったら 0.25 下げ、上げ直さない)
   cost = cost*.9+(performance.now()-t0)*.1; fpsN++; if (now-fpsT > 1000) { $('fps').textContent = `${Math.round(fpsN*1000/(now-fpsT))} fps・描く時間 ${cost.toFixed(1)} ms・細かさ ${V.quality}${light ? '' : '・軽量化なし'}`; fpsN = 0; fpsT = now; }
   if (now-t00 > 3000 && now-lowered > 3000 && gap < 3000) { gapAvg += gap; gapN++; const avg = gapAvg/gapN; if (gapN >= 45 || (gapN >= 6 && avg > 120)) { if (avg > 34 && V.quality > 1) { V.quality = Math.max(1, V.quality-(avg > 120 ? .5 : .25)); lowered = now; } gapAvg = 0; gapN = 0; } }   // とても重いときは、6コマで判断して 0.5 下げる
   requestAnimationFrame(frame); }
 // ---- 「繋げる」の演出の見本(prototypes/connect-fx/ だけ。window.__fx があるときだけ動く。本体の遊び方は変えない)----
 //   0 寄る:2つの映像の枠が真ん中で重なる / 1 左の映像:主人公が出ていく / 2 右の映像:同じ枠で、入ってくる(ここから主人公の色) / 3 吸収:空間が砂嵐になって消える(B はドローンへ吸い込まれる)
+//   視線の誘導(切り替え):sig 映像の枠からドローンへ、引出し線を信号が走る(吸収の前)/ back ドローンから左の映像の枠へ、信号が帰る(延長の後)/ dim その間、ほかを薄くする
 //   4 移動:ドローンが新しい場所へ飛ぶ(A は消えて、現れる) / 5 書き込み:空間が上から1行ずつ現れる / 6 延長:足と道が、下から伸びてくる
-const FX = window.__fx || null, FXN = ['join', 'a', 'b', 'absorb', 'fly', 'write', 'grow'], DEEP = 4, ease = k => k*k*(3-2*k), back = k => { const c = .6, u = k-1; return 1+(c+1)*u*u*u+c*u*u; };
+const FX = window.__fx || null, FXN = ['join', 'a', 'b', 'sig', 'absorb', 'fly', 'write', 'grow', 'back'], G = { join:0, a:1, b:2, sig:3, absorb:4, fly:5, write:6, grow:7, back:8, end:9 }, fxDur = n => n === 'sig' ? (FX.sig1 ? FX.t.sig : 0) : n === 'back' ? (FX.sig2 ? FX.t.back : 0) : FX.t[n], DEEP = 4, ease = k => k*k*(3-2*k), back = k => { const c = .6, u = k-1; return 1+(c+1)*u*u*u+c*u*u; };
 let fx = null, poseD = null;
 function fxBoxes(stage) { const pl = cvL.parentElement, pr = cvR.parentElement, tr = (b, t) => { b.style.position = 'relative'; b.style.transition = t ? `transform ${t}s` : 'none'; };
   if (stage < 0) { for (const b of [pl, pr]) { b.style.transition = 'none'; b.style.transform = b.style.zIndex = b.style.opacity = ''; } return; }
   if (stage === 0) { const dx = (pr.getBoundingClientRect().left-pl.getBoundingClientRect().left)/2; tr(pl, FX.t.join); tr(pr, FX.t.join); pl.style.transform = `translateX(${dx}px)`; pr.style.transform = `translateX(${-dx}px)`; pl.style.zIndex = 2; pr.style.zIndex = 1; }   // 2つの枠が、真ん中で重なる
-  if (stage === 2) { pl.style.zIndex = 1; pr.style.zIndex = 2; }   // 同じ場所で、右の映像に切り替わる
-  if (stage === 3) { pl.style.zIndex = 2; tr(pr, 0); pr.style.opacity = 0; pr.style.transform = `translateX(${main.clientWidth}px)`; }   // 真ん中の枠は、左の映像の枠(黒)になって砂嵐。右の枠は、画面の外の右で待つ
-  if (stage === 4) { tr(pl, .45); tr(pr, .45); pl.style.transform = ''; pr.style.opacity = ''; pr.style.transform = ''; } }   // 真ん中の枠が左へ収まり、右の枠が画面の外から入ってくる
+  if (stage === G.b) { pl.style.zIndex = 1; pr.style.zIndex = 2; }   // 同じ場所で、右の映像に切り替わる
+  if (stage === G.sig) { pl.style.zIndex = 2; tr(pr, 0); pr.style.opacity = 0; pr.style.transform = `translateX(${main.clientWidth}px)`; }   // 真ん中の枠は、左の映像の枠(黒)になって砂嵐。右の枠は、画面の外の右で待つ
+  if (stage === G.fly) { tr(pl, .45); tr(pr, .45); pl.style.transform = ''; pr.style.opacity = ''; pr.style.transform = ''; } }   // 真ん中の枠が左へ収まり、右の枠が画面の外から入ってくる
 function fxStart(ns) { fx = { key:cand, e:ent(cand), ns, t0:performance.now(), stage:0, k:0, hide:false, legZ:0, d0:walk.total }; phase = 'fx'; fxBoxes(0); ui(); }
 function distAt(p) { let best = 0, bd = 1e9; for (const q of walk.segs) { const k = Math.max(0, Math.min(q.len, (p[0]-q.a[0])*q.dir[0]+(p[1]-q.a[1])*q.dir[1])), dx = q.a[0]+q.dir[0]*k-p[0], dy = q.a[1]+q.dir[1]*k-p[1]; if (dx*dx+dy*dy < bd) { bd = dx*dx+dy*dy; best = q.d+k; } } return best; }
-function fxStep(now) { if (!fx) return; const T = FX.t, e = fx.e; let s = (now-fx.t0)/1000, i = 0; while (i < FXN.length && s >= T[FXN[i]]) { s -= T[FXN[i]]; i++; }
-  while (fx.stage < i) { const g = ++fx.stage; if (g < 7) fxBoxes(g);
-    if (g === 1) walkD = Math.max(walk.from, walk.total-T.a*WALK); if (g === 2) fx.cut = now;
-    if (g === 4) { const old = new Set(roads.map(r => r.id)); fx.from = e.pos.slice(); order.push(fx.key); cand = null; setState(fx.ns, false); fx.to = e.pos.slice(); for (const r of roads) r.fxNew = !old.has(r.id); }
-    if (g === 7) { e.pos = fx.to.slice(); for (const r of roads) { r.fxNew = false; r.z = 0; } walkD = Math.min(walk.total, Math.max(fx.d0, walk.from)); poseD = null; cand = st.goal ? 'goal' : null; phase = 'play'; fx = null; blankR = true; fxBoxes(-1); selT0 = now; ui(); return; } }
-  const k = fx.k = s/Math.max(.001, T[FXN[i]]), g = fx.stage, B = FX.kind !== 'a';
-  if (g === 4) { const q = ease(k); e.pos = [fx.from[0]+(fx.to[0]-fx.from[0])*q, fx.from[1]+(fx.to[1]-fx.from[1])*q]; } else if (g > 4) e.pos = fx.to.slice();
-  fx.hide = g === 3 ? k >= .4 : g === 4 ? true : g === 5 ? B && k < .3 : false;
-  fx.legZ = g === 3 ? -DEEP*ease(k) : g === 4 || g === 5 ? -DEEP : g === 6 ? -DEEP*(1-back(k)) : 0;
-  for (const r of roads) r.z = r.fxNew ? (g === 6 ? -DEEP*(1-back(k)) : -DEEP) : g === 3 && r.own === fx.key ? -DEEP*ease(k) : 0; }
+function fxStep(now) { if (!fx) return; const T = FX.t, e = fx.e; let s = (now-fx.t0)/1000, i = 0; while (i < FXN.length && s >= fxDur(FXN[i])) { s -= fxDur(FXN[i]); i++; }
+  while (fx.stage < i) { const g = ++fx.stage; if (g < G.end) fxBoxes(g); if (g === G.sig) fx.tDim = now;
+    if (g === G.a) walkD = Math.max(walk.from, walk.total-T.a*WALK); if (g === G.b) fx.cut = now;
+    if (g === G.fly) { const old = new Set(roads.map(r => r.id)); fx.from = e.pos.slice(); order.push(fx.key); cand = null; setState(fx.ns, false); fx.to = e.pos.slice(); for (const r of roads) r.fxNew = !old.has(r.id); }
+    if (g === G.end) { e.pos = fx.to.slice(); for (const r of roads) { r.fxNew = false; r.z = 0; } walkD = Math.min(walk.total, Math.max(fx.d0, walk.from)); poseD = null; cand = st.goal ? 'goal' : null; phase = 'play'; fx = null; blankR = true; fxBoxes(-1); selT0 = now; ui(); return; } }
+  const k = fx.k = s/Math.max(.001, fxDur(FXN[i])), g = fx.stage, B = FX.kind !== 'a';
+  if (g === G.fly) { const q = ease(k); e.pos = [fx.from[0]+(fx.to[0]-fx.from[0])*q, fx.from[1]+(fx.to[1]-fx.from[1])*q]; } else if (g > G.fly) e.pos = fx.to.slice();
+  fx.hide = g === G.absorb ? k >= .4 : g === G.fly ? true : g === G.write ? B && k < .3 : false;
+  fx.legZ = g === G.absorb ? -DEEP*ease(k) : g === G.fly || g === G.write ? -DEEP : g === G.grow ? -DEEP*(1-back(k)) : 0;
+  for (const r of roads) r.z = r.fxNew ? (g === G.grow ? -DEEP*(1-back(k)) : g > G.grow ? 0 : -DEEP) : g === G.absorb && r.own === fx.key ? -DEEP*ease(k) : 0; }
 function fxHero(now) { const g = fx.stage, e = fx.e, c = [e.pos[0]+.5, e.pos[1]+.5]; if (g < 2) { poseD = null; return heroAt(); } if (g > 2) return null;   // 空間が消えてから、演出が終わるまで、主人公は出さない
   const u = (now-fx.cut)/1000*WALK, d = u-LOOPM-.5, h = d < 0 ? e.inH : e.outH; poseD = u; return { x:c[0]+h[0]*d, y:c[1]+h[1]*d, fx:h[0], fy:h[1], edge:d > .5 && ext[fx.key] && ext[fx.key].fwd ? ext[fx.key].fwd.edge : null }; }   // 右の映像:入ってきて、通り抜けて、歩き去る(いつもの映像と同じ)
-function fxMarks(c, now) { const g = fx.stage, k = fx.k, B = FX.kind !== 'a'; if (g < 3 || g > 5) return; const { X0, X1, Y0, Y1 } = rectOf(fx.e), eye = P2(...eyeOf(fx.e)), sn = (x0, y0, x1, y1, a = 1) => { if (x1-x0 < 1 || y1-y0 < 1) return; c.save(); c.globalAlpha = a; c.fillStyle = toneCss(V.bg); c.fillRect(x0, y0, x1-x0, y1-y0); c.restore(); c.save(); c.globalAlpha = a; snow(c, x0, y0, x1-x0, y1-y0, SNOWK, now); c.restore(); },
+function leadPath(e, cv, W) { const b = cv.parentElement.getBoundingClientRect(), m = main.getBoundingClientRect(), eye = P2(...eyeOf(e)), end = [b.left-m.left+b.width/2-geo.tx, b.top-m.top-geo.ty];
+  const obs = ents.filter(o => o !== e).flatMap(o => { const r = rectOf(o), q = P2(...eyeOf(o)); return [{ X0:r.X0-4, X1:r.X1+4, Y0:r.Y0-4, Y1:r.Y1+4 }, { X0:q[0]-12, X1:q[0]+12, Y0:q[1]-12, Y1:q[1]+16 }]; }); return route([eye[0], eye[1]+10], end, obs, W, geo.tx); }
+function alongPath(path, q) { const ls = path.slice(1).map((p, i) => Math.abs(p[0]-path[i][0])+Math.abs(p[1]-path[i][1])), sum = ls.reduce((a, b) => a+b, 0); let d = Math.max(0, Math.min(1, q))*sum; for (let i = 0; i < ls.length; i++) { if (d <= ls[i] || i === ls.length-1) { const u = ls[i] ? d/ls[i] : 0; return [path[i][0]+(path[i+1][0]-path[i][0])*u, path[i][1]+(path[i+1][1]-path[i][1])*u]; } d -= ls[i]; } return path[0]; }
+function fxMarks(c, now, W) { const g = fx.stage, k = fx.k, B = FX.kind !== 'a', INK = '#2b2a27'; if (g < G.sig) return; const { X0, X1, Y0, Y1 } = rectOf(fx.e), eye = P2(...eyeOf(fx.e)), sn = (x0, y0, x1, y1, a = 1) => { if (x1-x0 < 1 || y1-y0 < 1) return; c.save(); c.globalAlpha = a; c.fillStyle = toneCss(V.bg); c.fillRect(x0, y0, x1-x0, y1-y0); c.restore(); c.save(); c.globalAlpha = a; snow(c, x0, y0, x1-x0, y1-y0, SNOWK, now); c.restore(); },
     toEye = q => sn(X0+(eye[0]-5-X0)*q, Y0+(eye[1]-5-Y0)*q, X1+(eye[0]+5-X1)*q, Y1+(eye[1]+5-Y1)*q);
-  if (g === 3) { if (k < .4) sn(X0, Y0, X1, Y1, k/.4); else if (B) toEye(ease((k-.4)/.6)); else sn(X0, Y0+(Y1-Y0)*(k-.4)/.6, X1, Y1); }
-  if (g === 4 && B) sn(eye[0]-5, eye[1]-5, eye[0]+5, eye[1]+5);
-  if (g === 5) { if (B && k < .3) toEye(1-ease(k/.3)); else { const q = B ? (k-.3)/.7 : k; sn(X0, Y0+(Y1-Y0)*q, X1, Y1); c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(X0, Y0+(Y1-Y0)*q-1, X1-X0, 2); } } }   // 書き込みの行は、白い線が上から下へ走る
+  if (FX.dim) { const lastG = FX.sig2 ? G.back : G.grow, a = Math.min(1, (now-fx.tDim)/250)*(g === lastG ? Math.min(1, (1-k)/.4) : 1)*.55;   // ほかを薄くする:演出に関わる空間とドローンの所だけ、穴を開ける
+    c.save(); c.globalAlpha = Math.max(0, a); c.fillStyle = toneCss(V.bg); c.beginPath(); c.rect(-4000, -4000, 8000, 8000); if (!fx.hide) c.rect(X0-6, Y0-6, X1-X0+12, Y1-Y0+12); c.moveTo(eye[0]+18, eye[1]+2); c.arc(eye[0], eye[1]+2, 18, 0, Math.PI*2); c.fill('evenodd'); c.restore(); }
+  if (g === G.absorb) { if (k < .4) sn(X0, Y0, X1, Y1, k/.4); else if (B) toEye(ease((k-.4)/.6)); else sn(X0, Y0+(Y1-Y0)*(k-.4)/.6, X1, Y1); }
+  if (g === G.fly && B) sn(eye[0]-5, eye[1]-5, eye[0]+5, eye[1]+5);
+  if (g === G.write) { if (B && k < .3) toEye(1-ease(k/.3)); else { const q = B ? (k-.3)/.7 : k; sn(X0, Y0+(Y1-Y0)*q, X1, Y1); c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(X0, Y0+(Y1-Y0)*q-1, X1-X0, 2); } }   // 書き込みの行は、白い線が上から下へ走る
+  if (g === G.sig || g === G.back) { const path = leadPath(fx.e, cvL, W), q = g === G.sig ? 1-ease(k) : ease(k), p = alongPath(path, q);   // 信号:引出し線の上を、点が走る(sig は映像の枠 → ドローン、back はドローン → 映像の枠)
+    c.save(); c.strokeStyle = INK; c.lineWidth = V.frame.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((v, n) => n ? c.lineTo(...v) : c.moveTo(...v)); c.stroke();
+    c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; c.beginPath(); for (let n = 0; n <= 10; n++) { const v = alongPath(path, q+(g === G.sig ? .12 : -.12)*(1-n/10)); n ? c.lineTo(...v) : c.moveTo(...v); } c.stroke();   // 点の後ろに、短い尾
+    c.fillStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(p[0], p[1], 6, 0, Math.PI*2); c.fill(); c.stroke(); c.restore(); } }
 // 引出し線の道すじ:縦と横だけで折れる。ほかのカメラ空間の枠とドローンを、できるだけ避ける
 function route(a, b, obs, W, tx) { const hit = (p, q, r) => Math.max(p[0], q[0]) > r.X0 && Math.min(p[0], q[0]) < r.X1 && Math.max(p[1], q[1]) > r.Y0 && Math.min(p[1], q[1]) < r.Y1, cands = [];
   for (let y = a[1]+8; y < b[1]-6; y += 8) cands.push([a, [a[0], y], [b[0], y], b]);   // 縦 → 横 → 縦
@@ -244,9 +254,7 @@ function marks(c, now, W, H) { const F = V.frame, INK = '#2b2a27', rv = hex => [
     if (!on && e.kind === 'space' && phase === 'play') { const p = ((now/1000+e.key*1.3) % 3.6)/.9; if (p < 1) { const d = p*14; c.globalAlpha = (1-p)*.6; c.lineWidth = 1.2; c.strokeRect(X0-d, Y0-d, X1-X0+2*d, Y1-Y0+2*d); } }   // ときどき、枠から外へパルスが出る(押せる、の合図)
     c.restore(); }
   // ドローンから、映像の枠へ引出し線(左:最後に繋いだ空間 → 左の枠。右:選択中 → 右の枠)
-  const lead = (e, cv, colr) => { const b = cv.parentElement.getBoundingClientRect(), m = main.getBoundingClientRect(), eye = P2(...eyeOf(e)), end = [b.left-m.left+b.width/2-geo.tx, b.top-m.top-geo.ty];
-    const obs = ents.filter(o => o !== e).flatMap(o => { const r = rects.get(o), q = P2(...eyeOf(o)); return [{ X0:r.X0-4, X1:r.X1+4, Y0:r.Y0-4, Y1:r.Y1+4 }, { X0:q[0]-12, X1:q[0]+12, Y0:q[1]-12, Y1:q[1]+16 }]; });
-    const path = route([eye[0], eye[1]+10], end, obs, W, geo.tx); c.save(); c.strokeStyle = c.fillStyle = colr; c.lineWidth = F.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); c.fillRect(path[0][0]-3, path[0][1]-3, 6, 6); c.restore(); };
+  const lead = (e, cv, colr) => { const path = leadPath(e, cv, W); c.save(); c.strokeStyle = c.fillStyle = colr; c.lineWidth = F.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); c.fillRect(path[0][0]-3, path[0][1]-3, 6, 6); c.restore(); };
   if (phase !== 'clear' && !fx) { lead(last, cvL, INK); if (right) lead(right, cvR, F.color); } }
 
 // ---- 操作 ----
