@@ -202,15 +202,15 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
 const FX = window.__fx || null, FXN = ['join', 'a', 'b', 'sig', 'absorb', 'fly', 'write', 'grow', 'back'], G = { join:0, a:1, b:2, sig:3, absorb:4, fly:5, write:6, grow:7, back:8, end:9 }, fxDur = n => n === 'sig' ? (FX.sig1 ? FX.t.sig : 0) : n === 'back' ? (FX.sig2 ? FX.t.back : 0) : FX.t[n], DEEP = 4, ease = k => k*k*(3-2*k), back = k => { const c = .6, u = k-1; return 1+(c+1)*u*u*u+c*u*u; };
 let fx = null, poseD = null;
 function fxBoxes(stage) { const pl = cvL.parentElement, pr = cvR.parentElement, tr = (b, t) => { b.style.position = 'relative'; b.style.transition = t ? `transform ${t}s` : 'none'; };
-  if (stage < 0) { for (const b of [pl, pr]) { b.style.transition = 'none'; b.style.transform = b.style.zIndex = b.style.opacity = ''; } return; }
+  if (stage < 0) { for (const b of [pl, pr]) { b.style.transition = 'none'; b.style.transform = b.style.zIndex = b.style.opacity = b.style.filter = b.style.boxShadow = ''; } return; }
   if (stage === 0) { const dx = (pr.getBoundingClientRect().left-pl.getBoundingClientRect().left)/2; tr(pl, FX.t.join); tr(pr, FX.t.join); pl.style.transform = `translateX(${dx}px)`; pr.style.transform = `translateX(${-dx}px)`; pl.style.zIndex = 2; pr.style.zIndex = 1; }   // 2つの枠が、真ん中で重なる
   if (stage === G.b) { pl.style.zIndex = 1; pr.style.zIndex = 2; }   // 同じ場所で、右の映像に切り替わる
   if (stage === G.sig) { pl.style.zIndex = 2; tr(pr, 0); pr.style.opacity = 0; pr.style.transform = `translateX(${main.clientWidth}px)`; }   // 真ん中の枠は、左の映像の枠(黒)になって砂嵐。右の枠は、画面の外の右で待つ
   if (stage === G.fly) { tr(pl, .45); tr(pr, .45); pl.style.transform = ''; pr.style.opacity = ''; pr.style.transform = ''; } }   // 真ん中の枠が左へ収まり、右の枠が画面の外から入ってくる
-function fxStart(ns) { fx = { key:cand, e:ent(cand), ns, t0:performance.now(), stage:0, k:0, hide:false, legZ:0, d0:walk.total }; phase = 'fx'; fxBoxes(0); ui(); }
+function fxStart(ns) { fx = { key:cand, e:ent(cand), ns, t0:performance.now(), stage:0, k:0, hide:false, legZ:0, d0:walk.total }; fx.tDim = fx.t0; phase = 'fx'; fxBoxes(0); ui(); }
 function distAt(p) { let best = 0, bd = 1e9; for (const q of walk.segs) { const k = Math.max(0, Math.min(q.len, (p[0]-q.a[0])*q.dir[0]+(p[1]-q.a[1])*q.dir[1])), dx = q.a[0]+q.dir[0]*k-p[0], dy = q.a[1]+q.dir[1]*k-p[1]; if (dx*dx+dy*dy < bd) { bd = dx*dx+dy*dy; best = q.d+k; } } return best; }
 function fxStep(now) { if (!fx) return; const T = FX.t, e = fx.e; let s = (now-fx.t0)/1000, i = 0; while (i < FXN.length && s >= fxDur(FXN[i])) { s -= fxDur(FXN[i]); i++; }
-  while (fx.stage < i) { const g = ++fx.stage; if (g < G.end) fxBoxes(g); if (g === G.sig) fx.tDim = now;
+  while (fx.stage < i) { const g = ++fx.stage; if (g < G.end) fxBoxes(g);
     if (g === G.a) walkD = Math.max(walk.from, walk.total-T.a*WALK); if (g === G.b) fx.cut = now;
     if (g === G.fly) { const old = new Set(roads.map(r => r.id)); fx.from = e.pos.slice(); order.push(fx.key); cand = null; setState(fx.ns, false); fx.to = e.pos.slice(); for (const r of roads) r.fxNew = !old.has(r.id); }
     if (g === G.end) { e.pos = fx.to.slice(); for (const r of roads) { r.fxNew = false; r.z = 0; } walkD = Math.min(walk.total, Math.max(fx.d0, walk.from)); poseD = null; cand = st.goal ? 'goal' : null; phase = 'play'; fx = null; blankR = true; fxBoxes(-1); selT0 = now; ui(); return; } }
@@ -218,23 +218,28 @@ function fxStep(now) { if (!fx) return; const T = FX.t, e = fx.e; let s = (now-f
   if (g === G.fly) { const q = ease(k); e.pos = [fx.from[0]+(fx.to[0]-fx.from[0])*q, fx.from[1]+(fx.to[1]-fx.from[1])*q]; } else if (g > G.fly) e.pos = fx.to.slice();
   fx.hide = g === G.absorb ? k >= .4 : g === G.fly ? true : g === G.write ? B && k < .3 : false;
   fx.legZ = g === G.absorb ? -DEEP*ease(k) : g === G.fly || g === G.write ? -DEEP : g === G.grow ? -DEEP*(1-back(k)) : 0;
+  { const pl = cvL.parentElement, pr = cvR.parentElement, drone = g > G.sig || (g === G.sig && k > .4), dim = FX.dim && drone ? (g === G.back ? .35+.65*ease(k) : .35) : 1, lit = (g === G.sig && FX.sig1 && k < .4) || (g === G.back && FX.sig2 && k > .85);   // ドローンの周りの動きが始まったら、映像の枠も薄くする。信号が帰ってくるにつれて、元に戻る
+    for (const b of [pl, pr]) b.style.filter = dim < 1 ? `opacity(${dim})` : ''; pl.style.boxShadow = lit ? `0 0 0 3px ${SIGC}, 0 0 14px 2px ${SIGC}` : ''; }   // 信号の始まりと終わりで、映像の枠が光る
   for (const r of roads) r.z = r.fxNew ? (g === G.grow ? -DEEP*(1-back(k)) : g > G.grow ? 0 : -DEEP) : g === G.absorb && r.own === fx.key ? -DEEP*ease(k) : 0; }
 function fxHero(now) { const g = fx.stage, e = fx.e, c = [e.pos[0]+.5, e.pos[1]+.5]; if (g < 2) { poseD = null; return heroAt(); } if (g > 2) return null;   // 空間が消えてから、演出が終わるまで、主人公は出さない
   const u = (now-fx.cut)/1000*WALK, d = u-LOOPM-.5, h = d < 0 ? e.inH : e.outH; poseD = u; return { x:c[0]+h[0]*d, y:c[1]+h[1]*d, fx:h[0], fy:h[1], edge:d > .5 && ext[fx.key] && ext[fx.key].fwd ? ext[fx.key].fwd.edge : null }; }   // 右の映像:入ってきて、通り抜けて、歩き去る(いつもの映像と同じ)
 function leadPath(e, cv, W) { const b = cv.parentElement.getBoundingClientRect(), m = main.getBoundingClientRect(), eye = P2(...eyeOf(e)), end = [b.left-m.left+b.width/2-geo.tx, b.top-m.top-geo.ty];
   const obs = ents.filter(o => o !== e).flatMap(o => { const r = rectOf(o), q = P2(...eyeOf(o)); return [{ X0:r.X0-4, X1:r.X1+4, Y0:r.Y0-4, Y1:r.Y1+4 }, { X0:q[0]-12, X1:q[0]+12, Y0:q[1]-12, Y1:q[1]+16 }]; }); return route([eye[0], eye[1]+10], end, obs, W, geo.tx); }
+const SIGC = '#ffcf3a';   // 信号の色(ドローンと同じ黄色の、明るいもの)
+function subPath(path, q0, q1) { const ls = path.slice(1).map((p, i) => Math.abs(p[0]-path[i][0])+Math.abs(p[1]-path[i][1])), sum = ls.reduce((a, b) => a+b, 0), a = Math.max(0, Math.min(1, Math.min(q0, q1)))*sum, b = Math.max(0, Math.min(1, Math.max(q0, q1)))*sum, out = [alongPath(path, a/sum)]; let d = 0;
+  for (let i = 0; i < ls.length; i++) { d += ls[i]; if (d > a && d < b) out.push(path[i+1]); } out.push(alongPath(path, b/sum)); return out; }   // 道すじの一部(角も通る)
 function alongPath(path, q) { const ls = path.slice(1).map((p, i) => Math.abs(p[0]-path[i][0])+Math.abs(p[1]-path[i][1])), sum = ls.reduce((a, b) => a+b, 0); let d = Math.max(0, Math.min(1, q))*sum; for (let i = 0; i < ls.length; i++) { if (d <= ls[i] || i === ls.length-1) { const u = ls[i] ? d/ls[i] : 0; return [path[i][0]+(path[i+1][0]-path[i][0])*u, path[i][1]+(path[i+1][1]-path[i][1])*u]; } d -= ls[i]; } return path[0]; }
-function fxMarks(c, now, W) { const g = fx.stage, k = fx.k, B = FX.kind !== 'a', INK = '#2b2a27'; if (g < G.sig) return; const { X0, X1, Y0, Y1 } = rectOf(fx.e), eye = P2(...eyeOf(fx.e)), sn = (x0, y0, x1, y1, a = 1) => { if (x1-x0 < 1 || y1-y0 < 1) return; c.save(); c.globalAlpha = a; c.fillStyle = toneCss(V.bg); c.fillRect(x0, y0, x1-x0, y1-y0); c.restore(); c.save(); c.globalAlpha = a; snow(c, x0, y0, x1-x0, y1-y0, SNOWK, now); c.restore(); },
+function fxMarks(c, now, W) { const g = fx.stage, k = fx.k, B = FX.kind !== 'a', INK = '#2b2a27'; const { X0, X1, Y0, Y1 } = rectOf(fx.e), eye = P2(...eyeOf(fx.e)), sn = (x0, y0, x1, y1, a = 1) => { if (x1-x0 < 1 || y1-y0 < 1) return; c.save(); c.globalAlpha = a; c.fillStyle = toneCss(V.bg); c.fillRect(x0, y0, x1-x0, y1-y0); c.restore(); c.save(); c.globalAlpha = a; snow(c, x0, y0, x1-x0, y1-y0, SNOWK, now); c.restore(); },
     toEye = q => sn(X0+(eye[0]-5-X0)*q, Y0+(eye[1]-5-Y0)*q, X1+(eye[0]+5-X1)*q, Y1+(eye[1]+5-Y1)*q);
-  if (FX.dim) { const lastG = FX.sig2 ? G.back : G.grow, a = Math.min(1, (now-fx.tDim)/250)*(g === lastG ? Math.min(1, (1-k)/.4) : 1)*.55;   // ほかを薄くする:演出に関わる空間とドローンの所だけ、穴を開ける
-    c.save(); c.globalAlpha = Math.max(0, a); c.fillStyle = toneCss(V.bg); c.beginPath(); c.rect(-4000, -4000, 8000, 8000); if (!fx.hide) c.rect(X0-6, Y0-6, X1-X0+12, Y1-Y0+12); c.moveTo(eye[0]+18, eye[1]+2); c.arc(eye[0], eye[1]+2, 18, 0, Math.PI*2); c.fill('evenodd'); c.restore(); }
+  if (FX.dim) { const lastG = FX.sig2 ? G.back : G.grow, a = Math.min(1, (now-fx.tDim)/250)*(g === lastG ? Math.min(1, (1-k)/.4) : 1)*.55, drone = g >= G.sig;   // ほかを薄くする:初めは、映像の枠の外をぜんぶ。ドローンの周りの動きが始まったら、関わる空間とドローンの所だけ穴を開ける
+    c.save(); c.globalAlpha = Math.max(0, a); c.fillStyle = toneCss(V.bg); c.beginPath(); c.rect(-4000, -4000, 8000, 8000); if (drone) { if (!fx.hide) c.rect(X0-6, Y0-6, X1-X0+12, Y1-Y0+12); c.moveTo(eye[0]+18, eye[1]+2); c.arc(eye[0], eye[1]+2, 18, 0, Math.PI*2); } c.fill('evenodd'); c.restore(); }
+  if (g < G.sig) return;
   if (g === G.absorb) { if (k < .4) sn(X0, Y0, X1, Y1, k/.4); else if (B) toEye(ease((k-.4)/.6)); else sn(X0, Y0+(Y1-Y0)*(k-.4)/.6, X1, Y1); }
   if (g === G.fly && B) sn(eye[0]-5, eye[1]-5, eye[0]+5, eye[1]+5);
   if (g === G.write) { if (B && k < .3) toEye(1-ease(k/.3)); else { const q = B ? (k-.3)/.7 : k; sn(X0, Y0+(Y1-Y0)*q, X1, Y1); c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(X0, Y0+(Y1-Y0)*q-1, X1-X0, 2); } }   // 書き込みの行は、白い線が上から下へ走る
-  if (g === G.sig || g === G.back) { const path = leadPath(fx.e, cvL, W), q = g === G.sig ? 1-ease(k) : ease(k), p = alongPath(path, q);   // 信号:引出し線の上を、点が走る(sig は映像の枠 → ドローン、back はドローン → 映像の枠)
-    c.save(); c.strokeStyle = INK; c.lineWidth = V.frame.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((v, n) => n ? c.lineTo(...v) : c.moveTo(...v)); c.stroke();
-    c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; c.beginPath(); for (let n = 0; n <= 10; n++) { const v = alongPath(path, q+(g === G.sig ? .12 : -.12)*(1-n/10)); n ? c.lineTo(...v) : c.moveTo(...v); } c.stroke();   // 点の後ろに、短い尾
-    c.fillStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(p[0], p[1], 6, 0, Math.PI*2); c.fill(); c.stroke(); c.restore(); } }
+  if (g === G.sig || g === G.back) { const path = leadPath(fx.e, cvL, W), LEN = .3, h = g === G.sig ? 1-ease(Math.max(0, (k-.25)/.75))*(1+LEN) : ease(Math.min(1, k/.9))*(1+LEN)-LEN, seg = subPath(path, h, h+LEN), ln = (pts, w, col, al) => { c.globalAlpha = al; c.strokeStyle = col; c.lineWidth = w; c.beginPath(); pts.forEach((v, n) => n ? c.lineTo(...v) : c.moveTo(...v)); c.stroke(); };
+    // 信号:引出し線の一部が、太く、明るくなって進む(sig は映像の枠 → ドローン。枠が光ってから線へ伝わる / back はドローン → 映像の枠)
+    c.save(); c.lineJoin = 'miter'; c.lineCap = 'butt'; ln(path, V.frame.w*1.2, INK, 1); if (g === G.back || k > .25) { c.lineCap = c.lineJoin = 'round'; ln(seg, 11, SIGC, .3); ln(seg, 5, SIGC, 1); } c.restore(); } }
 // 引出し線の道すじ:縦と横だけで折れる。ほかのカメラ空間の枠とドローンを、できるだけ避ける
 function route(a, b, obs, W, tx) { const hit = (p, q, r) => Math.max(p[0], q[0]) > r.X0 && Math.min(p[0], q[0]) < r.X1 && Math.max(p[1], q[1]) > r.Y0 && Math.min(p[1], q[1]) < r.Y1, cands = [];
   for (let y = a[1]+8; y < b[1]-6; y += 8) cands.push([a, [a[0], y], [b[0], y], b]);   // 縦 → 横 → 縦
