@@ -52,7 +52,8 @@ const PLAYERS = {
     for (const dx of [60, 130, 130, -90]) { await page.mouse.move(195, 300); await page.mouse.down(); await page.mouse.move(195 + dx, 300, { steps: 3 }); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForFunction(() => window.__angle.state().stop, null, { timeout: 30000 }); }   // どこで離しても、どれかの画角に止まる
     await turn('show'); await shot('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'fx'); await turning();
     await want('間違えると、崩れて、回す画面へ戻る', st => st.open === 'A' && st.used.length === 0);
-    await turn('hide'); await shot('hide'); await page.click('#go'); await whole(); await want('階段を隠すと、低い道に届く', st => st.used.join() === 'A'); await shot('low');
+    await turn('hide'); await shot('hide'); await page.click('#go'); await whole(); await want('階段を隠すと、低い道に届く', st => st.used.join() === 'A' && st.shots === 3 && st.see === 2); await shot('low');
+    await page.click('#wrapL'); await until(() => window.__angle.state().busy === 0); await want('左の枠を押すと、前の映像を見返す', st => st.see === 1); await shot('past');
     await page.click('#undo'); await want('巻き戻せる', st => st.used.length === 0); await tap('A'); await turn('hide'); await page.click('#go'); await whole();
     await tap('B'); await turn('rev'); await page.click('#go'); await until(() => window.__angle.S.spark); await shot('meet'); await turning(); await want('左右が逆だと、ぶつかって崩れ、回す画面へ戻る', st => st.used.length === 1 && st.open === 'B' && !st.gone);
     await turn('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'done'); await want('ゴールに着く', st => st.used.join() === 'A,B'); await shot('done');

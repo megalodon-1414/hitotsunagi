@@ -1,4 +1,5 @@
 // 画角を探す試作の流れ:全体の画面 → 空間を押す(ドローンが飛んでいく) → ほかが白く消えて近づく → 回して画角を探す → 繋ぐ
+//   ドローンは2体。1体は今の映像(左の枠)、もう1体は次の映像(右の枠)を撮る。繋ぐと、次のドローンが「今」になる
 //   → 受け皿に届く/箱庭の壁に当たる・向き合ってぶつかる(道ごと崩れ、主人公も落ちて、次の主人公がスタートから来る)
 import { createRenderer } from '../../src/bridge/gl.js';
 import { rawTex } from '../../src/bridge/texture.js';
@@ -66,12 +67,13 @@ function load(n) {
   stage = STAGES[no];
   tweens = [];
   board = boardItems();
-  Object.assign(S, { st: begin(stage), placed: [], moving: null, rise: null, open: null, focus: false, stop: null, ghost: null, mode: 'whole', left: 'start', last: null, ext: {}, history: [], extra: null, wall: null, spark: null });
+  Object.assign(S, { st: begin(stage), placed: [], moving: null, rise: null, open: null, focus: false, stop: null, ghost: null, mode: 'whole', shots: [{ road: 'start' }], see: 0, recv: null, end: false, last: null, ext: {}, history: [], extra: null, wall: null, spark: null });
   S.view = wholeView();
   measure();
   S.path = [[stage.start.end[0] + 0.5, stage.start.end[1] + 0.5, 0], ...pathPoints(stage.start)]; // 主人公が、スタートから今の場所まで歩く道筋
   S.hero = { p: S.path[0], dir: [0, -1], dist: 0 };
-  S.dr = roadPose('start');
+  S.now = shotPose(S.shots[0]);
+  S.dr = beside(S.now);
   $('stage').textContent = 'TEST ' + stage.name;
   panel();
   S.home = walkHero(S.path, 1.6);
@@ -127,7 +129,7 @@ function walkers(q, { back, up, pale = 0 }, fade = true) {
 }
 // 動かしている・繋いで置いた空間。parts は [{ items 部品, l 空間の中のマス, dz 上下のずれ(null なら描かない)}]
 const placedItems = m => m.parts.flatMap(o => (o.dz == null ? [] : B.pose(o.items, [o.l[0], o.l[1], (o.l[2] || 0) + o.dz], m)));
-// ドローンは1台。今いる場所 S.dr は { p, a 見る点から見た方角(度) }
+// ドローンは2体。今を撮る S.now と、次を撮る S.dr。どちらも { p, a 見る点から見た方角(度) }
 function drone({ p, a }) {
   const d = P.drone(),
     z = p[2] + Math.sin(S.time * 2) * 0.04,
@@ -135,11 +137,15 @@ function drone({ p, a }) {
   return [{ mesh: d.body, off: [p[0], p[1], z], rot: [Math.cos(a * D), Math.sin(a * D)], texO: [0, 0, 0] }, { mesh: d.prop, part: true, off: [p[0], p[1], z + d.hub[2]], rot: [Math.cos(w), Math.sin(w)], texO: [0, 0, 0] }];
 }
 const mixPose = (a, b, k) => ({ p: mix(a.p, b.p, k), a: a.a + wrap(b.a - a.a) * k });
-// 主人公のいる道を撮る所/空間のそば/回す画面で、画角 d から撮る所
-function roadPose(id) {
-  const { eye, target } = roadOf(id).cam;
-  return { p: mix(target, eye, 0.45), a: Math.atan2(eye[1] - target[1], eye[0] - target[0]) / D };
+// 映像(盤面の道 { road }/繋いだ空間 { space, stop, m 置いた所 })を撮る所
+function shotPose(shot) {
+  let { eye, target } = shot.road ? roadOf(shot.road).cam : camOf(spaceOf(shot.space).side, shot.stop);
+  if (shot.road) [eye, target] = [eye, target].map(p => [p[0], p[1], p[2] + roadOf(shot.road).z]);
+  else [eye, target] = [eye, target].map(p => toWorld(p, shot.m));
+  return { p: mix(target, eye, shot.road ? 0.45 : 0.4), a: Math.atan2(eye[1] - target[1], eye[0] - target[0]) / D };
 }
+// 次を撮るドローンは、選ぶ空間が決まるまで、今を撮るドローンの隣で待つ
+const beside = q => ({ p: [q.p[0] + 0.5, q.p[1] - 0.5, q.p[2] + 0.2], a: q.a });
 const sidePose = at => ({ p: [at[0] + 0.5 + Math.cos(HOME * D) * 1.2, at[1] + 0.5 + Math.sin(HOME * D) * 1.2, (at[2] || 0) + 1.3], a: HOME });
 const camNow = s => (S.stop && S.mode === 'turn' ? camOf(s.side, S.stop) : camAt(s.side, S.stops, S.d, ANG[s.dir]));
 function shootPose(s) {
@@ -148,7 +154,8 @@ function shootPose(s) {
     l = Math.hypot(...v);
   return { p: toWorld(c.target.map((t, i) => t + (v[i] / l) * FAR), poseOf(s)), a: S.d };
 }
-const flyTo = (to, sec = T.zoom) => { const from = S.dr; return tween(sec, k => { S.dr = mixPose(from, to, k); S.dr.p[2] += Math.sin(k * Math.PI) * 0.5; }); };
+const fly = (who, to, sec = T.zoom) => { const from = S[who]; return tween(sec, k => { S[who] = mixPose(from, to, k); S[who].p[2] += Math.sin(k * Math.PI) * 0.5; }); },
+  flyTo = (to, sec) => fly('dr', to, sec);
 const poseOf = s => ({ at: [...s.at, 0], ang: ANG[s.dir] });
 const extOf = s => ({ ...S.ext[s.id], grey: 0.5, pale: T.pale });
 function wholeItems(except) {
@@ -169,7 +176,7 @@ function wholeItems(except) {
     solid.push(...extItems(m, { ...e, back: e.back * m.idle, up: Math.max(1, e.up * m.idle) }));
   }
   for (const h of [S.hero, S.extra]) if (h && !h.gone) people.push(B.person(h.who || 'hero', h.p, h.dir, h.walking ? h.dist : null, h.edge));
-  if (!except) people.push(...drone(S.dr));
+  people.push(...drone(S.now), ...(except || S.end ? [] : drone(S.dr))); // ゴールに着いたら、次を撮るドローンはもういない
   return { solid, people };
 }
 
@@ -351,6 +358,7 @@ async function enter(id, d0) {
     fly = k => { S.dr = mixPose(from, shootPose(s), ease(clamp(k))); };
   S.mode = 'fx';
   S.last = null;
+  see(S.shots.length - 1); // 見返していたら、いちばん新しい映像へ戻す(繋ぐのは、いつもその続き)
   S.ghost = makeGhost(id);
   S.open = id;
   S.focus = true;
@@ -474,17 +482,34 @@ async function join() {
     const pts = routePoints({ ...r, route });
     if (r.ok) {
       const more = [...pts, ...pathPoints(r.join).slice(1)];
-      S.history.push({ st: S.st, placed: [...S.placed], left: S.left, path: S.path, dir: S.hero.dir });
+      S.history.push({ st: S.st, placed: [...S.placed], shots: S.shots, path: S.path, dir: S.hero.dir });
       S.placed.push(m);
       S.moving = null;
       S.st = r.next;
       S.path = [...S.path, ...more];
       measure();
+      S.shots = [...S.shots, { space: id, stop, m }];
+      see(S.shots.length - 1);
+      // 受け皿も1本の映像。次のドローンが先に着いて待ち、右の枠に映す
+      const road = { road: r.join.id };
+      S.recv = road;
+      flash();
+      panel();
+      flyTo(shotPose(road), 0.9);
       await walkHero(more, T.walk);
-      if (r.goal) return clear();
-      S.left = r.join.id;
+      // 次のドローンが「今」になり、役目を終えたドローンは、次を撮るために隣へ来る
+      S.shots = [...S.shots, road];
+      S.see = S.shots.length - 1;
+      [S.now, S.dr] = [S.dr, S.now];
+      S.now = shotPose(road);
+      S.recv = S.last = null;
+      if (r.goal) {
+        S.end = true;
+        panel();
+        return clear();
+      }
+      flyTo(beside(S.now));
       S.mode = 'whole';
-      flyTo(roadPose(S.left));
       return panel();
     }
     await walkHero(pts, T.walk * 1.4);
@@ -565,12 +590,19 @@ async function clear() {
   S.mode = 'done';
   panel();
 }
+// 今の映像を、n 本目の映像にする(前の映像を見返す)。今のドローンが、それを撮った所へ飛ぶ
+function see(n) {
+  if (n === S.see) return;
+  S.see = n;
+  fly('now', shotPose(S.shots[n]));
+  panel();
+}
 function undo() {
   const h = S.history.pop();
   if (!h) return;
   tweens = [];
   S.home = Promise.resolve();
-  Object.assign(S, { st: h.st, placed: h.placed, left: h.left, path: h.path, hero: { p: h.path.at(-1), dir: h.dir, dist: 0 }, dr: roadPose(h.left) });
+  Object.assign(S, { st: h.st, placed: h.placed, shots: h.shots, see: h.shots.length - 1, path: h.path, hero: { p: h.path.at(-1), dir: h.dir, dist: 0 }, now: shotPose(h.shots.at(-1)), dr: beside(shotPose(h.shots.at(-1))) });
   measure();
   panel();
 }
@@ -602,11 +634,15 @@ function video(cv, kind, now) {
       e0 = [a[0], a[1], hi[0] / 2, hi[1] / 2],
       e1 = [b[0], b[1], ho[0] / 2, ho[1] / 2];
     list = r.cells.flatMap((cell, i) => B.pose(P.cell(linksOf(dirs[i]), cell), [0, 0], { at: [...cell, 0], ang: 0 }));
-    for (let i = 1; i < 3; i++) list.push(...B.pose(P.road(i), [0, 0], q([p0[0] + hi[0] * i, p0[1] + hi[1] * i, 0], r.in), { edge: e0 }), ...B.pose(P.road(i), [0, 0], q([p1[0] + ho[0] * i, p1[1] + ho[1] * i, 0], last), { edge: e1 }));
-    const path = [[a[0] + hi[0] * 2, a[1] + hi[1] * 2, 0], ...pts.map(p => [p[0], p[1], 0]), [b[0] + ho[0] * 2, b[1] + ho[1] * 2, 0]],
+    for (let i = 1; i < 3; i++) list.push(...B.pose(P.road(i), [0, 0], q([p0[0] + hi[0] * i, p0[1] + hi[1] * i, 0], r.in), { edge: e0 }));
+    if (kind.road === 'goal') list.push(...P.end(true, ...r.end, 0));
+    else for (let i = 1; i < 3; i++) list.push(...B.pose(P.road(i), [0, 0], q([p1[0] + ho[0] * i, p1[1] + ho[1] * i, 0], last), { edge: e1 }));
+    const goal = kind.road === 'goal',
+      c = goal && [r.end[0] + 0.5, r.end[1] + 0.5],
+      path = [[a[0] + hi[0] * 2, a[1] + hi[1] * 2, 0], ...pts.map(p => [p[0], p[1], 0]), ...(goal ? [[...c, 0], [c[0] - S2 * 0.75, c[1] - S2 * 0.75, 0], [c[0] - S2 * 3.4, c[1] - S2 * 3.4, 2.65]] : [[b[0] + ho[0] * 2, b[1] + ho[1] * 2, 0]])],
       d = (S.time * PACE) % lengthOf(path),
       w = along(path, d);
-    people = [B.person('hero', w.p, w.dir, d, d < 2 ? e0 : e1)];
+    people = [B.person('hero', w.p, w.dir, d, d < 2 ? e0 : goal ? undefined : e1)];
     cam = r.cam;
   } else {
     const s = spaceOf(kind.space),
@@ -630,8 +666,9 @@ let vid = 0,
 function videos(now) {
   if (now - vidT < 1000 / 24) return; // 2つの枠を交代で、毎秒12コマずつ
   vidT = now;
-  if (vid++ & 1) return video(cvL, S.mode === 'done' ? null : { road: S.left }, now);
+  if (vid++ & 1) return video(cvL, S.shots[S.see], now);
   if (S.open && S.mode === 'turn' && S.clear > 0) return video(cvR, { space: S.open, cam: camNow(spaceOf(S.open)), clear: S.stop ? 1 : S.clear }, now);
+  if (S.recv) return video(cvR, S.recv, now);
   if (S.mode === 'fx' && S.last) return video(cvR, { space: S.last.id, stop: S.last.stop, clear: 1 }, now);
   video(cvR, null, now);
 }
@@ -665,6 +702,28 @@ function marks(v) {
     g.lineJoin = g.lineCap = 'round';
     g.stroke();
   }
+}
+// ドローンの番号札。色と番号が、映像の枠と同じ
+function tags(v, off = [0, 0]) {
+  const put = ({ p }, n, color) => {
+    const [x, y] = v.pr([p[0] - off[0], p[1] - off[1], p[2] + 0.42]),
+      w = n > 9 ? 22 : 17;
+    g.fillStyle = WHITE;
+    g.beginPath();
+    g.roundRect(x - w / 2 - 1.5, y - 17.5, w + 3, 18, 7);
+    g.fill();
+    g.fillStyle = color;
+    g.beginPath();
+    g.roundRect(x - w / 2, y - 16, w, 15, 5.5);
+    g.fill();
+    g.fillStyle = WHITE;
+    g.font = '600 11px "Plex Mono",ui-monospace,monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(n, x, y - 8);
+  };
+  if (!S.open) put(S.now, S.see + 1, INK);
+  if (!S.end) put(S.dr, S.shots.length + 1, NEXT);
 }
 // 箱庭の壁(当たった所だけ、波のように見える)と、ぶつかった印
 function impacts(v) {
@@ -776,6 +835,8 @@ function step(dt, now) {
       dr = { ...S.dr, p: [S.dr.p[0] - s.at[0], S.dr.p[1] - s.at[1], S.dr.p[2]] };
     lastView = shot([...coreItems(s, q), ...extItems(q, S.near)], [...walkers(q, S.near), ...drone(dr), ...frustum(s, q, dr)], S.view, { hex: SMALL.hex, grid: S.grid, key: S.mode === 'turn' && `turn${no}${s.id}` });
     blit(g);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!S.ghost) tags(lastView, s.at);
   } else {
     drawWhole();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -786,6 +847,7 @@ function step(dt, now) {
       marks(lastView);
     }
     impacts(lastView);
+    tags(lastView);
   }
 }
 
@@ -797,6 +859,10 @@ function panel() {
   $('wrapR').classList.toggle('empty', !turn && S.mode !== 'fx');
   $('hintTurn').toggleAttribute('hidden', !turn || S.touched);
   $('cams').classList.toggle('pick', S.focus);
+  $('wrapL').querySelector('b').textContent = S.see + 1;
+  $('wrapR').querySelector('b').textContent = S.shots.length + 1;
+  $('wrapR').querySelector('b').hidden = S.end;
+  $('wrapL').classList.toggle('past', S.see < S.shots.length - 1);
   $('ui').hidden = S.mode === 'done';
   $('done').hidden = S.mode !== 'done';
 }
@@ -843,8 +909,16 @@ const release = e => {
     })
     .filter(h => h.in)
     .sort((a, b) => a.d - b.d)[0];
-  if (hit) enter(hit.s.id);
+  if (hit) return enter(hit.s.id);
+  // 通った所を押すと、その映像を見返す
+  const back = S.shots
+    .map((shot, i) => ({ i, d: Math.min(...spots(shot).map(p => Math.hypot(...lastView.pr(p).map((v, j) => v - [x, y][j])))) }))
+    .sort((a, b) => a.d - b.d)[0];
+  if (back.d < 30) see(back.i);
 };
+// その映像が撮る所の、マスの真ん中
+const spots = ({ road, m }) => (road ? pathPoints(roadOf(road)) : [0, -1].map(x => toWorld([x + 0.5, 0.5, 0], m)));
+$('wrapL').onclick = () => { if (S.mode === 'whole') see(S.see ? S.see - 1 : S.shots.length - 1); }; // 左の枠を押すと、1本ずつ前へ
 box.addEventListener('pointerup', release);
 box.addEventListener('pointercancel', () => (drag = null));
 async function back() {
@@ -854,7 +928,7 @@ async function back() {
   await leave();
   S.mode = 'whole';
   panel();
-  flyTo(roadPose(S.left));
+  flyTo(beside(S.now));
 }
 $('go').onclick = join;
 $('undo').onclick = back;
@@ -915,7 +989,7 @@ window.__angle = {
   T,
   ready: true,
   rate: v => (S.rate = v),
-  state: () => ({ mode: S.mode, open: S.open, stop: S.stop, used: S.st.used, d: S.d, hero: S.hero.p, moving: !!S.moving, gone: !!S.hero.gone, busy: tweens.length, fps: Math.round(fps) }),
+  state: () => ({ mode: S.mode, open: S.open, stop: S.stop, used: S.st.used, d: S.d, hero: S.hero.p, moving: !!S.moving, gone: !!S.hero.gone, shots: S.shots.length, see: S.see, busy: tweens.length, fps: Math.round(fps) }),
   at: id => {
     const [x0, y0, x1, y1] = rectOf(spaceOf(id), lastView),
       r = box.getBoundingClientRect();
