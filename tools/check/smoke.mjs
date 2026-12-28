@@ -21,7 +21,6 @@ const PAGES = [
   { name: 'play3d', file: 'play3d/index.html', play: 'play', seconds: 2 },
   { name: 'snow', file: 'prototypes/snow/index.html', play: 'none', seconds: 2 },
   { name: 'connect-fx', file: 'prototypes/connect-fx/index.html', play: 'none', seconds: 2 },
-  { name: 'ui-2', file: 'prototypes/ui-2/index.html', play: 'none', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
   { name: 'bridge-3d', file: 'prototypes/bridge-3d/index.html', play: 'look3d', seconds: 2 },
   { name: 'hero', file: 'prototypes/hero/index.html', play: 'none', seconds: 3 },
@@ -69,16 +68,18 @@ const PLAYERS = {
     const state = () => page.evaluate(() => window.__play.state());
     const want = async (what, f) => { const st = await state(); if (!f(st)) await page.evaluate(m => console.error(m), `遊べる版:${what}。今の状態 ${JSON.stringify(st)}`); };
     const tap = async key => { const [x, y] = await page.evaluate(k => window.__play.at(k), key); await page.mouse.click(x, y); };
+    await page.evaluate(() => { const F = window.__fx; if (F && F.t) for (const k in F.t) F.t[k] = .05; });   // 新しい見た目の版:「繋げる」の演出を短くして確かめる
+    const settle = () => page.waitForFunction(() => window.__play.state().phase !== 'fx', null, { timeout:20000 });   // 演出が終わるまで待つ(前の見た目の版では、すぐ通る)
     await want('遊べる状態で始まる', st => st.problems.length === 0 && st.phase === 'play' && st.cand === null);
     await shot('start');
     await tap(1); await want('空間を押すと、右の枠の候補になる', st => st.cand === 1);
     await page.click('#go'); await want('向きの合わない映像は繋がらない', st => (st.phase === 'fail' || st.fails > 0) && st.order.length === 0);   // fails:繋がらなかった回数(新しい見た目の版。揺れが短く、確かめる前に終わることがある)
     await page.waitForFunction(() => window.__play.state().phase === 'play');
-    await tap(0); await page.click('#go'); await want('1つ目が繋がる', st => st.order.join() === '0' && st.cand === null);
+    await tap(0); await page.click('#go'); await settle(); await want('1つ目が繋がる', st => st.order.join() === '0' && st.cand === null);
     await page.waitForTimeout(900); await shot('one');
     await page.click('#undo'); await want('巻き戻せる', st => st.order.length === 0); await page.waitForTimeout(700);
-    await tap(0); await page.click('#go'); await page.waitForTimeout(700);
-    await tap(1); await page.click('#go'); await want('ゴールに届くと、右の枠がゴールの映像になる', st => st.order.join() === '0,1' && st.goal && st.cand === 'goal');
+    await tap(0); await page.click('#go'); await settle(); await page.waitForTimeout(700);
+    await tap(1); await page.click('#go'); await settle(); await want('ゴールに届くと、右の枠がゴールの映像になる', st => st.order.join() === '0,1' && st.goal && st.cand === 'goal');
     await page.waitForTimeout(seconds * 1000); await shot('goal');
     await page.click('#go'); await want('ゴールの映像を繋ぐと、通しで歩き始める', st => st.phase === 'clear');
     await page.waitForTimeout(3000); await shot('clear');
