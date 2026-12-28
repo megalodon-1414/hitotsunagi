@@ -9,14 +9,15 @@ export const TUNE = {
   white: ['白く消える長さ(秒)', 0.45, 0.1, 1.5, 0.05],
   land: ['空間が動いて着く長さ(秒)', 0.8, 0.2, 2, 0.05],
   walk: ['主人公が渡る速さ(マス/秒)', 3, 1, 8, 0.25],
+  gap: ['主人公が続いて来る間隔(マス。0 は1人だけ)', 5, 0, 12, 0.5],
   fall: ['崩れて落ちる長さ(秒)', 1.3, 0.3, 3, 0.1],
   reach: ['待つ空間の道が見える長さ(マス)', 2, 1, 4, 0.25],
   pale: ['余った道の薄さ', 0.5, 0, 0.9, 0.05],
-  guide: ['次の行き先を示す(0 なし)', 1, 0, 1, 1],
+  guide: ['待っていると、ドローンが次の場所を示す(0 なし)', 1, 0, 1, 1],
   frame: ['撮る範囲の立体の枠(0 なし)', 1, 0, 1, 1],
   grid: ['マス目(0 なし)', 0, 0, 1, 1],
 };
-const KEY = 'hito-angle-play-2';
+const KEY = 'hito-angle-play-3';
 export const T = Object.fromEntries(Object.entries(TUNE).map(([k, v]) => [k, v[1]]));
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) || '{}');

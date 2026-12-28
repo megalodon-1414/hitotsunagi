@@ -5,7 +5,7 @@
 <style>
 /* 画面の形は、遊べる版(play3d/)に合わせてある */
 @font-face{font-family:"Plex Mono";font-weight:600;src:url(../../play3d/fonts/ibm-plex-mono-latin-600-normal.woff2) format("woff2")}
-:root{--ink:#2b2a27;--ink2:#5c584f;--paper:#e2e5ff;--line:#8a857a;--next:#c2371f;--shade:rgba(224,65,47,.62);--mono:"Plex Mono",ui-monospace,Menlo,monospace}
+:root{--ink:#2b2a27;--ink2:#5c584f;--paper:#e2e5ff;--line:#8a857a;--next:#4a4fb3;--shade:rgba(74,79,179,.42);--mono:"Plex Mono",ui-monospace,Menlo,monospace}
 html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:14px/1.45 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 main{position:relative;display:flex;flex-direction:column;max-width:480px;height:100dvh;margin:0 auto;overflow:hidden;--w:min(100vw,480px)}
 #box{flex:1;min-height:0;width:100%;touch-action:none}
@@ -34,7 +34,7 @@ svg{display:block}[hidden]{display:none!important}
 .cam+.cam b{background:var(--next)}
 .cam.empty{border-color:var(--line);box-shadow:none}.cam.empty b{background:var(--line)}
 .hit{animation:hit .32s cubic-bezier(.2,1.6,.4,1)}
-@keyframes hit{0%{transform:scale(1)}35%{transform:scale(1.06);box-shadow:0 0 0 6px rgba(224,65,47,.35)}100%{transform:scale(1)}}
+@keyframes hit{0%{transform:scale(1)}35%{transform:scale(1.06);box-shadow:0 0 0 6px rgba(74,79,179,.35)}100%{transform:scale(1)}}
 #ui,#done{display:flex;align-items:center;gap:12px;margin-top:16px}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;height:56px;border:2px solid var(--ink);border-radius:28px;font:600 11px/1 var(--mono);letter-spacing:.16em;box-shadow:3px 3px 0 var(--shade)}
 .btn svg{width:24px;height:24px}.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--shade)}
@@ -51,7 +51,7 @@ svg{display:block}[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.hit,#hintTurn{animation:none}.cam canvas{transition:none}}
 </style></head><body><main>
 <div id="view"><canvas id="box"></canvas>
-<svg id="hintTurn" hidden viewBox="0 0 150 36" fill="none" stroke="#e0412f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14Q75 38 138 14"/><path d="M14 25 10 13 23 10M136 25l4-12-13-3"/></svg></div>
+<svg id="hintTurn" hidden viewBox="0 0 150 36" fill="none" stroke="#4a4fb3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14Q75 38 138 14"/><path d="M14 25 10 13 23 10M136 25l4-12-13-3"/></svg></div>
 <div id="top"><span id="stage"></span><div id="tools"><button id="mark" aria-label="撮れる場所の見せ方を切り替える"><span>A</span></button><button id="gear" aria-label="調整"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span></button></div></div>
 <div id="bottom">
 <div id="cams"><div class="cam" id="wrapL"><canvas id="camL"></canvas><b>1</b></div><div class="cam empty" id="wrapR"><canvas id="camR"></canvas><b>2</b></div></div>
