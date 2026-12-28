@@ -3,111 +3,114 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>画面の作り直しの見本</title>
 <style>
-/* 画面の作り直しの見本(2026-12-28)。本体(play3d)と同じゲームを、決まった寸法と文字の決まりで組み直したもの。考え方は README.md。
-   寸法は 4 の倍数だけ。文字は 4 段だけ。押せる物は 48px 以上。色だけで区別しない(札の文字と形を足す)。 */
+/* 画面の作り直しの見本(2版、2026-12-28)。本体(play3d)と同じゲーム。向きは、ユーザーが2択の見本で選んだもの:
+   モニターに機材ふうの表示/等幅の英数字/丸い形/細い線/記号+小さな英字/明るい地のまま/ざらつき+明るい色の影。考え方は README.md */
+@font-face{font-family:"Plex Mono";font-weight:400;src:url(fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Plex Mono";font-weight:600;src:url(fonts/ibm-plex-mono-latin-600-normal.woff2) format("woff2")}
 :root{
-  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;--s8:32px;          /* すきま */
-  --r1:8px;--r2:12px;                                                  /* 角の丸み */
-  --t-s:12px;--t-m:14px;--t-l:17px;--t-xl:20px;                        /* 文字 */
-  --hit:48px;                                                          /* 押せる物の最小 */
-  --ink:#2b2a27;--ink2:#5c584f;--paper:#e9e4d8;--card:#f6f2e8;--line:#8a857a;--next:#c2371f;--me:#b8501a;--sig:#ffcf3a;
-  --fast:110ms;--mid:240ms;--slow:400ms;--ease:cubic-bezier(.2,0,.38,.9);
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;
+  --hit:48px;--ln:2px;
+  --ink:#2b2a27;--ink2:#5c584f;--paper:#e9e6ee;--line:#8a857a;--next:#c2371f;--shade:rgba(224,65,47,.62);
+  --fast:110ms;--mid:240ms;--ease:cubic-bezier(.2,0,.38,.9);
+  --mono:"Plex Mono",ui-monospace,Menlo,monospace;
+  --grain:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .34 -.1'/></filter><rect width='140' height='140' filter='url(%23n)'/></svg>");
 }
-html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:var(--t-m)/1.45 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:14px/1.45 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 main{position:relative;max-width:480px;margin:0 auto;height:100dvh;overflow:hidden;--w:min(100vw,480px)}
 .layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
 #box{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:manipulation}
-button{font:inherit;color:inherit;touch-action:manipulation;-webkit-appearance:none;appearance:none}
+button{font:inherit;color:inherit;touch-action:manipulation;-webkit-appearance:none;appearance:none;background:none;border:0;padding:0}
+svg{display:block}
 [hidden]{display:none!important}
+.m{font-family:var(--mono);font-weight:600;letter-spacing:.12em;text-transform:uppercase}
 
-/* 上の帯:ステージの名前、進み具合、設定。箱庭の上に浮かせる */
-#top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:var(--s3);padding:calc(var(--s2) + env(safe-area-inset-top)) calc(var(--s3) + env(safe-area-inset-right)) var(--s2) calc(var(--s4) + env(safe-area-inset-left));pointer-events:none}
-#stage{font-size:var(--t-s);font-weight:700;letter-spacing:.08em;color:var(--ink2)}
-#prog{display:flex;align-items:center;gap:var(--s1);flex:1}
-#prog i{display:block;width:10px;height:10px;border-radius:50%;border:2px solid var(--ink);box-sizing:border-box;transition:background var(--mid) var(--ease)}
-#prog i.on{background:var(--ink)}
-#prog i.end{border-radius:2px}                                       /* スタートとゴールは四角(形でも区別) */
-#prog i.goal.on{background:var(--me);border-color:var(--me)}
-#prog u{display:block;width:var(--s3);height:2px;background:var(--line);transition:background var(--mid) var(--ease)}
-#prog u.on{background:var(--ink)}
-#gear{pointer-events:auto;width:var(--hit);height:var(--hit);border:0;background:none;font-size:22px;line-height:1;border-radius:50%}
+#top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:calc(var(--s2) + env(safe-area-inset-top)) calc(var(--s3) + env(safe-area-inset-right)) 0 calc(var(--s4) + env(safe-area-inset-left));pointer-events:none}
+#stage{font-size:12px;color:var(--ink2)}
+#gear{pointer-events:auto;width:var(--hit);height:var(--hit);display:grid;place-items:center}
+#gear span{width:36px;height:36px;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:50%;background:rgba(233,230,238,.7)}
+#gear svg{width:18px;height:18px}
 
-/* 下:案内の1行、映像の枠2つ、操作 */
 #bottom{position:absolute;left:0;right:0;bottom:0;padding:0 calc(var(--s4) + env(safe-area-inset-right)) calc(var(--s4) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left))}
-#coach{min-height:20px;margin:0 0 var(--s2);text-align:center;font-size:var(--t-m);font-weight:700;transition:opacity var(--mid) var(--ease)}
-#coach.bad{color:var(--next)}
-#cams{display:flex;justify-content:center;align-items:flex-start;gap:var(--s3)}
-.cam{position:relative;line-height:0;border:3px solid var(--ink);border-radius:var(--r1);background:#fff;transition:opacity var(--fast) var(--ease)}
+#cams{display:flex;justify-content:center;gap:var(--s4)}
+.cam{position:relative;line-height:0;border:var(--ln) solid var(--ink);border-radius:18px;background:#fff;box-shadow:3px 3px 0 var(--shade);transition:opacity var(--fast) var(--ease)}
 .cam+.cam{border-color:var(--next)}
-.cam canvas{display:block;width:min(calc((var(--w) - 2*var(--s4) - var(--s3) - 12px)/2),21dvh);aspect-ratio:1/1;border-radius:5px}
-.cam::before{position:absolute;left:-3px;top:-3px;z-index:1;padding:0 var(--s2);height:22px;line-height:22px;font-size:var(--t-s);font-weight:700;color:#fff;background:var(--ink);border-radius:var(--r1) 0 var(--r1) 0;content:"● いま"}
-.cam+.cam::before{background:var(--next);content:"▶ つぎ"}
-.cam.empty{border-style:dashed;border-color:var(--line);background:var(--card)}
-.cam.empty::before{background:var(--line)}
+.cam canvas{display:block;width:min(calc((var(--w) - 3*var(--s4) - 8px)/2),21dvh);aspect-ratio:1/1;border-radius:16px}
+.cam::after{content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(43,42,39,.07) 0 1px,transparent 1px 3px),var(--grain);mix-blend-mode:multiply}   /* 走査線と、ざらつき */
+.osd{position:absolute;z-index:1;display:flex;align-items:center;gap:6px;height:20px;padding:0 7px;border-radius:10px;background:rgba(43,42,39,.62);color:#fff;font:600 10.5px/20px var(--mono);letter-spacing:.1em;white-space:nowrap}
+.osd.tl{left:8px;top:8px;padding-left:3px}.osd.br{right:8px;bottom:8px;font-weight:400;letter-spacing:.06em}
+.osd b{display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#fff;color:var(--ink);font-size:10px;letter-spacing:0}
+.cam+.cam .osd b{background:var(--next);color:#fff}
+.cam.empty{border-color:var(--line);box-shadow:none;background:#dcd9e2}
 .cam.empty canvas{opacity:0}
-.cam.empty::after{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:var(--s2);line-height:1.45;text-align:center;white-space:pre;font-size:var(--t-m);color:var(--ink2);content:"箱庭のカメラを\A えらぶ"}
+.cam.empty .tl{display:none}
+.cam.empty .ns{display:block}
+.ns{display:none;position:absolute;left:0;right:0;top:50%;margin-top:-10px;text-align:center;font:600 11px/20px var(--mono);letter-spacing:.22em;color:var(--ink2)}
 .cam.dim{opacity:.4}.cam.off{opacity:.25}
 .cam.shake{animation:shake .14s linear 3}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
-#ui,#done{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s4)}
-#ui button,#done button{min-height:var(--hit);padding:0 var(--s4);border:2px solid var(--ink);border-radius:var(--r2);background:var(--paper);font-size:var(--t-l);font-weight:700;transition:transform var(--fast) var(--ease),background var(--fast) var(--ease)}
-#ui button:active,#done button:active{transform:scale(.97)}
-#undo{flex:0 0 auto;font-size:var(--t-m)!important}
-#undo::before{content:"↩ "}
-#go{flex:1;background:var(--ink)!important;color:var(--paper)}
-#ui button:disabled{border-color:var(--line);color:var(--line);background:var(--paper)!important;border-style:dashed}   /* 押せないことは、薄さではなく、破線と色で示す */
-#done b{flex:1;font-size:var(--t-xl);letter-spacing:.2em}
-#done button{background:var(--me);border-color:var(--me);color:#fff}
-#msg{position:absolute;left:var(--s4);right:var(--s4);top:calc(64px + env(safe-area-inset-top));padding:var(--s3) var(--s4);border:2px solid var(--ink);border-radius:var(--r2);background:var(--card);font-size:var(--t-m)}
 
-/* 設定の紙:ふだん使わない物(確認用の数字、見え方の切り替え)は、ここへしまう */
-#shade{position:absolute;inset:0;background:rgba(43,42,39,.35);z-index:8}
-#sheet{position:absolute;left:0;right:0;bottom:0;z-index:9;padding:var(--s4) calc(var(--s4) + env(safe-area-inset-right)) calc(var(--s6) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));background:var(--card);border-top:2px solid var(--ink);border-radius:var(--r2) var(--r2) 0 0}
-#sheet h2{margin:0 0 var(--s3);font-size:var(--t-l)}
-#sheet .row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--hit);border-top:1px solid var(--line);font-size:var(--t-m)}
-#sheet .row button,#close{min-height:var(--hit);padding:0 var(--s4);border:2px solid var(--ink);border-radius:var(--r2);background:var(--paper);font-size:var(--t-m);font-weight:700}
-#sheet input[type=checkbox]{width:24px;height:24px}
-#fps{font-size:var(--t-s);color:var(--ink2);padding:var(--s3) 0;flex:1;text-align:right}
-#close{display:block;width:100%;margin-top:var(--s4);background:var(--ink);color:var(--paper)}
+#prog{display:flex;align-items:center;justify-content:center;gap:5px;height:28px}
+#prog i{display:block;width:7px;height:7px;border-radius:50%;border:1.5px solid var(--ink);box-sizing:border-box;transition:background var(--mid) var(--ease)}
+#prog i.on{background:var(--ink)}
+#prog i.end{width:9px;height:9px;border-radius:2.5px}
+#prog i.goal.on{background:var(--next);border-color:var(--next)}
+#prog u{display:block;width:14px;height:1.5px;background:var(--line);transition:background var(--mid) var(--ease)}
+#prog u.on{background:var(--ink)}
+
+#ui,#done{display:flex;align-items:center;gap:var(--s3)}
+.btn{display:flex;align-items:center;justify-content:center;gap:var(--s2);height:56px;border:var(--ln) solid var(--ink)!important;border-radius:28px;font:600 11px/1 var(--mono);letter-spacing:.16em;box-shadow:3px 3px 0 var(--shade);transition:transform var(--fast) var(--ease),box-shadow var(--fast) var(--ease),opacity var(--mid) var(--ease)}
+.btn svg{width:24px;height:24px}
+.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--shade)}
+.btn:disabled{opacity:.32;box-shadow:none}
+#undo{flex:0 0 96px;background:var(--paper)}
+#go{flex:1;background:var(--ink) var(--grain);color:var(--paper)}
+#go svg{width:28px;height:28px}
+#done b{flex:1;font-size:20px;letter-spacing:.24em}
+#again{flex:0 0 132px;background:var(--next) var(--grain);border-color:var(--next)!important;color:#fff}
+#msg{position:absolute;left:var(--s4);right:var(--s4);top:calc(64px + env(safe-area-inset-top));padding:var(--s3) var(--s4);border:var(--ln) solid var(--ink);border-radius:14px;background:var(--paper)}
+
+#shade{position:absolute;inset:0;background:rgba(43,42,39,.3);z-index:8}
+#sheet{position:absolute;left:var(--s2);right:var(--s2);bottom:calc(var(--s2) + env(safe-area-inset-bottom));z-index:9;padding:var(--s2) var(--s4) var(--s4);background:var(--paper);border:var(--ln) solid var(--ink);border-radius:24px;box-shadow:3px 3px 0 var(--shade)}
+#sheet .row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:52px;border-bottom:1px solid rgba(43,42,39,.18);font-size:11px}
+#pat,#close{min-height:36px;padding:0 var(--s3);border:1.5px solid var(--ink);border-radius:18px;font-size:12px}
+#close{display:block;width:100%;min-height:var(--hit);margin-top:var(--s4);border-radius:24px;font-size:11px}
+#fps{font:400 11px var(--mono);color:var(--ink2);text-align:right;flex:1;padding:var(--s3) 0}
+.sw{position:relative;width:44px;height:26px}.sw input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0}
+.sw span{display:block;width:100%;height:100%;border:1.5px solid var(--ink);border-radius:13px;box-sizing:border-box;transition:background var(--mid) var(--ease)}
+.sw span::after{content:"";position:absolute;left:4px;top:4px;width:18px;height:18px;border-radius:50%;background:var(--ink);transition:transform var(--mid) var(--ease),background var(--mid) var(--ease)}
+.sw input:checked+span{background:var(--ink)}.sw input:checked+span::after{transform:translateX(18px);background:var(--paper)}
 @media (prefers-reduced-motion:reduce){.cam.shake{animation:none}*{transition-duration:1ms!important}}
 </style></head><body><main>
 <canvas id="box"></canvas>
-<div id="top"><span id="stage">ステージ 1</span><div id="prog" aria-label="進み具合"></div><button id="gear" aria-label="設定">⚙</button></div>
+<div id="top"><span id="stage" class="m">Stage 01</span><button id="gear" aria-label="設定"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span></button></div>
 <div id="bottom">
-<p id="coach" aria-live="polite"></p>
-<div id="cams"><div class="cam"><canvas id="camL"></canvas></div><div class="cam"><canvas id="camR"></canvas></div></div>
-<div id="ui"><button id="undo">巻き戻し</button><button id="go">繋げる</button></div>
-<div id="done" hidden><b>ひとつなぎ</b><button id="again">もう一度</button></div>
+<div id="cams"><div class="cam"><canvas id="camL"></canvas><span class="osd tl"><b>1</b><span id="idL">CAM 00</span></span><span class="osd br" id="tcL">00:00:00:00</span></div><div class="cam"><canvas id="camR"></canvas><span class="osd tl"><b>2</b><span id="idR">CAM --</span></span><span class="osd br" id="tcR">--:--:--:--</span><span class="ns">NO SIGNAL</span></div></div>
+<div id="prog" aria-label="進み具合"></div>
+<div id="ui"><button id="undo" class="btn" aria-label="巻き戻し"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/></svg>UNDO</button><button id="go" class="btn" aria-label="繋げる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><rect x="2.5" y="6" width="8" height="12" rx="1.8"/><rect x="13.5" y="6" width="8" height="12" rx="1.8"/><path d="M8 12h8M14 9.5l2.5 2.5-2.5 2.5"/></svg>JOIN</button></div>
+<div id="done" hidden><b>ひとつなぎ</b><button id="again" class="btn" aria-label="もう一度"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M19 5v5h-5"/><path d="M19 10a7.5 7.5 0 1 0 .6 5"/></svg>RETRY</button></div>
 </div>
 <div id="msg" hidden></div>
 <div id="shade" hidden></div>
-<div id="sheet" hidden><h2>設定</h2>
-<label class="row">演出を短くする<input type="checkbox" id="short"></label>
-<div class="row">見え方<button id="pat">見え方</button></div>
-<div class="row">確認用の数字(押すと軽量化を切り替え)<div id="fps"></div></div>
-<button id="close">とじる</button></div>
+<div id="sheet" hidden>
+<label class="row m">Short FX<span class="sw"><input type="checkbox" id="short"><span></span></span></label>
+<div class="row m">Look<button id="pat"></button></div>
+<div class="row m">FPS<div id="fps"></div></div>
+<button id="close" class="m">Close</button></div>
 </main>
 <script>
-// 「繋げる」の演出は、見本(connect-fx)で今いちばん新しい形を、そのまま使う。「演出を短くする」か、端末の「視差効果を減らす」で、半分の長さになる
+// 「繋げる」の演出は、見本(connect-fx)でいちばん新しい形(信号は砂嵐)。「Short FX」か、端末の「視差効果を減らす」で、半分の長さになる
 (() => { const DEF = { join:.5, a:1.1, b:1.4, sig:.7, absorb:.8, fly:.9, write:.8, grow:.9, back:.7 }, rm = matchMedia('(prefers-reduced-motion: reduce)').matches; let short = rm; try { const v = localStorage.getItem('hito-ui2-short'); if (v != null) short = v === '1'; } catch (e) {}
   const F = window.__fx = { kind:'b', look:'b', sig1:true, sig2:true, dim:true, t:{} }, apply = () => { for (const k in DEF) F.t[k] = DEF[k]*(short ? .5 : 1); }; apply();
   const $ = id => document.getElementById(id), cb = $('short'); cb.checked = short; cb.onchange = () => { short = cb.checked; apply(); try { localStorage.setItem('hito-ui2-short', short ? '1' : '0'); } catch (e) {} };
   const open = on => { $('sheet').hidden = $('shade').hidden = !on; }; $('gear').onclick = () => open(true); $('close').onclick = $('shade').onclick = () => open(false);
-  $('stage').textContent = 'ステージ '+(new URLSearchParams(location.search).get('stage') || 1);
-  // 案内の1行と、進み具合。本体の状態を読むだけで、遊び方は変えない
-  const coach = $('coach'), prog = $('prog'); let last = '', lastP = '', failT = 0, fails = 0;
-  setInterval(() => { const P = window.__play; if (!P || !P.ready) return; const s = P.state(), fx = P.fx(), now = performance.now(); if (s.fails > fails) { fails = s.fails; failT = now; if (navigator.vibrate) navigator.vibrate([40, 60, 40]); }
-    const n = s.order.length, all = s.spaces, done = s.phase === 'done' || s.phase === 'clear';
-    let t = '', bad = false;
-    if (done) t = 'スタートからゴールまで、ひとつなぎ';
-    else if (s.phase === 'fx') t = fx < 3 ? '2つの映像が、続けて流れる' : '映像のとおりに、空間が繋がる';
-    else if (now-failT < 2200) { t = '映像として繋がらない。人物の向きを見くらべる'; bad = true; }
-    else if (s.cand === 'goal') t = 'ゴールへ繋げる';
-    else if (s.cand != null) t = '「いま」から「つぎ」へ、映像を繋げる';
-    else t = n === 0 ? 'つぎに映すカメラを、箱庭からえらぶ' : 'つぎのカメラを えらぶ';
-    if (t !== last) { last = t; coach.textContent = t; coach.className = bad ? 'bad' : ''; }
-    const key = n+'/'+all+'/'+done; if (key !== lastP) { lastP = key; let h = '<i class="end on" title="スタート"></i>'; for (let i = 0; i < all; i++) h += `<u class="${i < n ? 'on' : ''}"></u><i class="${i < n ? 'on' : ''}"></i>`; h += `<u class="${done ? 'on' : ''}"></u><i class="end goal ${done ? 'on' : ''}" title="ゴール"></i>`; prog.innerHTML = h; if (n && navigator.vibrate) navigator.vibrate(20); }
-  }, 120); })();
+  const p2 = n => String(n).padStart(2, '0'); $('stage').textContent = 'Stage '+p2(new URLSearchParams(location.search).get('stage') || 1);
+  // モニターの表示(カメラの番号、時刻)と、進み具合。本体の状態を読むだけで、遊び方は変えない
+  const prog = $('prog'), cam = (k, n) => k === 'goal' ? p2(n+1) : p2(k+1), t0 = performance.now(), tc = () => { const t = (performance.now()-t0)/1000, f = Math.floor(t*12)%12; return '00:'+p2(Math.floor(t/60)%60)+':'+p2(Math.floor(t)%60)+':'+p2(f); }; let lastP = '', fails = 0, n0 = 0;
+  setInterval(() => { const P = window.__play; if (!P || !P.ready) return; const s = P.state(), n = s.order.length, all = s.spaces, done = s.phase === 'done' || s.phase === 'clear', now = tc();
+    if (s.fails > fails) { fails = s.fails; if (navigator.vibrate) navigator.vibrate([40, 60, 40]); } if (n > n0 && navigator.vibrate) navigator.vibrate(20); n0 = n;
+    $('idL').textContent = 'CAM '+(n ? cam(s.order[n-1], all) : '00'); $('idR').textContent = 'CAM '+(s.cand != null ? cam(s.cand, all) : '--'); $('tcL').textContent = now; $('tcR').textContent = s.cand != null ? now : '--:--:--:--';
+    const key = n+'/'+all+'/'+done; if (key !== lastP) { lastP = key; let h = '<i class="end on"></i>'; for (let i = 0; i < all; i++) h += `<u class="${i < n ? 'on' : ''}"></u><i class="${i < n ? 'on' : ''}"></i>`; prog.innerHTML = h+`<u class="${done ? 'on' : ''}"></u><i class="end goal ${done ? 'on' : ''}"></i>`; }
+  }, 84); })();
 </script>
 <script type="module" src="../../src/view/game3d.js"></script>
 </body></html>
