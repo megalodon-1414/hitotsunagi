@@ -28,7 +28,7 @@ p.n{font-size:13px}
 <p id="cap" aria-live="polite"></p>
 <div id="vids"><figure><canvas id="v0"></canvas><figcaption>今の映像</figcaption></figure><figure><canvas id="v1"></canvas><figcaption>次の映像</figcaption></figure><figure><canvas id="v2"></canvas><figcaption>2つを重ねた絵</figcaption></figure></div>
 <div class="step"><button id="prev">戻る</button><button id="next">次へ</button></div>
-<dl><dt>悩む所</dt><dd id="worry"></dd><dt>気づく所</dt><dd id="aha"></dd><dt>覚えること</dt><dd id="learn"></dd></dl>
+<dl><dt>悩む所</dt><dd id="worry"></dd><dt>気づく所</dt><dd id="aha"></dd><dt id="lt">覚えること</dt><dd id="learn"></dd></dl>
 <div class="opt" id="col"><span>箱庭での枠の色</span><button data-c="diff">別の色</button><button data-c="same">同じ色</button></div>
 <div class="opt" id="mot"><span>人物</span><button data-m="1">動かす</button><button data-m="0">重なる瞬間で止める</button></div>
 <p class="n">映像は、箱庭と同じ立体を、黄色いカメラの場所から撮って白黒にしたもの。色・形・カメラの位置・初期配置は、どれも仮。</p>
@@ -44,8 +44,8 @@ const $ = id => document.getElementById(id), q = new URLSearchParams(location.se
 const img = s => new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = '../../assets/tex/' + s; });
 const [ao, nrm, metal] = await Promise.all(['paving-ao.jpg', 'paving-normal.jpg', 'metal-mix.jpg'].map(img));
 R.texture('stone', rawTex(ao).light); R.texture('stoneN', nrm); R.texture('metal', rawTex(metal).light);
-const M = createScene(R), S = { stage: q.get('s') || 'A', step: +(q.get('n') || 0), color: q.get('c') || 'diff', moving: q.get('m') !== '0' };
-const colorOf = k => COLORS[S.color][['G', 'F', 'L'].includes(k) ? 'gate' : 'win'];
+const M = createScene(R), S = { stage: q.get('s') || 'F', step: +(q.get('n') || 0), color: q.get('c') || 'diff', moving: q.get('m') !== '0' };
+const colorOf = k => COLORS[S.color][['G', 'F'].includes(k) ? 'gate' : 'win'];
 const axisCells = r => M.road(r.cells, r.axis, r.T, undefined, r.theme);
 function parts() { const D = STAGES[S.stage], s = D.steps[S.step], out = [];
   for (const p of [...s.used, ...s.wait]) { out.push(...M.space(p.kind, p.T, colorOf(p.kind))); for (const r of p.around || []) out.push(...axisCells({ ...r, T: comp(p.T, r.T) })); }
@@ -78,10 +78,10 @@ function draw(t) { const D = STAGES[S.stage], s = D.steps[S.step], cv = $('box')
   g.setLineDash([]);
   shoot($('v0'), s.last, people); shoot($('v1'), s.next, people);
   const o = $('v2'), [w, h] = size(o), gg = o.getContext('2d'); gg.clearRect(0, 0, w, h); if (s.compare) { gg.globalAlpha = 1; gg.drawImage($('v0'), 0, 0); gg.globalAlpha = 0.5; gg.drawImage($('v1'), 0, 0); gg.globalAlpha = 1; } }
-function ui() { const D = STAGES[S.stage]; S.step = Math.min(S.step, D.steps.length - 1); $('title').textContent = `${S.stage} ${D.title}(${D.size})`; $('cap').textContent = `${S.step + 1}/${D.steps.length} ${D.steps[S.step].cap}`; for (const k of ['worry', 'aha', 'learn']) $(k).textContent = D[k];
+function ui() { const D = STAGES[S.stage]; S.step = Math.min(S.step, D.steps.length - 1); $('title').textContent = `${S.stage} ${D.title}(${D.size})`; $('cap').textContent = `${S.step + 1}/${D.steps.length} ${D.steps[S.step].cap}`; for (const k of ['worry', 'aha', 'learn']) $(k).textContent = D[k]; $('lt').textContent = 'FG'.includes(S.stage) ? 'マッチの、映像の理屈' : '覚えること';
   $('prev').disabled = !S.step; $('next').disabled = S.step === D.steps.length - 1;
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === S.stage)); document.querySelectorAll('#col button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.color)); document.querySelectorAll('#mot button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.m === '1') === S.moving)); }
-for (const k in STAGES) { const b = document.createElement('button'); b.dataset.s = k; b.textContent = k; b.setAttribute('aria-label', STAGES[k].title); b.onclick = () => { S.stage = k; S.step = 0; ui(); }; $('tabs').append(b); }
+for (const k of ['F', 'G', 'A', 'B', 'C']) { const b = document.createElement('button'); b.dataset.s = k; b.textContent = k; b.setAttribute('aria-label', STAGES[k].title); b.onclick = () => { S.stage = k; S.step = 0; ui(); }; $('tabs').append(b); }
 $('prev').onclick = () => { S.step--; ui(); }; $('next').onclick = () => { S.step++; ui(); };
 document.querySelectorAll('#col button').forEach(b => { b.onclick = () => { S.color = b.dataset.c; ui(); }; }); document.querySelectorAll('#mot button').forEach(b => { b.onclick = () => { S.moving = b.dataset.m === '1'; ui(); }; });
 ui(); draw(0.6);

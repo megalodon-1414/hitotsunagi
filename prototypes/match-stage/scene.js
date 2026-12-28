@@ -56,8 +56,7 @@ export function frameItems(x, y, color, parapet) {
   return it;
 }
 // 丸:n の向きを向いた面(床なら上、壁なら y)に付く輪と、輪のまわりの面(壁のときだけ)
-// open:開いている半分(1 上、-1 下、0 全部)。colorB は下半分の輪の色(混ざった窓)
-function ringMesh(at, color, wall, open = 0, colorB = color) {
+function ringMesh(at, color, wall) {
   const out = [],
     N = 48,
     w = rgb('#f3e3dc'),
@@ -68,18 +67,14 @@ function ringMesh(at, color, wall, open = 0, colorB = color) {
     Q = (i, z) => { const p = P(i, 1, z), k = 0.5 / Math.max(Math.abs(p[0]), Math.abs(p[1])); return [p[0] * k, p[1] * k, z]; };
   const top = wall ? 0.05 : 0.012;
   for (let i = 0; i < N; i++) {
-    const half = i < N / 2 ? -1 : 1, c = rgb(half > 0 ? color : colorB); // 壁では、奥行きの向きが上になる(i の前半が下)
-    if (open && half !== open) { // 閉じている半分:壁のまま
-      quad([0, 0, 0.02], P(i, 0.33, 0.02), P(i + 1, 0.33, 0.02), [0, 0, 0.02], [0, 0, 1], w); quad([0, 0, -0.06], P(i, 0.33, -0.06), P(i + 1, 0.33, -0.06), [0, 0, -0.06], [0, 0, -1], w);
-      quad(P(i, 0.33, 0.02), Q(i, 0.02), Q(i + 1, 0.02), P(i + 1, 0.33, 0.02), [0, 0, 1], w); quad(P(i, 0.33, -0.06), Q(i, -0.06), Q(i + 1, -0.06), P(i + 1, 0.33, -0.06), [0, 0, -1], w); continue; }
+    const c = rgb(color);
     quad(P(i, 0.33, top), P(i, 0.41, top), P(i + 1, 0.41, top), P(i + 1, 0.33, top), [0, 0, 1], c);
     if (!wall) continue;
     const nr = P(i + 0.5, -1, 0);
-    quad(P(i, 0.33, top), P(i + 1, 0.33, top), P(i + 1, 0.33, -0.06), P(i, 0.33, -0.06), nr, rgb(tones(half > 0 ? color : colorB)[2]));
+    quad(P(i, 0.33, top), P(i + 1, 0.33, top), P(i + 1, 0.33, -0.06), P(i, 0.33, -0.06), nr, rgb(tones(color)[2]));
     quad(P(i, 0.41, 0.02), Q(i, 0.02), Q(i + 1, 0.02), P(i + 1, 0.41, 0.02), [0, 0, 1], w);
     quad(P(i, 0.33, -0.06), Q(i, -0.06), Q(i + 1, -0.06), P(i + 1, 0.33, -0.06), [0, 0, -1], w);
   }
-  if (open) { const y0 = open > 0 ? 0.08 : 0, y1 = open > 0 ? 0 : -0.08; quad([-0.41, y0, top], [0.41, y0, top], [0.41, y1, top], [-0.41, y1, top], [0, 0, 1], rgb(color)); } // 半分の窓の、まっすぐな縁(直径)
   if (wall) for (const [a, b, n] of [[[-0.5, 0.5], [0.5, 0.5], [0, 1, 0]], [[-0.5, -0.5], [-0.5, 0.5], [-1, 0, 0]], [[0.5, -0.5], [0.5, 0.5], [1, 0, 0]]]) quad([...a, 0.02], [...b, 0.02], [...b, -0.06], [...a, -0.06], n, rgb('#d9b3a4'));
   return out;
 }
@@ -96,9 +91,6 @@ export const KINDS = {
   E: { name: '行き止まりの窓', links: ['px'], cells: [[0, 0]], win: true, cam: BACK, path: [[1, 0.5], [0.5, 0.5]] },
   G: { name: '門をくぐる', cells: [[0, 0], [0, -1]], gate: true, cam: BACK, path: [[0.5, 1], [0.5, -1]] },
   O: { name: '丸窓の前を通る', links: ['px', 'nx'], cells: [[0, 0]], round: 'wall', cam: FRONT_ROUND, path: [[1, 0.5], [0, 0.5]] },
-  H: { name: '上半分の丸窓', links: ['px', 'nx'], cells: [[0, 0]], round: 'wall', open: 1, cam: FRONT_ROUND, path: [[1, 0.5], [0, 0.5]] },
-  L: { name: '下半分の丸窓', links: ['px', 'nx'], cells: [[0, 0]], round: 'wall', open: -1, theme: 'girder', cam: FRONT_ROUND, path: [[1, 0.5], [0, 0.5]] },
-  X: { name: '混ざった丸窓', links: ['px', 'nx'], cells: [[0, 0]], round: 'wall', mix: true, cam: FRONT_ROUND, path: [[1, 0.5], [0, 0.5]] },
   F: { name: '床の丸を横切る', links: ['px', 'nx'], cells: [[0, 0]], round: 'floor', cam: { eye: [0.5, 0.5, 2.4], target: [0.5, 0.5, 0], up: [0, -1, 0], fov: 24 }, path: [[1, 0.5], [0, 0.5]] },
 };
 
@@ -126,9 +118,8 @@ export function createScene(R) {
   const M = {
     grid: R.mesh(gridPlane(0.004, [-6, 6, -6, 6])), hero: heroWalkFrames({}, HH, 16), other: heroWalkFrames(OTHER, HH, 16), heroM: null,
     space(kind, T, color) { const k = KINDS[kind], items = road(k.cells, k.links, 1.7, 1, k.theme);
-      if (k.mix) { const other = road(k.cells, k.links, 1.7, 1, 'girder'); items.splice(0, items.length, ...items.filter(i => i.part !== 'rail' && i.part !== 'post'), ...other.filter(i => i.part !== 'deck')); } // 混ざった場所:前の空間の橋に、後の空間の手すりと足が重なる
       if (k.win) items.push(...frameItems(0, 0, color, true)); if (k.gate) items.push(...frameItems(0, 0, color, false));
-      const extra = k.round ? ringMesh(k.round === 'wall' ? [0.5, 1, 0.5] : [0.5, 0.5, 0], color, k.round === 'wall', k.open, k.mix ? COLORS.diff.gate : color) : null;
+      const extra = k.round ? ringMesh(k.round === 'wall' ? [0.5, 1, 0.5] : [0.5, 0.5, 0], color, k.round === 'wall') : null;
       return solid('s' + kind + color + tkey(T), items, T, extra).map(mesh => ({ mesh, edge: fadeOf(T) })); },
     road(cells, axis, T = ID, edge, theme = 'arch') { if (!cells.length) return []; const items = build({ theme, H: LG, cells: cells.map(([x, y]) => ({ x, y })), axis }, { period: 2 }).map(it => ({ ...it, theme, seed: 0 }));
       return solid('r' + theme + cells.join(';') + axis + tkey(T), items, T).map((mesh, i) => ({ mesh, edge: edge || (i ? fadeOf(T) : undefined) })); },
