@@ -1,5 +1,6 @@
 // 決まりの計算(画面なし)。スケッチの「平らな箱庭」の上で、型を読み取り、繋いだ結果を計算する。
 // 決定:0039(スタートから順に)、0045(向きが合えば繋がる。壁の映るカットは道の先、映らないカットは隣)、
+//   0055(グラフィックマッチ:窓 → 門。枠が映像で同じ絵なら、後の空間が、前の空間を同じ場所で上書きする)、
 //   0048・0052(繋がるかは、映像での向きで決める。箱庭での向きが違えば、後の空間を縦の軸のまわりに90度ずつ回して置く)。
 // 座標:マス (a,b) は、半分刻みの点 (i,j) では 2a〜2a+2, 2b〜2b+2 の四角。点・矢印・カメラは半分刻み(2倍した整数)。
 // 普通の <script> でも import でも読める形にしてある(globalThis.HitoRules)。
@@ -39,6 +40,27 @@
         if (was) was.z = Math.min(was.z, z); else out.push({ a, b, z, dir: d[2] ? [d[0] * d[2], d[1] * d[2]] : null }); } }
     return out; }
 
+  // ---- 枠(窓と門。グラフィックマッチ。0055) ----
+  // ステージの frame { type:'window'|'gate', cell:[a,b], side:'R'|'L'|'r'|'l' } を、平らな箱庭での形に直す。
+  //   n 枠から外へ出る向き、cell 枠の内側のマス、cut 映像が切り替わるときに人物が立つ所(内側のマスの真ん中)、view カメラの側(枠の外の、斜め)
+  const SIDE = { R: [0, -1], L: [-1, 0], r: [1, 0], l: [0, 1] };
+  function frameOf(sp) { const f = sp.frame; if (!f) return null; const n = SIDE[f.side]; if (!n) return null;
+    return { type: f.type, cell: f.cell.slice(), n, cut: [2 * f.cell[0] + 1, 2 * f.cell[1] + 1], view: sp.view || [n[0] - n[1], n[1] + n[0]] }; }
+  // カメラが、枠の右と左のどちらに寄っているか。同じ側から撮った枠だけが、映像で同じ絵になる
+  const frameHand = f => Math.sign(f.n[0] * f.view[1] - f.n[1] * f.view[0]);
+  // 前の映像の枠 a(窓)と、後の映像の枠 b(門)が、映像で同じ絵か。窓 → 門の順だけ
+  const framesMatch = (a, b) => !!a && !!b && a.type === 'window' && b.type === 'gate' && frameHand(a) === frameHand(b);
+  // 道筋 path が点 c を通るときの、c までの部分と、c からの部分。通らなければ null
+  function splitPath(path, c) {
+    for (let i = 0; i < path.length; i++) {
+      if (eq(path[i], c)) return [path.slice(0, i + 1), path.slice(i)];
+      const p = path[i], q = path[i + 1]; if (!q) break;
+      const on = (c[0] - p[0]) * (q[1] - p[1]) === (c[1] - p[1]) * (q[0] - p[0]) && Math.min(p[0], q[0]) <= c[0] && c[0] <= Math.max(p[0], q[0]) && Math.min(p[1], q[1]) <= c[1] && c[1] <= Math.max(p[1], q[1]);
+      if (on) return [[...path.slice(0, i + 1), c], [c, ...path.slice(i + 1)]];
+    }
+    return null;
+  }
+
   const headingName = h => h ? (H_NAME[key(...h)] || '斜め') : '?';
 
   const inBox = (n, a, b) => a >= -(n - 1) && a <= n - 1 && b >= -(n - 1) && b <= n - 1 && a - b <= n - 1 && a - b >= -(n - 1);
@@ -69,11 +91,16 @@
       const outA = arrows.find(a => !seen.has(a) && eq(a.pts[0], t.exit));
       t.inH = inA ? dirOf(inA.pts[inA.pts.length - 2], inA.pts[inA.pts.length - 1]) : dirOf(path[0], path[1]);
       t.outH = outA ? dirOf(outA.pts[0], outA.pts[1]) : dirOf(path[path.length - 2], path[path.length - 1]);
-      t.wallAuto = !same(t.inH, t.outH);                      // 向きが変わるカットは、壁が映っていると見なす(直せる)
+      t.frame = frameOf(sp);
+      if (sp.frame && !t.frame) t.problems.push('枠の向きが読めない');
+      if (t.frame && !splitPath(path, t.frame.cut)) t.problems.push('実線が、枠の前のマスの真ん中を通っていない');
+      t.dead = !!t.frame && eq(t.exit, t.frame.cut);          // 枠の前で終わる=行き止まりの窓。出口は無い
+      if (t.dead) t.outH = null;
+      t.wallAuto = t.dead || !same(t.inH, t.outH);            // 向きが変わるカットと行き止まりは、壁が映っていると見なす(直せる)
       t.wall = typeof sp.wall === 'boolean' ? sp.wall : t.wallAuto;
-      t.view = sp.view || VIEW; t.inV = videoOf(t.inH, t.view); t.outV = videoOf(t.outH, t.view);   // 映像での向き(カメラは空間と一緒に回るので、置き方では変わらない)
+      t.view = sp.view || (t.frame ? t.frame.view : VIEW); t.inV = videoOf(t.inH, t.view); t.outV = t.dead ? null : videoOf(t.outH, t.view);   // 映像での向き(カメラは空間と一緒に回るので、置き方では変わらない)
       t.floors = floorsOf(path); t.solid = solidOf(t);
-      t.road = isVert(t.outH) ? 'ladder' : isAxis(t.outH) ? 'walk' : 'stairs';   // 出口の向きで決める
+      t.road = t.dead ? null : isVert(t.outH) ? 'ladder' : isAxis(t.outH) ? 'walk' : 'stairs';   // 出口の向きで決める
       return t;
     });
     // スタート:スタートのマスから出る矢印
@@ -91,7 +118,8 @@
     const [ex, ey] = t.entry, low = Math.min(...lift(t.path).map(p => p[2])), baseKeys = new Set(t.base.map(c => key(...c)));
     const pt = (i, j, z) => { const [x, y] = turn([i + z - ex, j + z - ey], k); return [x + ex - z, y + ey - z]; };
     const cell = c => { let n = 0; while (n < 32 && !baseKeys.has(key(c[0] + n, c[1] + n))) n++; const [i, j] = pt(2 * c[0] + 1, 2 * c[1] + 1, low + 2 * n); return [(i - 1) / 2, (j - 1) / 2]; };
-    const path = lift(t.path).map(([x, y, z]) => pt(x - z, y - z, z)), o = { ...t, path, exit: path[path.length - 1], inH: turnH(t.inH, k), outH: turnH(t.outH, k), base: t.base.map(cell), cells: t.cells.map(cell), cams: t.cams.map(c => pt(c[0], c[1], 0)), floors: t.floors.map(f => { const [i, j] = turn([2 * f.a + 1 - ex, 2 * f.b + 1 - ey], k); return { ...f, a: (i + ex - 1) / 2, b: (j + ey - 1) / 2, dir: f.dir && turn(f.dir, k) }; }) };   // 床は、マスの線に乗るとは限らない(置いた所で合う)
+    const path = lift(t.path).map(([x, y, z]) => pt(x - z, y - z, z)), o = { ...t, path, exit: path[path.length - 1], inH: turnH(t.inH, k), outH: t.outH && turnH(t.outH, k), view: turn(t.view, k), base: t.base.map(cell), cells: t.cells.map(cell), cams: t.cams.map(c => pt(c[0], c[1], 0)), floors: t.floors.map(f => { const [i, j] = turn([2 * f.a + 1 - ex, 2 * f.b + 1 - ey], k); return { ...f, a: (i + ex - 1) / 2, b: (j + ey - 1) / 2, dir: f.dir && turn(f.dir, k) }; }) };   // 床は、マスの線に乗るとは限らない(置いた所で合う)
+    if (t.frame) { const cut = pt(t.frame.cut[0], t.frame.cut[1], 0); o.frame = { ...t.frame, n: turn(t.frame.n, k), view: turn(t.frame.view, k), cut, cell: [(cut[0] - 1) / 2, (cut[1] - 1) / 2] }; }
     o.solid = solidOf(o); return o; }
 
   // ---- 繋ぐ ----
@@ -121,8 +149,9 @@
   const isGoal = (w, c) => c[0] === w.goal[0] && c[1] === w.goal[1];
 
   // 型 t を、入口が点 e に来るように置いたときの、占めるマス(置けないときは理由)
-  function fit(w, t, e) {
-    const di = e[0] - t.entry[0], dj = e[1] - t.entry[1];
+  const fit = (w, t, e) => fitAt(w, t, e[0] - t.entry[0], e[1] - t.entry[1]);
+  // 型 t を (di, dj) だけずらして置いたとき
+  function fitAt(w, t, di, dj) {
     const mv = c => [c[0] + di / 2, c[1] + dj / 2], base = t.base.map(mv), solid = t.solid.map(mv);
     if (!solid.flat().every(Number.isInteger)) return { why: '入口の位置が、マスの線と合わない' };   // 回した型は、置いた所で初めてマスに合う
     for (const c of solid) { const why = cellBlock(w, c); if (why) return { why }; if (isGoal(w, c) || (c[0] === w.start[0] && c[1] === w.start[1])) return { why: 'スタート・ゴールのマス' }; }
@@ -150,11 +179,28 @@
     // まだ繋いでいないカメラ空間は、初期配置の場所で、道を止める物になる(0039)。繋いだら、そこからは消える
     out.waiting = types.filter(t => t.init && !order.includes(t.id)).map(t => ({ id: t.id, base: t.solid.map(c => [c[0] + t.init.da, c[1] + t.init.db]) }));
     for (const x of out.waiting) for (const c of x.base) w.taken.set(key(...c), 'まだ使っていないカメラ空間');
-    let p = start.pt, h = start.h, v = start.v, road = 'walk';   // h 箱庭での向き、v 映像での向き
+    let p = start.pt, h = start.h, v = start.v, road = 'walk', last = null;   // h 箱庭での向き、v 映像での向き、last 最後に置いた空間(ずらした枠と、占めたマス)
     for (const id of order) {
       const t0 = types[id], step = { id, ok: false };
       steps.push(step);
       if (!t0 || !t0.path) { step.reason = '型が読み取れていない'; out.ok = false; break; }
+      const mvBy = f => q => [q[0] + f.di, q[1] + f.dj];
+      const frameAt = (t, f) => t.frame && { ...t.frame, cut: mvBy(f)(t.frame.cut) };
+      // グラフィックマッチ:動きより先に見る(0052)。枠どうしが重なるように、同じ場所に上書きする。前の空間は消える(0055)
+      if (last && framesMatch(last.frame, t0.frame)) {
+        const rot = turnsTo(t0.frame.n, last.frame.n), t = turned(t0, rot), c = last.frame.cut;
+        for (const q of last.solid) w.taken.delete(key(...q));
+        const f = fitAt(w, t, c[0] - t.frame.cut[0], c[1] - t.frame.cut[1]);
+        if (f.why) { step.reason = `同じ場所に上書きできない(${f.why})`; out.ok = false; break; }
+        for (const q of f.solid) w.taken.set(key(...q), 'カメラ空間');
+        const mv = mvBy(f);
+        last.step.over = id;   // この空間は、id に上書きされて消える
+        Object.assign(step, { ok: true, match: last.step.id, cut: c, k: 0, stopWhy: '同じ枠なので、同じ場所', base: f.base, cells: f.cells, path: splitPath(t.path, t.frame.cut)[1].map(mv), cams: t.cams.map(mv), roadIn: [c], roadKind: road,
+          rot, inH: t.inH, outH: t.outH, roadH: t.frame.n, asDrawn: !rot && f.di === 0 && f.dj === 0 });
+        p = mv(t.exit); h = t.outH; v = t.outV; road = t.road; last = { step, frame: frameAt(t, f), solid: f.solid };
+        continue;
+      }
+      if (!h) { step.reason = '窓で行き止まり(同じ枠の映像だけが、繋がる)'; out.ok = false; break; }
       if (!videoFits(v, t0.inV)) { step.reason = `映像での向きが合わない(前の出口は「${videoName(v)}」、このカットの入口は「${videoName(t0.inV)}」)`; out.ok = false; break; }
       if (riseOf(h) && !isVert(h) && !riseOf(t0.inH)) { step.reason = '階段の先に、平らなマスが要る(0025。階段から平らな映像への繋ぎは、まだ無い)'; out.ok = false; break; }
       const rot = turnsTo(t0.inH, h), t = turned(t0, rot);   // 映像では繋がるのに、箱庭での向きが違うときは、回して置く
@@ -171,12 +217,12 @@
       }
       for (const c of used) w.taken.set(key(...c), '道');
       for (const c of f.solid) w.taken.set(key(...c), 'カメラ空間');
-      const mvp = q => [q[0] + f.di, q[1] + f.dj];
+      const mvp = mvBy(f);
       Object.assign(step, { ok: true, k, stopWhy, base: f.base, cells: f.cells, path: t.path.map(mvp), cams: t.cams.map(mvp), roadIn: roadPts, roadKind: road,
         rot, inH: t.inH, outH: t.outH, roadH: h, asDrawn: !rot && f.di === 0 && f.dj === 0 });
-      p = mvp(t.exit); h = t.outH; v = t.outV; road = t.road;
+      p = mvp(t.exit); h = t.outH; v = t.outV; road = t.road; last = { step, frame: frameAt(t, f), solid: f.solid };
     }
-    if (out.ok) { out.preview = Object.assign(extend(w, p, h), { kind: road }); out.goal = out.preview.goal;
+    if (out.ok) { out.preview = Object.assign(h ? extend(w, p, h) : { pts: [p], cells: [], goal: false, why: '窓で行き止まり' }, { kind: road }); out.goal = out.preview.goal;
       // ゴールは回せないので、映像での向きと、箱庭での向きの両方が合わないと、着いたことにしない(0052)
       if (out.goal && derived.goalH && !(same(h, derived.goalH) && videoFits(v, videoOf(derived.goalH)))) { out.goal = out.preview.goal = false; out.preview.why = 'ゴールへ入る向きが合わない'; } }
     return out;
@@ -221,7 +267,7 @@
         if (!why) { q = [q[0] + 2 * h[0], q[1] + 2 * h[1]]; pts.push(q); } }
       return { pts, why, door: why === '建物' || why === '箱庭の端', kind: kindOf(h) }; };
     return placed.map(t => { const mv = q => [q[0] + 2 * t.init.da, q[1] + 2 * t.init.db];
-      return { id: t.id, back: run(mv(t.entry), [-t.inH[0], -t.inH[1]]), fwd: run(mv(t.exit), t.outH) }; });
+      return { id: t.id, back: run(mv(t.entry), [-t.inH[0], -t.inH[1]]), fwd: t.dead ? { pts: [mv(t.exit)], why: '窓', door: false, kind: 'walk' } : run(mv(t.exit), t.outH) }; });
   }
-  globalThis.HitoRules = { initRoads, checkInit, deriveTypes, simulate, allOrders, headingName, baseCells, roadCells, riseOf, levelOf, lift, videoOf };
+  globalThis.HitoRules = { initRoads, checkInit, deriveTypes, simulate, allOrders, headingName, baseCells, roadCells, riseOf, levelOf, lift, videoOf, turned, splitPath };
 })();

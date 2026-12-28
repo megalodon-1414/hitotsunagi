@@ -2,7 +2,7 @@
 // ・決まりの計算は src/rules、ステージを遊べる形に直すのは level.js(どちらも画面なし)
 // ・中身は play3d/ に、役割ごとに分けてある(src/README.md)。ここは、始める所、操作、毎コマの順番だけ
 // ・箱庭の場所は見た目の場所。歩く面を高さ 0 に置き、足は下へ伸ばして地の色に溶かす。六角形の外は見せない
-// ・まだ無いこと:繋がらないときの見せ方、カメラごとの置き場所、梯子など真上・真下の動き、回して置く繋ぎ
+// ・まだ無いこと:繋がらないときの見せ方、カメラごとの置き場所、梯子など真上・真下の動き
 import { orthoVP, createRenderer } from '../bridge/gl.js';
 import { gridPlane } from '../bridge/mesh.js';
 import { SUN } from '../bridge/paint.js';
@@ -18,7 +18,7 @@ import { marks } from './play3d/marks.js';
 import { setPat } from './play3d/panel.js';
 import { heroAt, peopleOf } from './play3d/people.js';
 import { tick, select, connect, undo, again, setState } from './play3d/play.js';
-import { $, bx, glc, S, over, size, og, toBox, P2, rectOf, eyeOf, cvL, bGo, bUndo, elMsg, ent, viewKey } from './play3d/state.js';
+import { $, bx, glc, S, over, size, og, toBox, P2, rectOf, eyeOf, gone, cvL, bGo, bUndo, elMsg, ent, viewKey } from './play3d/state.js';
 import { drawVideos } from './play3d/video.js';
 
 // 画面の大きさに、画布と箱庭の縮尺を合わせる
@@ -79,7 +79,7 @@ function frame(now) {
     people = peopleOf(now, dt, w);
   drawGarden(now, scr, look, scene); // 1 風景
   drawVideos(now, w, look, scene, people); // 2 映像
-  S.R.draw([...people, ...scene.cams], { vp: scr.vp, viewport: scr.vpt, look }); // 3 人物とドローン:毎コマ。ほかの物の上から、はっきり描く
+  S.R.draw([...people, ...scene.cams, ...scene.frames], { vp: scr.vp, viewport: scr.vpt, look }); // 3 人物とドローン:毎コマ。ほかの物の上から、はっきり描く。窓と門の枠も、人物との前後が合うように、ここでもう1度描く
   og.setTransform(1, 0, 0, 1, 0, 0);
   og.clearRect(0, 0, over.width, over.height);
   toBox(og, scr.dpr);
@@ -196,6 +196,7 @@ try {
     undo,
     again,
     view: viewKey,
+    gone: () => S.ents.filter(gone).map(e => e.key),
     fx: () => (S.fx ? S.fx.stage : -1),
   };
 } catch (e) {

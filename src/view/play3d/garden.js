@@ -1,9 +1,9 @@
 // 箱庭:空間・道・階段の立体を作り、風景として描く
 import { meshOf, bushMesh, isTop, droneMesh } from '../../bridge/mesh.js';
 import { build } from '../../bridge/rule.js';
-import { FX, V, LG, S2, RT, RH, X0, CUT, nameOf, HVEC, rgb, TONE, stairEdge, toneCss, PAT, G, CAMT } from './config.js';
+import { FX, V, LG, S2, RT, RH, X0, CUT, nameOf, HVEC, rgb, TONE, stairEdge, toneCss, PAT, G, CAMT, FRAME, mixHex } from './config.js';
 import { levelOf, riseOf } from '../../rules/index.js';
-import { S, ent, bx, g, glc, grain, P2, toBox } from './state.js';
+import { S, ent, bx, g, glc, grain, P2, toBox, gone } from './state.js';
 
 // ---- 立体 ----
 export const tag = (items, seed = 0) => items.map(it => ({ ...it, theme: 'arch', seed }));
@@ -92,12 +92,69 @@ function viaItems(cell, floors, shape, inH, outH) {
   return floorItems(out, cell, f => NAMES(f.l));
 }
 
-function makeEnt(key, kind, cell, inH, outH, items, extra, shape) {
+// 窓と門の枠。f は shape.frame。枠の真ん中を原点に、u 枠に沿う向き、n 外へ出る向きで置く
+const tones = h => [h, mixHex(h, '#101418', 0.17), mixHex(h, '#101418', 0.32)];
+function frameItems(cell, f) {
+  const c = [cell[0] + f.cut[0] + f.n[0] / 2, cell[1] + f.cut[1] + f.n[1] / 2],
+    col = tones(FRAME.color[f.type]),
+    B = (u0, u1, d, z0, z1) => {
+      const b = f.n[1]
+        ? { x0: c[0] + u0 - 0.5, x1: c[0] + u1 - 0.5, y0: c[1] - d, y1: c[1] + d }
+        : { x0: c[0] - d, x1: c[0] + d, y0: c[1] + u0 - 0.5, y1: c[1] + u1 - 0.5 };
+      return { kind: 'box', part: 'frame', col, b: { ...b, z0: LG + z0, z1: LG + z1 } };
+    };
+  const it = [B(0.08, 0.17, 0.05, 0, 1), B(0.83, 0.92, 0.05, 0, 1), B(0.08, 0.92, 0.05, 1, 1.09)]; // 柱2本と、上の梁
+  it.push(B(0.06, 0.19, 0.06, 1.09, 1.17), B(0.81, 0.94, 0.06, 1.09, 1.17), B(0.36, 0.64, 0.04, 1.09, 1.18)); // 上の飾り
+  if (f.type === 'window') it.push(B(0.17, 0.83, 0.04, 0, 0.27), B(0.13, 0.87, 0.07, 0.27, 0.32)); // 腰壁(窓だけ。ここは通れない)
+  return it;
+}
+// 窓と門のカメラ:枠の外の、斜めから。カメラの場所は、枠との位置だけで決まる(前後の映像で同じになる)
+function frameCam(cell, f) {
+  const u = [f.view[0] - f.n[0], f.view[1] - f.n[1]], // 枠に沿って、カメラが寄っている側
+    c = [cell[0] + f.cut[0], cell[1] + f.cut[1]],
+    at = ([x, y, z]) => [c[0] + u[0] * (x - 0.5) + f.n[0] * (0.5 - y), c[1] + u[1] * (x - 0.5) + f.n[1] * (0.5 - y), LG + z],
+    eye = at(FRAME.cam.eye);
+  return { base: [eye[0], eye[1]], z: FRAME.cam.eye[2], target: at(FRAME.cam.target), eye, fov: FRAME.cam.fov };
+}
+
+// 空間の、置き方ごとの形。rot は回して置いた回数、open は上書きした空間で入口の代わりに開ける側(無ければ、映像と同じ形)
+//   作った物は取っておき、同じ置き方では使い回す
+export function setForm(e, rot = 0, open = null) {
+  const id = rot + '|' + (open || '');
+  if (e.form === id) return;
+  e.form = id;
+  const base = e.bodies.get(rot + '|') || e.bodies.set(rot + '|', spaceBody(e, rot, null)).get(rot + '|');
+  Object.assign(e, base, { vm: base.m });
+  if (open) {
+    if (!e.bodies.has(id)) e.bodies.set(id, spaceBody(e, rot, open));
+    e.m = e.bodies.get(id).m; // 箱庭だけ。映像は、置き方で変わらない(0038)
+  }
+}
+function spaceBody(e, rot, open) {
+  const t = e.shapes[rot],
+    fl = t.floors,
+    // 床が繋がる向き:前後の床と、入口・出口の側。行き止まりでは、入口だけ
+    to = (f, q, h) => (q ? nameOf([q.a - f.a, q.b - f.b]) : h && nameOf(levelOf(h))),
+    links = (f, i) => [to(f, fl[i - 1], open || [-t.inH[0], -t.inH[1]]), to(f, fl[i + 1], t.outH)].filter(Boolean),
+    items = tag(floorItems(fl, e.ref, links), 1.7 + e.key * 2.1);
+  if (open) return { m: part(items) };
+  return entBody(e.ref, t.inH, t.outH, items, [], t);
+}
+
+function entBody(cell, inH, outH, items, extra, shape) {
   const floors = shape ? shape.floors : [{ a: 0, b: 0, z: 0, dir: null }];
-  const e = { key, kind, ref: cell.slice(), pos: cell.slice(), slide: null, inH, outH, floors, shape, m: part(items, extra), via: part(tag(viaItems(cell, floors, shape, inH, outH)), []) };
-  const c = camOf(cell, floors, shape ? shape.view : [1, 1]); // 箱庭の枠の外(余白)へ出てもよい
+  const f = shape && shape.frame,
+    e = { inH, outH, floors, shape, m: part(items, extra), via: part(tag(viaItems(cell, floors, shape, inH, outH)), []) },
+    c = f ? frameCam(cell, f) : camOf(cell, floors, shape ? shape.view : [1, 1]); // 箱庭の枠の外(余白)へ出てもよい
+  e.frame = f ? S.R.mesh(meshOf(frameItems(cell, f), {})) : null;
   const info = droneMesh({ color: V.cam.color, size: V.cam.size, base: c.base, z: LG + c.z, target: c.target, prop: 'down' });
-  e.cam = { info, fov: c.fov, body: S.R.mesh(info.data), prop: S.R.mesh(info.prop) };
+  e.cam = { info, fov: c.fov, eye: c.eye, target: c.target, body: S.R.mesh(info.data), prop: S.R.mesh(info.prop) };
+  return e;
+}
+
+function makeEnt(key, kind, cell, inH, outH, items, extra) {
+  const e = { key, kind, ref: cell.slice(), pos: cell.slice(), slide: null, ...entBody(cell, inH, outH, items, extra) };
+  e.vm = e.m; // 映像に映す形
   return e;
 }
 
@@ -193,12 +250,9 @@ export function makeEnts() {
   out[0].stair = stairOf(sc, false);
   for (const sp of S.L.spaces) {
     if (!sp.shape) continue;
-    const t = sp.shape,
-      fl = t.floors,
-      // 床が繋がる向き:前後の床と、入口・出口の側
-      to = (f, q, h) => (q ? nameOf([q.a - f.a, q.b - f.b]) : nameOf(levelOf(h))),
-      links = (f, i) => [to(f, fl[i - 1], [-t.inH[0], -t.inH[1]]), to(f, fl[i + 1], t.outH)];
-    out.push(makeEnt(sp.id, 'space', sp.init, t.inH, t.outH, tag(floorItems(fl, sp.init, links), 1.7 + sp.id * 2.1), [], t));
+    const e = { key: sp.id, kind: 'space', ref: sp.init.slice(), pos: sp.init.slice(), slide: null, shapes: sp.shapes, bodies: new Map() };
+    setForm(e);
+    out.push(e);
   }
   const gh = HVEC[S.L.goal.opt.din] || [0, -1],
     gl = nameOf([-gh[0], -gh[1]]),
@@ -335,6 +389,7 @@ export function sceneOf(now) {
     S.roads.map(r => (r.z <= -3.99 ? { mesh: null } : { mesh: r.m[k], off: r.z ? [0, 0, -LG + r.z] : Z, texO: Z, edge: r.edge }));
   const entParts = k =>
     S.ents.map((e, i) => {
+      if (gone(e)) return { mesh: null }; // グラフィックマッチで、上書きされて消えた空間
       const f = S.fx && e === S.fx.e; // 繋げる演出の途中の空間は、消えていたり、足だけ沈んでいたりする
       if (f && (S.fx.hide || (k !== 'top' && S.fx.legZ <= -3.99))) return { mesh: null };
       return { mesh: e.m[k], off: f && k !== 'top' ? [offs[i][0], offs[i][1], offs[i][2] + S.fx.legZ] : offs[i], texO: offs[i] };
@@ -342,13 +397,16 @@ export function sceneOf(now) {
   const stairs = S.ents
     .filter(e => e.stair)
     .map(({ stair: t }) => ({ mesh: t.mesh, off: [t.at[0], t.at[1], -LG], rot: t.rot, edge: stairEdge(t) }));
+  const frames = S.ents.flatMap((e, i) => (e.frame && !gone(e) && !(S.fx && e === S.fx.e && S.fx.hide) ? [{ mesh: e.frame, off: offs[i] }] : []));
   const own = e => {
     const off = offs[S.ents.indexOf(e)];
-    return ['top', 'legs', 'bush'].flatMap(k => [e.m, e.via].map(m => ({ mesh: m[k], off, texO: off }))).concat(
+    return ['top', 'legs', 'bush'].flatMap(k => [e.vm, e.via].map(m => ({ mesh: m[k], off, texO: off }))).concat(
       e.stair ? [{ mesh: e.stair.mesh, off: [e.stair.at[0], e.stair.at[1], -LG], rot: e.stair.rot, edge: stairEdge(e.stair) }] : [],
+      e.frame ? [{ mesh: e.frame, off }] : [],
     );
   }; // 空間 e の映像に映る物
   const cams = S.ents.flatMap((e, i) => {
+    if (gone(e)) return []; // 上書きされた空間のカメラは、上書きした空間のカメラと同じ場所の、同じ1台になる
     if (S.fx && FX.kind === 'a' && e === S.fx.e && S.fx.stage === G.fly) return []; // 案 a では、飛んでいる間は消える
     const up = e.flyT && now > e.flyT ? ((now - e.flyT) / 1000) ** 2 * 10 : 0; // クリアでは、上へ飛んでいく
     if (up > 16) return [];
@@ -363,7 +421,8 @@ export function sceneOf(now) {
   });
   const blocks = k => (S.M.blocks ? [{ mesh: S.M.blocks[k], off: Z, texO: Z }] : []);
   return {
-    top: [...entParts('top'), ...roadParts('top'), ...blocks('top'), ...stairs],
+    top: [...entParts('top'), ...roadParts('top'), ...blocks('top'), ...stairs, ...frames],
+    frames,
     legs: [...entParts('legs'), ...roadParts('legs'), ...blocks('legs')],
     bush: [...entParts('bush'), ...roadParts('bush'), ...blocks('bush')],
     cams,
@@ -375,7 +434,7 @@ export function sceneOf(now) {
 export function drawGarden(now, scr, look, scene) {
   const { dpr, W, H, vp, vpt } = scr,
     PT = PAT[S.pat];
-  const baseKey = [W, H, dpr, S.pat, S.stN, S.phase === 'clear' || S.phase === 'done', ...S.ents.map(e => e.pos.join())].join('|');
+  const baseKey = [W, H, dpr, S.pat, S.stN, S.phase === 'clear' || S.phase === 'done', ...S.ents.map(e => e.pos.join() + (gone(e) ? '-' : '') + e.form)].join('|');
   const moving = S.fx && S.fx.stage >= G.absorb && S.fx.stage < G.back ? now + '|' + S.fx.hide : '';
   const key = baseKey + '|' + moving + '|' + (S.light ? Math.floor(now / (S.rbCost > 50 ? 2000 : 250)) : now); // 茂みの刻み。風景の描き直しが重い端末では、2秒に1回へ落とす
   if (key === S.sceneKey) return;

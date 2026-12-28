@@ -70,5 +70,23 @@ for (const f of readdirSync(new URL('../../src/data/stages/', import.meta.url)).
   const tr = makeTrack(end.segs, { lip:-.75 }); let jump = 0, ph = 0, last = null;
   for (let x = 0; x <= tr.total; x += .01) { const p = tr.at(x), q = [p.x - p.z, p.y - p.z], f = tr.phase(x); if (last) { jump = Math.max(jump, Math.hypot(q[0] - last.q[0], q[1] - last.q[1])); ph = Math.max(ph, Math.min(Math.abs(f - last.f), 1 - Math.abs(f - last.f))); } last = { q, f }; }
   ok(jump < .06 && ph < .05, '遊べる版:人物の場所と足運びが、飛ばない: ' + jump.toFixed(3) + ' ' + ph.toFixed(3)); }
-console.log(bad ? `NG  rules  ${bad} 件` : 'OK  rules  ステージ1〜3:型の読み取り、設計の順、全部の順。映像での向き、回す、階段の道筋');
+// グラフィックマッチ(0055):窓 → 門。門が、窓を同じ場所で上書きする。道筋は窓の前で途切れず、門の側へ続く
+{ const st = JSON.parse(readFileSync(new URL('../../src/data/stages/04.json', import.meta.url), 'utf8')), copy = () => JSON.parse(JSON.stringify(st)), dd = deriveTypes(st);
+  const { buildLevel, stateOf } = await import('../../src/view/level.js'), L = buildLevel(st);
+  ok(L.problems.length === 0 && L.solutions.length === 1 && L.solutions[0].join('') === '012', '窓と門:足りない物が無く、解は設計の順だけ: ' + JSON.stringify([L.problems, L.solutions]));
+  const r1 = simulate(st, dd, [0, 1]), r2 = simulate(st, dd, [0, 1, 2]), [, win, gate] = r2.steps;
+  ok(r1.ok && !r1.goal && r1.preview.pts.length === 1 && r1.preview.why === '窓で行き止まり', '窓と門:窓の先に、道は出ない');
+  ok(r2.goal && gate.match === 1 && win.over === 2 && gate.base[0].join() === win.base[0].join(), '窓と門:門が、窓と同じマスに置かれてゴールに着く');
+  ok(!simulate(st, dd, [1, 0]).ok, '窓と門:窓の後に、枠の無い映像は繋がらない');
+  const s2 = stateOf(L, [0, 1, 2], true), cut = s2.segs.findIndex(s => s.cut === 1);
+  ok(s2.over[1] === 2 && s2.open[2].join() === '1,0', '窓と門:窓は消え、門には人物が入ってきた側が開く');
+  ok(cut > 0 && s2.segs[cut - 1].face.join() === '0,-1' && s2.segs.every((s, i) => !i || s.a.join() === s2.segs[i - 1].b.join()), '窓と門:道筋が途切れず、窓の前で枠の方へ向き直る');
+  const w = copy(); w.spaces[2].view = [-1, -1]; ok(!simulate(w, deriveTypes(w), [0, 1, 2]).ok, '窓と門:反対の側から撮った枠は、映像で同じ絵にならないので、繋がらない');
+  // 回して置いた窓にも、同じだけ回した門が重なる。はみ出すときは置けない
+  const q = copy(); q.blocks = [{ a: 2, b: -1, type: 'bld' }]; q.spaces.forEach(sp => { delete sp.init; }); const dq = deriveTypes(q); dq.start.pt = [5, 8];   // 箱庭の真ん中の道から始めて、(2,0) で止める
+  const rq = simulate(q, dq, [1, 2]); ok(rq.ok && rq.steps.every(s => s.rot === 1) && rq.steps[1].cut.join() === rq.steps[0].path[1].join() && rq.steps[1].base.join(' ') === '2,0 3,0', '窓と門:回した窓に、門が同じだけ回って重なる: ' + JSON.stringify(rq.steps.map(s => [s.reason, s.rot, s.base, s.cut])));
+  const rr = simulate(st, dd, [1]), rf = simulate(st, dd, [1, 2]); ok(rr.ok && rr.steps[0].rot === 1 && !rf.ok && rf.steps[1].reason.includes('箱庭の端'), '窓と門:回した窓の先が箱庭の外なら、上書きできない: ' + rf.steps[1].reason);
+  // 通り過ぎる窓(出口のある窓)も、枠の前で門に切り替わる
+  const pw = copy(); pw.arrows[3].pts.push([-10, 1]); pw.spaces[1].wall = true; const dp = deriveTypes(pw), rp = simulate(pw, dp, [0, 1, 2]); ok(!dp.types[1].dead && rp.ok && rp.goal && rp.steps[2].match === 1, '窓と門:通り過ぎる窓でも、門に切り替わる'); }
+console.log(bad ? `NG  rules  ${bad} 件` : 'OK  rules  ステージ1〜3:型の読み取り、設計の順、全部の順。映像での向き、回す、階段の道筋。窓 → 門');
 process.exit(bad ? 1 : 0);

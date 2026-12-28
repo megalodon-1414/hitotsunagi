@@ -1,6 +1,6 @@
 // 目印:空間を囲む枠、レンズの光、引出し線
 import { snow } from '../snow.js';
-import { V, SNOWK } from './config.js';
+import { V, SNOWK, HOLD } from './config.js';
 import { $, S, main, P2, rectOf, eyeOf, cvL, cvR, ent, lastEnt, connected } from './state.js';
 
 // ドローンから、映像の枠までの引出し線の道すじ
@@ -61,6 +61,14 @@ export function marks(c, now, W) {
     INK = '#2b2a27',
     rv = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',');
   if (S.phase === 'done') return;
+  // クリアの通しで、窓が門に切り替わる所:空間の枠の中が、一瞬砂嵐になって、薄れる
+  if (S.phase === 'clear' && S.cutN && now - S.cutAt < HOLD.snow * 1000) {
+    const r = rectOf(S.cutE);
+    c.save();
+    c.globalAlpha = 1 - (now - S.cutAt) / (HOLD.snow * 1000);
+    snow(c, r.X0, r.Y0, r.X1 - r.X0, r.Y1 - r.Y0, SNOWK, now);
+    c.restore();
+  }
   const last = lastEnt(),
     right = S.cand != null ? ent(S.cand) : null,
     rects = new Map(S.ents.map(e => [e, rectOf(e)]));

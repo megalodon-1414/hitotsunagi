@@ -20,6 +20,7 @@ const PAGES = [
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
   { name: 'play3d', file: 'play3d/index.html', play: 'play3d', seconds: 2 },
   { name: 'play3d-2', file: 'play3d/index.html?stage=2', play: 'stairs3d', seconds: 1 },
+  { name: 'play3d-4', file: 'play3d/index.html?stage=4', play: 'match3d', seconds: 1 },
   { name: 'snow', file: 'prototypes/snow/index.html', play: 'none', seconds: 2 },
   { name: 'connect-fx', file: 'prototypes/connect-fx/index.html', play: 'none', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
@@ -137,6 +138,33 @@ const PLAYERS = {
     await page.evaluate(() => { const v = window.__view = [], f = () => { const x = window.__play.view(); if (v[v.length - 1] !== x) v.push(x); requestAnimationFrame(f); }; f(); });
     await page.click('#go'); await page.waitForFunction(() => window.__play.state().phase === 'done', null, { timeout: 90000 });
     const seen = await page.evaluate(() => window.__view.join()); if (!seen.endsWith('start,0,1,2,goal')) await ng(`クリアで、カメラが順に映っていない ${seen}`);
+  },
+  // 遊べる版の窓 → 門(グラフィックマッチ):はみ出して繋がらない順 → 窓と門の枠が映像で重なるか → 窓が消えて門になる → 巻き戻すと窓に戻る → クリアまで
+  match3d: async (page, seconds, shot) => {
+    await page.evaluate(() => localStorage.setItem('hito-ui2-short', '1')); await page.reload();
+    await page.waitForFunction(() => window.__play && window.__play.ready);
+    await page.evaluate(() => { window.__frames = 0; const tick = () => { window.__frames++; requestAnimationFrame(tick); }; tick(); });
+    const state = () => page.evaluate(() => window.__play.state()), ng = m => page.evaluate(t => console.error('遊べる版の窓と門:' + t), m);
+    const want = async (what, f) => { const st = await state(); if (!f(st)) await ng(`${what}。今の状態 ${JSON.stringify(st)}`); };
+    const gone = async (what, v) => { const g = await page.evaluate(() => window.__play.gone().join()); if (g !== v) await ng(`${what}。消えている空間「${g}」`); };
+    const tap = async key => { const [x, y] = await page.evaluate(k => window.__play.at(k), key); await page.mouse.click(x, y); };
+    const settle = () => page.waitForFunction(() => window.__play.state().phase === 'play', null, { timeout: 60000 });
+    const join = async key => { await tap(key); await page.click('#go'); await settle(); };
+    await want('遊べる状態で始まる', st => st.problems.length === 0 && st.phase === 'play'); await shot('start');
+    await join(1); await want('窓は、回して置かれる', st => st.order.join() === '1'); await shot('turned');
+    await tap(2); await page.click('#go'); await want('門が箱庭からはみ出すと、繋がらない', st => st.fails === 1 && st.order.join() === '1'); await settle();
+    await page.click('#undo'); await page.waitForTimeout(700);
+    await join(0); await join(1); await tap(2); await want('門が候補になる', st => st.cand === 2); await page.waitForTimeout(2500); await shot('window');
+    // 2つの映像の上のほう(人物の頭より上)で、枠の暗い所が、どれだけ重なるか
+    const same = await page.evaluate(() => { const px = id => { const o = document.createElement('canvas'), x = o.getContext('2d'); o.width = o.height = 100; x.drawImage(document.getElementById(id), 0, 0, 100, 100); return x.getImageData(0, 0, 100, 45).data; }, A = px('camL'), B = px('camR'); let i = 0, u = 0; for (let k = 0; k < A.length; k += 4) { const a = A[k] < 110, b = B[k] < 110; i += a && b; u += a || b; } return u > 500 ? i / u : 0; });
+    if (same < .9) await ng(`窓と門の枠が、映像で重なっていない(${same.toFixed(2)})`);
+    await gone('繋ぐ前は、窓がある', '');
+    await page.click('#go'); await settle(); await want('門が繋がり、ゴールに届く', st => st.order.join() === '0,1,2' && st.goal && st.cand === 'goal'); await gone('門に上書きされて、窓が消える', '1'); await shot('gate');
+    await page.click('#undo'); await want('巻き戻せる', st => st.order.join() === '0,1' && !st.goal); await gone('巻き戻すと、窓に戻る', ''); await page.waitForTimeout(700);
+    await join(2);
+    await page.evaluate(() => { const v = window.__view = [], f = () => { const x = window.__play.view() + (window.__play.state().phase === 'clear' ? ':' + window.__play.gone().join() : ''); if (v[v.length - 1] !== x) v.push(x); requestAnimationFrame(f); }; f(); });
+    await page.click('#go'); await page.waitForFunction(() => window.__play.state().phase === 'done', null, { timeout: 90000 });
+    const seen = await page.evaluate(() => window.__view.filter(x => x.includes(':')).join(' ')); if (!seen.includes('start:2') || !seen.includes('1:2') || !seen.includes('2:1') || !seen.includes('goal:1')) await ng(`クリアで、窓が門に切り替わっていない ${seen}`);
   },
   // ステージのスケッチ:カメラ空間を2つ塗り、実線と波線を引く
   sketch: async (page, seconds, shot) => {
