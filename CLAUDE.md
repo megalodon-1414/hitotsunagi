@@ -31,10 +31,12 @@
 - `docs/spec/` 今の仕様(ルール、接続表、画面とキャラクター、描画ルール、技術)
 - `docs/decisions/` 決定の記録
 - `docs/backlog.md` 未決のこと、後でやること
-- `docs/plan.md` 計画と進み具合、次の作業
-- `docs/reports/` 各会話から司令塔への報告
-- `src/` ゲーム本体(これから作る)
-- `prototypes/` 試作
+- `docs/plan.md` 締切、今どこにいるか、次の方針(作業の前に読む)
+- `docs/reports/` 各スレッドから司令塔への報告
+- `docs/handoff/` 別のスレッドへの依頼
+- `play3d/` 遊べる版のページ(今の見た目)。`play/` は前の見た目
+- `src/` ゲーム本体(`rules/` 決まりの計算、`data/` ステージ、`view/` 画面、`bridge/` 橋の描画、`character/` 主人公)
+- `prototypes/` 試作と見本。ステージの設計は `prototypes/sketch/`
 - `tools/check/` 自動チェック
 
 前のゲームの記録は、別のリポジトリ `megalodon-1414/motorcycle` に残してある(調べものは `docs/research/README.md` から辿れる)。
