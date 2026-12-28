@@ -35,6 +35,7 @@
 - `docs/reports/` 各スレッドから司令塔への報告
 - `docs/handoff/` 別のスレッドへの依頼
 - `play3d/` 遊べる版のページ(今の見た目)。`play/` は前の見た目
+- `frozen/` 前の形の控え(検証用。**中の物は変えない**)
 - `src/` ゲーム本体(`rules/` 決まりの計算、`data/` ステージ、`view/` 画面、`bridge/` 橋の描画、`character/` 主人公)
 - `prototypes/` 試作と見本。ステージの設計は `prototypes/sketch/`
 - `tools/check/` 自動チェック
