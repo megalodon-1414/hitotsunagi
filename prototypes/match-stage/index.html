@@ -36,7 +36,7 @@ p.n{font-size:13px}
 import { createRenderer, orthoVP } from '../../src/bridge/gl.js';
 import { rawTex } from '../../src/bridge/texture.js';
 import { K } from '../../src/camera-space/base.js';
-import { createScene, perspective, look, COLORS, KINDS, ID, turn, put } from './scene.js';
+import { createScene, perspective, look, COLORS, KINDS, ID, turn, put, comp } from './scene.js';
 import { STAGES } from './stages.js';
 import { V, toneCss } from '../../src/view/play3d/config.js';
 document.body.style.background = toneCss(V.bg); // 足が溶ける先の色と揃える
@@ -46,9 +46,9 @@ const [ao, nrm, metal] = await Promise.all(['paving-ao.jpg', 'paving-normal.jpg'
 R.texture('stone', rawTex(ao).light); R.texture('stoneN', nrm); R.texture('metal', rawTex(metal).light);
 const M = createScene(R), S = { stage: q.get('s') || 'A', step: +(q.get('n') || 0), color: q.get('c') || 'diff', moving: q.get('m') !== '0' };
 const colorOf = k => COLORS[S.color][['G', 'F', 'L'].includes(k) ? 'gate' : 'win'];
-const axisCells = r => M.road(r.cells, r.axis, r.T);
+const axisCells = r => M.road(r.cells, r.axis, r.T, undefined, r.theme);
 function parts() { const D = STAGES[S.stage], s = D.steps[S.step], out = [];
-  for (const p of [...s.used, ...s.wait]) out.push(...M.space(p.kind, p.T, colorOf(p.kind)));
+  for (const p of [...s.used, ...s.wait]) { out.push(...M.space(p.kind, p.T, colorOf(p.kind))); for (const r of p.around || []) out.push(...axisCells({ ...r, T: comp(p.T, r.T) })); }
   for (const r of s.roads) out.push(...axisCells(r));
   if (s.stub) { const [c, ax, d] = s.stub; out.push(...M.road([c], ax, ID, [d[0] < 0 ? c[0] + 1 : d[0] > 0 ? c[0] : 0, d[1] < 0 ? c[1] + 1 : d[1] > 0 ? c[1] : 0, d[0], d[1]])); }
   for (const e of D.ends) out.push(...M.end(e.end === 'goal', e.T));

@@ -19,6 +19,16 @@ const cGoal = { end: 'goal', T: on('U', -3, -6).T }, ci = { T: P('Tf', 0, 4), O:
 const d = { T: P('Tf', 5, 0), H: P('H', 4, 0) }; d.X = match(d.H, 'X'); d.F = match(d.X, 'F');
 const di = { ...ci, H: P('H', 3, -2), L: P('L', -1, 2), T: P('Tf', 1, 5) };
 const s0 = colUp(5, 4, 1);
+// 案E:案Dと同じ5本。空間が、映像に映らない「まわりの橋」も連れてくる(around。歩かない)。マッチしても、前の空間は消えずに残る
+const at = (x, y, z, m = ID.m) => ({ m, t: [x, y, z] }), UPWALL = [[1, 0, 0], [0, 0, 1], [0, -1, 0]];
+const around = {
+  H: [{ ...rowL(0, 1, -3), T: at(-2, -2, 1), theme: 'arch' }],
+  L: [{ ...colUp(0, 0, -1), T: at(-3, 1, 5, UPWALL), theme: 'arch' }, { ...colUp(0, 2, -3), T: at(-2, 0, -1.2), theme: 'girder' }],
+  F: [{ ...colUp(0, 2, -2), T: at(-1, 0, -1), theme: 'girder' }, { ...rowL(0, 1, -3), T: at(-1, -2, -2), theme: 'arch' }],
+};
+const w = p => ({ ...p, around: around[p.kind] });
+const ei = { T: P('Tf', 0, 5), H: w(P('H', 3, -2)), L: w(P('L', 2, 1)), F: w(P('F', -1, -4)), U: P('U', -4, -1) };
+const e = { T: d.T, H: w(d.H), X: { ...d.X, around: [...around.H, ...around.L] }, F: w(d.F) };
 
 export const STAGES = {
   A: { title: '窓の先のゴール', size: '映像3本', worry: '道の先は窓で行き止まり。窓の向こうにゴールが見えているのに、出られない。', aha: '門の映像と窓の映像は、同じ絵。なら、ここが門になる。', learn: '「同じ絵は、同じ場所」を、1手で覚える。',
@@ -51,5 +61,13 @@ export const STAGES = {
       { cap: '2つが混ざって、丸い窓に。床の丸と同じ絵だ', used: [d.T, d.X], wait: [di.F, di.U], roads: [s0], stub: [[3, 0], 'x', [-1, 0]], last: d.X, next: di.F, compare: true },
       { cap: '壁が床になり、真上のゴールへ', used: [d.T, d.F, c.U], wait: [], roads: [s0, { ...rowL(0, -1, -2), T: WALL }, { ...colUp(-3, -1, -5), T: WALL }], last: c.U, done: true },
     ], ends: [START, cGoal], blocks: [[0, 1]] },
+  E: { title: '絡み合う窓(Dを強めた形)', size: '映像5本', worry: '長くは悩ませない。上半分の窓に合うのは、下半分の窓だけ。', aha: '映像は、丸の中の1人のまま。箱庭では、繋ぐたびに橋が増えて突き抜け合う。', learn: 'ゴールから下がる道のすき間が、次に要る形を教える。',
+    steps: [
+      { cap: '始め', used: [], wait: [ei.T, ei.H, ei.L, ei.F, ei.U], roads: [], stub: [[5, 4], 'y', [0, -1]], next: ei.T },
+      { cap: '上半分の窓。下半分の窓と、線も人物も合う', used: [e.T, e.H], wait: [ei.L, ei.F, ei.U], roads: [s0], last: e.H, next: ei.L, compare: true },
+      { cap: '丸い窓に。橋どうしが突き抜け、壁に道がかかる', used: [e.T, e.X], wait: [ei.F, ei.U], roads: [s0], last: e.X, next: ei.F, compare: true },
+      { cap: '壁が床になる。残りは、曲がり角だけ', used: [e.T, e.X, e.F], wait: [ei.U], roads: [s0, { ...rowL(0, -1, -2), T: WALL }], last: e.F, next: ei.U },
+      { cap: 'すき間が埋まり、真上のゴールへ', used: [e.T, e.X, e.F, c.U], wait: [], roads: [s0, { ...rowL(0, -1, -2), T: WALL }, { ...colUp(-3, -1, -5), T: WALL }], last: c.U, done: true },
+    ], ends: [START, cGoal] },
 };
 export { ID };

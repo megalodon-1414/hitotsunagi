@@ -30,6 +30,7 @@ export const ID = { m: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0] };
 export const move = (dx, dy) => ({ m: ID.m, t: [dx, dy, 0] });
 export const turn = (T, v) => T.m.map(row => dot(row, v)),
   put = (T, p) => turn(T, p).map((v, i) => v + T.t[i]);
+export const comp = (A, B) => ({ m: A.m.map(r => [0, 1, 2].map(j => r[0] * B.m[0][j] + r[1] * B.m[1][j] + r[2] * B.m[2][j])), t: put(A, B.t) });
 const putCam = (T, c) => ({ eye: put(T, c.eye), target: put(T, c.target), up: turn(T, c.up || [0, 0, 1]), fov: c.fov });
 function bake(data, T, dz = 0) {
   const o = new Float32Array(data);
@@ -129,8 +130,8 @@ export function createScene(R) {
       if (k.win) items.push(...frameItems(0, 0, color, true)); if (k.gate) items.push(...frameItems(0, 0, color, false));
       const extra = k.round ? ringMesh(k.round === 'wall' ? [0.5, 1, 0.5] : [0.5, 0.5, 0], color, k.round === 'wall', k.open, k.mix ? COLORS.diff.gate : color) : null;
       return solid('s' + kind + color + tkey(T), items, T, extra).map(mesh => ({ mesh, edge: fadeOf(T) })); },
-    road(cells, axis, T = ID, edge) { if (!cells.length) return []; const items = build({ theme: 'arch', H: LG, cells: cells.map(([x, y]) => ({ x, y })), axis }, { period: 2 }).map(it => ({ ...it, theme: 'arch', seed: 0 }));
-      return solid('r' + cells.join(';') + axis + tkey(T), items, T).map((mesh, i) => ({ mesh, edge: edge || (i ? fadeOf(T) : undefined) })); },
+    road(cells, axis, T = ID, edge, theme = 'arch') { if (!cells.length) return []; const items = build({ theme, H: LG, cells: cells.map(([x, y]) => ({ x, y })), axis }, { period: 2 }).map(it => ({ ...it, theme, seed: 0 }));
+      return solid('r' + theme + cells.join(';') + axis + tkey(T), items, T).map((mesh, i) => ({ mesh, edge: edge || (i ? fadeOf(T) : undefined) })); },
     end(up, T) { const link = up ? 'py' : 'ny', items = road([[0, 0]], [link, ...(up ? ['nx', 'ny'] : ['px', 'py'])], 0).filter(it => !up || isTop(it)), st = [];
       const B = (part, x0, x1, y0, y1, z0, z1) => st.push({ kind: 'box', part, theme: 'arch', seed: 4, b: { x0, x1, y0, y1, z0: LG + z0, z1: LG + z1 } });
       if (up) for (const [u0, u1, v0, v1, d0, d1] of [[0.02, 0.98, 0.02, 0.98, 0, 0.2], [0.08, 0.56, 0.1, 0.62, 0.2, 0.72], [0.5, 0.94, 0.36, 0.92, 0.2, 0.48], [0.3, 0.72, 0.56, 0.95, 0.2, 0.6]]) items.push({ kind: 'box', part: 'pier', theme: 'arch', seed: 3, b: { x0: u0, x1: u1, y0: v0, y1: v1, z0: LG - 0.16 - d1, z1: LG - 0.16 - d0 } });
