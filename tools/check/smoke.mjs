@@ -33,7 +33,7 @@ const PAGES = [
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
 const PLAYERS = {
   none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
-  // 画角を探す試作:空間を押す → 指で回して止める → 間違えると崩れて戻る → 左右が逆だと繋がらない → 正しく繋いでゴール → もう一度
+  // 画角を探す試作:空間を押す → 指で回して止める → 間違えると崩れて戻る → 左右が逆だとぶつかって崩れる → 正しく繋いでゴール → もう一度
   angle: async (page, seconds, shot) => {
     await page.waitForFunction(() => window.__angle && window.__angle.ready);
     const state = () => page.evaluate(() => window.__angle.state()), until = f => page.waitForFunction(f, null, { timeout: 90000 });
@@ -48,11 +48,14 @@ const PLAYERS = {
       await page.waitForFunction(k => window.__angle.state().stop === k, k, { timeout: 30000 });
     };
     await until(() => window.__angle.state().busy === 0); await page.evaluate(() => window.__angle.rate(3)); await shot('start');
-    await tap('A'); await turn('show'); await shot('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'fx'); await turning();
+    await tap('A');
+    for (const dx of [60, 130, 130, -90]) { await page.mouse.move(195, 300); await page.mouse.down(); await page.mouse.move(195 + dx, 300, { steps: 3 }); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForFunction(() => window.__angle.state().stop, null, { timeout: 30000 }); }   // どこで離しても、どれかの画角に止まる
+    await turn('show'); await shot('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'fx'); await turning();
     await want('間違えると、崩れて、回す画面へ戻る', st => st.open === 'A' && st.used.length === 0);
-    await turn('hide'); await shot('hide'); await page.click('#go'); await whole(); await want('階段を隠すと、低い道に届く', st => st.used.join() === 'A'); await shot('low');
+    await turn('hide'); await shot('hide'); await page.click('#go'); await whole(); await want('階段を隠すと、低い道に届く', st => st.used.join() === 'A' && st.shots === 3 && st.see === 2); await shot('low');
+    await page.click('#wrapL'); await until(() => window.__angle.state().busy === 0); await want('左の枠を押すと、前の映像を見返す', st => st.see === 1); await shot('past');
     await page.click('#undo'); await want('巻き戻せる', st => st.used.length === 0); await tap('A'); await turn('hide'); await page.click('#go'); await whole();
-    await tap('B'); await turn('rev'); await page.click('#go'); await turning(); await want('左右が逆だと、繋がらない', st => st.used.length === 1 && st.open === 'B');
+    await tap('B'); await turn('rev'); await page.click('#go'); await until(() => window.__angle.S.spark); await shot('meet'); await turning(); await want('左右が逆だと、ぶつかって崩れ、回す画面へ戻る', st => st.used.length === 1 && st.open === 'B' && !st.gone);
     await turn('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'done'); await want('ゴールに着く', st => st.used.join() === 'A,B'); await shot('done');
     await page.evaluate(() => window.__angle.rate(1)); await page.click('#again'); await whole(); await want('もう一度遊べる', st => st.used.length === 0);
     await page.waitForTimeout(seconds * 1000);

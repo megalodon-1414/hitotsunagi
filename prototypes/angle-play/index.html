@@ -13,24 +13,26 @@ button{font:inherit;color:inherit;touch-action:manipulation;appearance:none;-web
 svg{display:block}[hidden]{display:none!important}
 #top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:calc(8px + env(safe-area-inset-top)) 12px 0 16px;pointer-events:none}
 #stage{font:600 12px var(--mono);letter-spacing:.12em;color:var(--ink2)}
-#gear{pointer-events:auto;width:48px;height:48px;display:grid;place-items:center}
-#gear span{width:36px;height:36px;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:50%}
+#tools{display:flex}
+#gear,#mark{pointer-events:auto;width:48px;height:48px;display:grid;place-items:center}
+#gear span,#mark span{width:36px;height:36px;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:50%}
+#mark span{font:600 13px var(--mono)}
 #gear svg{width:18px;height:18px}
-#hintTurn{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:150px;pointer-events:none;animation:sway 1.6s ease-in-out infinite}
+#hintTurn{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);width:150px;pointer-events:none;animation:sway 1.6s ease-in-out infinite}
 @keyframes sway{0%,100%{transform:translateX(-58%)}50%{transform:translateX(-42%)}}
 #view{position:relative;flex:1;min-height:0;display:flex}
 #bottom{padding:0 16px calc(16px + env(safe-area-inset-bottom))}
-#cams{display:flex;justify-content:center;gap:16px}
+#cams{--s:min(calc((var(--w) - 56px)/2),21dvh);display:flex;justify-content:center;align-items:flex-end;gap:16px;height:calc(var(--s) + 4px)}
 .cam{position:relative;line-height:0;border:2px solid var(--ink);border-radius:18px;background:#fff;box-shadow:3px 3px 0 var(--shade)}
 .cam+.cam{border-color:var(--next)}
-.cam canvas{display:block;width:min(calc((var(--w) - 56px)/2),21dvh);aspect-ratio:1/1;border-radius:16px}
+.cam canvas{display:block;width:var(--s);aspect-ratio:1/1;border-radius:16px;transition:width .38s cubic-bezier(.3,.9,.3,1)}
+.pick .cam canvas{width:calc(var(--s)*.68)}.pick .cam+.cam canvas{width:calc(var(--s)*1.32)}
 .cam::after{content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(43,42,39,.07) 0 1px,transparent 1px 3px)}
 .cam b{position:absolute;z-index:1;left:-2px;top:-2px;height:24px;padding:0 10px 0 12px;background:var(--ink);color:#fff;font:600 12px/24px var(--mono);border-radius:18px 0 10px 0}
+.past{border-style:dashed;box-shadow:none}
+#wrapL{cursor:pointer}
 .cam+.cam b{background:var(--next)}
 .cam.empty{border-color:var(--line);box-shadow:none}.cam.empty b{background:var(--line)}
-.cam i{display:none;position:absolute;z-index:1;inset:0;place-items:center;font:600 64px/1 var(--mono);color:var(--next);text-shadow:0 0 6px #fff,0 0 6px #fff}
-.clash i{display:grid}.clash .cam{animation:shake .14s linear 3}
-@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .hit{animation:hit .32s cubic-bezier(.2,1.6,.4,1)}
 @keyframes hit{0%{transform:scale(1)}35%{transform:scale(1.06);box-shadow:0 0 0 6px rgba(224,65,47,.35)}100%{transform:scale(1)}}
 #ui,#done{display:flex;align-items:center;gap:12px;margin-top:16px}
@@ -46,13 +48,13 @@ svg{display:block}[hidden]{display:none!important}
 .row output{font:600 12px var(--mono)}
 .foot{display:flex;gap:8px;align-items:center;margin-top:8px}.foot button{flex:1;min-height:44px;border:1.5px solid var(--ink);border-radius:22px;font-size:13px}.foot .on{background:var(--ink);color:#fff}
 #pick{display:contents}#fps{font:600 11px var(--mono);color:var(--ink2)}
-@media (prefers-reduced-motion:reduce){.hit,.clash .cam,#hintTurn{animation:none}}
+@media (prefers-reduced-motion:reduce){.hit,#hintTurn{animation:none}.cam canvas{transition:none}}
 </style></head><body><main>
 <div id="view"><canvas id="box"></canvas>
 <svg id="hintTurn" hidden viewBox="0 0 150 36" fill="none" stroke="#e0412f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14Q75 38 138 14"/><path d="M14 25 10 13 23 10M136 25l4-12-13-3"/></svg></div>
-<div id="top"><span id="stage"></span><button id="gear" aria-label="調整"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span></button></div>
+<div id="top"><span id="stage"></span><div id="tools"><button id="mark" aria-label="撮れる場所の見せ方を切り替える"><span>A</span></button><button id="gear" aria-label="調整"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span></button></div></div>
 <div id="bottom">
-<div id="cams"><div class="cam" id="wrapL"><canvas id="camL"></canvas><b>1</b><i id="dirL"></i></div><div class="cam empty" id="wrapR"><canvas id="camR"></canvas><b>2</b><i id="dirR"></i></div></div>
+<div id="cams"><div class="cam" id="wrapL"><canvas id="camL"></canvas><b>1</b></div><div class="cam empty" id="wrapR"><canvas id="camR"></canvas><b>2</b></div></div>
 <div id="ui"><button id="undo" class="btn" aria-label="戻る" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/></svg>BACK</button><button id="go" class="btn" aria-label="繋げる" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="8" height="12" rx="1.8"/><rect x="13.5" y="6" width="8" height="12" rx="1.8"/><path d="M8 12h8M14 9.5l2.5 2.5-2.5 2.5"/></svg>JOIN</button></div>
 <div id="done" hidden><b>ひとつなぎ</b><button id="again" class="btn">RETRY</button></div>
 </div>

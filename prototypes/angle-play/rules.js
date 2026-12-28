@@ -1,4 +1,5 @@
 // 画角を探す試作の、決まりの計算(画面なし)。面の形は stages.js
+//   道は、受け皿(盤面の道の入口)に届くか、箱庭の壁に当たるまで伸びる。ほかの物に当たる配置は作らない(check.mjs が見つける)
 //   平らな箱庭:立体のマス (x, y, z) は、画面では (x-z, y-z) のマスに見える。ふさがっているかは、この見た目のマスで決める(0014・0015)
 export const N = 5; // 箱庭の大きさ(六角形)
 export const HEAD = { x: [-1, 0], y: [0, -1] };
@@ -55,28 +56,30 @@ function extend(at, dir, up, stop, joins = []) {
   }
 }
 
-// まだ繋いでいない空間の、手前の道と階段の長さ(箱庭の端か、ほかの物の手前まで)
-export function idleExtent(stage, space, used, routeKeys = new Set()) {
+// まだ繋いでいない空間の、手前の道と階段の長さ。ほかの物の手前か、max マスまで(箱庭から少しはみ出してもよい)
+export function idleExtent(stage, space, used, routeKeys = new Set(), max = 4) {
   const fix = fixedKeys(stage),
     rest = stage.spaces.filter(s => s.id !== space.id && !used.includes(s.id)),
     cams = new Set(rest.flatMap(s => camKeys([...s.at, 0], s.dir, s.side))),
-    stop = c => (!inBox(c) ? 'edge' : fix.has(key(...c)) || cams.has(key(...c)) || routeKeys.has(key(...c)) ? 'other' : null),
-    h = HEAD[space.dir];
-  let back = 0;
-  while (!stop([space.at[0] - h[0] * (back + 1), space.at[1] - h[1] * (back + 1)])) back++;
-  const n = camCells([...space.at, 0], space.dir, space.side).next;
-  return { back, up: extend(n, space.dir, true, stop).route.length };
+    hit = c => [fix, cams, routeKeys].some(k => k.has(key(...c))),
+    h = HEAD[space.dir],
+    n = camCells([...space.at, 0], space.dir, space.side).next;
+  let back = 0,
+    up = 1;
+  while (back < max && !hit([space.at[0] - h[0] * (back + 1), space.at[1] - h[1] * (back + 1)])) back++;
+  while (up < max && !stairFlat([n[0] + h[0] * up, n[1] + h[1] * up, up]).some(hit)) up++;
+  return { back, up };
 }
 
 export const begin = stage => ({ cur: stage.start.exit, used: [], taken: new Set(), place: 'start' });
 
 // 空間 id を、画角 stop で繋ぐ。返すもの:
-//   ok 道が届いたか/mirror 映像の左右が逆/entry 置く場所/route 伸びた道/why 止まった理由/join 乗った道/next 次の状態
+//   ok 受け皿に届いたか/mirror 映像の左右が逆(向き合って歩いてくる)/entry 置く場所/route 伸びた道/why 止まった理由/join 乗った道/next 次の状態
 export function connect(stage, st, id, stopName) {
   const space = stage.spaces.find(s => s.id === id),
     f = formOf(space, stopName),
     { at, dir, lr } = st.cur;
-  if (f.lr !== lr) return { ok: false, mirror: true };
+  if (f.lr !== lr) return { ok: false, mirror: true, entry: at, dir, up: f.up };
   const fix = fixedKeys(stage),
     rest = stage.spaces.filter(s => s.id !== id && !st.used.includes(s.id)),
     owner = new Map(rest.flatMap(s => camKeys([...s.at, 0], s.dir, s.side).map(k => [k, s.id]))),
@@ -107,29 +110,40 @@ export function solve(stage) {
           q = [...seq, s.id + ':' + p];
         if (r.goal) wins.push(q);
         else if (r.ok) go(r.next, q);
-        else fails.push([q, r.mirror ? '左右が逆' : r.blocked ? '置けない ' + r.blocked : '止まる ' + r.why + ' ' + r.route.length + 'マス']);
+        else fails.push({ seq: q, bad: !r.mirror && r.why !== 'edge', why: r.mirror ? '向き合ってぶつかる' : r.blocked ? '置けない ' + r.blocked : (r.why === 'edge' ? '箱庭の壁に当たる ' : 'ほかの物に当たる ' + r.why + ' ') + r.route.length + 'マス' });
       }
   };
   go(begin(stage), []);
   return { wins, fails };
 }
 
-// 初期配置で、見た目のマスが重なっていないか
-export function overlaps(stage) {
+// 見た目のマスの重なり。待つ空間(塔の高さと、見えている延長 reach マスも)と、盤面の道・ほかの空間・伸びうる道の全部を比べる
+export function overlaps(stage, reach = 3) {
   const seen = new Map([...fixedKeys(stage)].map(k => [k, '盤面の道'])),
-    out = [];
+    out = new Set(),
+    cellsOf = {};
   for (const s of stage.spaces) {
-    const e = idleExtent(stage, s, []),
-      h = HEAD[s.dir],
+    const h = HEAD[s.dir],
       cam = camCells([...s.at, 0], s.dir, s.side),
-      cells = [cam.entry, cam.tower].map(flatOf);
-    for (let i = 1; i <= e.back; i++) cells.push([s.at[0] - h[0] * i, s.at[1] - h[1] * i]);
-    for (let i = 0; i < e.up; i++) cells.push(...stairFlat([cam.next[0] + h[0] * i, cam.next[1] + h[1] * i, i]));
-    for (const c of cells) {
-      const k = key(...c);
-      if (seen.has(k) && seen.get(k) !== s.id) out.push(`${k} ${seen.get(k)} と ${s.id}`);
+      [tx, ty] = cam.tower,
+      cells = [cam.entry, [tx, ty], [tx - 1, ty - 1]];
+    for (let i = 1; i <= reach; i++) cells.push([s.at[0] - h[0] * i, s.at[1] - h[1] * i]);
+    for (let i = 0; i < reach; i++) cells.push(...stairFlat([cam.next[0] + h[0] * i, cam.next[1] + h[1] * i, i]));
+    cellsOf[s.id] = cells.map(c => key(...c));
+    for (const k of cellsOf[s.id]) {
+      if (seen.has(k) && seen.get(k) !== s.id) out.add(`${k} ${seen.get(k)} と ${s.id}`);
       seen.set(k, s.id);
     }
   }
-  return out;
+  const go = st => {
+    for (const s of stage.spaces.filter(s => !st.used.includes(s.id)))
+      for (const p of s.stops) {
+        const r = connect(stage, st, s.id, p);
+        if (!r.route) continue;
+        for (const o of stage.spaces.filter(o => o.id !== s.id && !st.used.includes(o.id))) for (const k of cellsOf[o.id]) if (r.keys.includes(k)) out.add(`${k} ${s.id}:${p} の道と、待つ ${o.id}`);
+        if (r.ok && !r.goal) go(r.next);
+      }
+  };
+  go(begin(stage));
+  return [...out];
 }
