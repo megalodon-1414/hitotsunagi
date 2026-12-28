@@ -255,6 +255,7 @@ const only = (process.env.ONLY || '').split(',').filter(Boolean);
 for (const p of PAGES.filter(p => !only.length || only.includes(p.name))) {
   const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 2, hasTouch: true });
   const page = await ctx.newPage();
+  page.setDefaultTimeout(120000); // GitHub の機械では 3D のページが毎秒3〜4コマまで落ち、押す操作だけで30秒(初めの値)を超えることがある
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
