@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>グラフィックマッチのステージ案</title>
+<style>
+body{margin:0;background:#e2e5ff;color:#23242c;font:15px/1.6 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:480px;margin:0 auto;padding:10px 12px 40px}
+h1{font-size:17px;margin:4px 0 8px}
+.tabs{display:flex;gap:6px}
+button{font:inherit;color:inherit;background:#fff;border:1.5px solid #23242c;border-radius:6px;min-height:44px;padding:4px 10px;cursor:pointer}
+button[aria-pressed=true]{background:#23242c;color:#fff}
+button:disabled{opacity:.35}
+.tabs button{flex:1;font-size:16px}
+#box{display:block;width:100%;aspect-ratio:1/1.12}
+#title{margin:8px 0 0;font-weight:700;font-size:16px}
+#cap{font-weight:700;min-height:1.6em;margin:0 0 6px}
+#vids{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+figure{margin:0}figure canvas{display:block;width:100%;aspect-ratio:1;background:#ded8ca;border:2px solid #23242c;box-sizing:border-box}
+figcaption{font-size:12px;text-align:center}
+.step{display:flex;gap:6px;margin:10px 0}.step button{flex:1}
+dl{margin:12px 0;background:#fff;border-radius:6px;padding:10px 12px}dt{font-weight:700;font-size:13px}dd{margin:0 0 8px}
+.opt{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px}.opt span{min-width:7em}
+p.n{font-size:13px}
+</style></head><body><main>
+<h1>グラフィックマッチのステージ案(提案)</h1>
+<div class="tabs" id="tabs"></div>
+<p id="title"></p>
+<canvas id="box" aria-label="箱庭"></canvas>
+<p id="cap" aria-live="polite"></p>
+<div id="vids"><figure><canvas id="v0"></canvas><figcaption>今の映像</figcaption></figure><figure><canvas id="v1"></canvas><figcaption>次の映像</figcaption></figure><figure><canvas id="v2"></canvas><figcaption>2つを重ねた絵</figcaption></figure></div>
+<div class="step"><button id="prev">戻る</button><button id="next">次へ</button></div>
+<dl><dt>悩む所</dt><dd id="worry"></dd><dt>気づく所</dt><dd id="aha"></dd><dt id="lt">覚えること</dt><dd id="learn"></dd></dl>
+<div class="opt" id="col"><span>箱庭での枠の色</span><button data-c="diff">別の色</button><button data-c="same">同じ色</button></div>
+<div class="opt" id="mot"><span>人物</span><button data-m="1">動かす</button><button data-m="0">重なる瞬間で止める</button></div>
+<p class="n">映像は、箱庭と同じ立体を、黄色いカメラの場所から撮って白黒にしたもの。色・形・カメラの位置・初期配置は、どれも仮。</p>
+</main><script type="module">
+import { createRenderer, orthoVP } from '../../src/bridge/gl.js';
+import { rawTex } from '../../src/bridge/texture.js';
+import { K } from '../../src/camera-space/base.js';
+import { createScene, perspective, look, COLORS, KINDS, ID, turn, put } from './scene.js';
+import { STAGES } from './stages.js';
+import { V, toneCss } from '../../src/view/play3d/config.js';
+document.body.style.background = toneCss(V.bg); // 足が溶ける先の色と揃える
+const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), glc = document.createElement('canvas'), R = createRenderer(glc);
+const img = s => new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = '../../assets/tex/' + s; });
+const [ao, nrm, metal] = await Promise.all(['paving-ao.jpg', 'paving-normal.jpg', 'metal-mix.jpg'].map(img));
+R.texture('stone', rawTex(ao).light); R.texture('stoneN', nrm); R.texture('metal', rawTex(metal).light);
+const M = createScene(R), S = { stage: q.get('s') || 'A', step: +(q.get('n') || 0), color: q.get('c') || 'diff', moving: q.get('m') !== '0' };
+const colorOf = k => COLORS[S.color][['G', 'F'].includes(k) ? 'gate' : 'win'];
+const axisCells = r => M.road(r.cells, r.axis, r.T, r.ghost && ghostEdge(r.ghost));
+// 先が溶ける1マス(床の道だけ)
+const ghostEdge = ([c, h]) => [c[0] - h[0] / 2, c[1] - h[1] / 2, h[0], h[1]];
+function parts() { const D = STAGES[S.stage], s = D.steps[S.step], out = [];
+  for (const p of [...s.used, ...s.wait]) out.push(...M.space(p.kind, p.T, colorOf(p.kind)));
+  for (const r of s.roads) out.push(...axisCells(r));
+  if (s.stub) { const [c, ax, d] = s.stub; out.push(...M.road([c], ax, ID, [d[0] < 0 ? c[0] + 1 : d[0] > 0 ? c[0] : 0, d[1] < 0 ? c[1] + 1 : d[1] > 0 ? c[1] : 0, d[0], d[1]])); }
+  for (const e of D.ends) out.push(...M.end(e.end === 'goal', e.T));
+  for (const b of D.blocks || []) out.push(...M.block(...b));
+  return out; }
+// 人物:空間の中の道筋を、行っては始めに戻る。止めるときは、枠の真ん中に来た瞬間
+function person(p, t, who, slot) { const k = KINDS[p.kind], pts = k.path, segs = pts.slice(1).map((e, i) => Math.hypot(e[0] - pts[i][0], e[1] - pts[i][1])), len = segs.reduce((a, b) => a + b), wait = p.kind === 'E' ? 1 : 0;
+  let d = S.moving ? (t * 0.8) % (len + wait) : 0.5; const D = d, turned = p.kind === 'E' && d >= len - 1e-6; d = Math.min(d, len);
+  let i = 0; while (i < segs.length - 1 && d > segs[i]) d -= segs[i++];
+  const dir = [(pts[i + 1][0] - pts[i][0]) / segs[i], (pts[i + 1][1] - pts[i][1]) / segs[i]];
+  return M.person([pts[i][0] + dir[0] * d, pts[i][1] + dir[1] * d], turned ? [0, -1] : dir, p.T, turned ? 0 : D, who, slot); }
+let key = '', list = [];
+const size = (c, r) => { const d = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } return [w, h]; };
+function shoot(cv, p, people) { const [w, h] = size(cv), g = cv.getContext('2d'); if (!p) { g.clearRect(0, 0, w, h); return; }
+  const cs = M.cells(p.kind, p.T).flat(), xs = cs.map(c => c[0]), ys = cs.map(c => c[1]), side = Math.abs(p.T.m[2][2]) < 0.5;
+  R.draw([...list, ...people], { vp: perspective(M.cam(p.kind, p.T)), viewport: [0, 0, w, h], clear: [1, 1, 1, 1], clip: [Math.min(...xs), Math.max(...xs), Math.min(...ys) - (side ? 0.6 : 0), Math.max(...ys) + (side ? 0.3 : 0)], fade: 0.5, look: look(true) });
+  g.drawImage(glc, 0, glc.height - h, w, h, 0, 0, w, h); }
+function draw(t) { const D = STAGES[S.stage], s = D.steps[S.step], cv = $('box'), [W, H] = size(cv); if (glc.width < W || glc.height < H) { glc.width = W; glc.height = H; }
+  const k = S.stage + S.step + S.color; if (k !== key) { key = k; list = parts(); R.shadow(list); }
+  const people = s.wait.map((p, i) => person(p, t + i * 0.7, 'other', 'w' + i)); if (s.last) people.push(person(s.last, t, 'hero', 'heroM')); else people.push(M.person([5.5, 5.2], [0, -1], ID, 0));
+  const sc = W * 0.9 / (12 * K), vp = orthoVP(sc, W / 2, H / 2, W, H), cams = [...s.used, ...s.wait].flatMap(p => M.drone(M.cam(p.kind, p.T), p.kind + p.T.t));
+  R.draw([...list, ...cams, { mesh: M.grid, off: [0, 0, 0], blend: true, alpha: 0.35 }], { vp, viewport: [0, 0, W, H], look: look() }); R.draw(people, { vp, viewport: [0, 0, W, H], look: look(), keep: true });
+  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); g.drawImage(glc, 0, glc.height - H, W, H, 0, 0, W, H);
+  // 今の映像と次の映像の枠
+  for (const [p, n] of [[s.last, 0], [s.next, 1]]) if (p) { const T = p.T, pts = M.cells(p.kind, T).flatMap(([a, b]) => [0, 1].flatMap(i => [0, 1].flatMap(j => [0, 1].map(l => [i ? a[0] : b[0], j ? a[1] : b[1], l ? a[2] : b[2]])))).map(v => [W / 2 + (v[0] - v[1]) * K * sc, H / 2 + ((v[0] + v[1]) / 2 - v[2]) * sc]), xs = pts.map(v => v[0]), ys = pts.map(v => v[1]);
+    g.strokeStyle = '#23242c'; g.lineWidth = W / 260; g.setLineDash(n ? [W / 70, W / 100] : []); g.strokeRect(Math.min(...xs) - 4, Math.min(...ys) - 4, Math.max(...xs) - Math.min(...xs) + 8, Math.max(...ys) - Math.min(...ys) + 8); }
+  g.setLineDash([]);
+  shoot($('v0'), s.last, people); shoot($('v1'), s.next, people);
+  const o = $('v2'), [w, h] = size(o), gg = o.getContext('2d'); gg.clearRect(0, 0, w, h); if (s.compare) { gg.globalAlpha = 1; gg.drawImage($('v0'), 0, 0); gg.globalAlpha = 0.5; gg.drawImage($('v1'), 0, 0); gg.globalAlpha = 1; } }
+function ui() { const D = STAGES[S.stage]; S.step = Math.min(S.step, D.steps.length - 1); $('title').textContent = `${S.stage} ${D.title}(${D.size})`; $('cap').textContent = `${S.step + 1}/${D.steps.length} ${D.steps[S.step].cap}`; for (const k of ['worry', 'aha', 'learn']) $(k).textContent = D[k]; $('lt').textContent = 'GH'.includes(S.stage) ? 'マッチの、映像の理屈' : '覚えること';
+  $('prev').disabled = !S.step; $('next').disabled = S.step === D.steps.length - 1;
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === S.stage)); document.querySelectorAll('#col button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.color)); document.querySelectorAll('#mot button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.m === '1') === S.moving)); }
+for (const k of ['A', 'G', 'H']) { const b = document.createElement('button'); b.dataset.s = k; b.textContent = k; b.setAttribute('aria-label', STAGES[k].title); b.onclick = () => { S.stage = k; S.step = 0; ui(); }; $('tabs').append(b); }
+$('prev').onclick = () => { S.step--; ui(); }; $('next').onclick = () => { S.step++; ui(); };
+document.querySelectorAll('#col button').forEach(b => { b.onclick = () => { S.color = b.dataset.c; ui(); }; }); document.querySelectorAll('#mot button').forEach(b => { b.onclick = () => { S.moving = b.dataset.m === '1'; ui(); }; });
+ui(); draw(0.6);
+window.__match = { S, draw, ui, R, M, glc, perspective, look, STAGES, KINDS };
+// 毎秒12コマ(見本なので軽くする)
+let last = 0; const loop = now => { if (!window.__stop && now - last > 80) { last = now; draw(now / 1000); } requestAnimationFrame(loop); }; if (q.get('still') === null) requestAnimationFrame(loop);
+</script></body></html>
