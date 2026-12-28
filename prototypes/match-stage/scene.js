@@ -30,7 +30,6 @@ export const ID = { m: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0] };
 export const move = (dx, dy) => ({ m: ID.m, t: [dx, dy, 0] });
 export const turn = (T, v) => T.m.map(row => dot(row, v)),
   put = (T, p) => turn(T, p).map((v, i) => v + T.t[i]);
-export const comp = (A, B) => ({ m: A.m.map(r => [0, 1, 2].map(j => r[0] * B.m[0][j] + r[1] * B.m[1][j] + r[2] * B.m[2][j])), t: put(A, B.t) });
 const putCam = (T, c) => ({ eye: put(T, c.eye), target: put(T, c.target), up: turn(T, c.up || [0, 0, 1]), fov: c.fov });
 function bake(data, T, dz = 0) {
   const o = new Float32Array(data);
@@ -87,6 +86,8 @@ export const KINDS = {
   T: { name: '曲がる', links: ['py', 'nx'], cells: [[0, 0]], cam: { eye: [1.7, -0.7, 1.0], target: [0.5, 0.5, 0.3], fov: 52 }, path: [[0.5, 1], [0.5, 0.5], [0, 0.5]] },
   Tf: { name: '曲がる', links: ['py', 'nx'], cells: [[0, 0]], cam: { eye: [1.7, 1.7, 1.7], target: [0.5, 0.5, 0.3], fov: 52 }, path: [[0.5, 1], [0.5, 0.5], [0, 0.5]] },
   U: { name: '曲がる', links: ['px', 'ny'], cells: [[0, 0]], cam: { eye: [1.7, 1.7, 1.7], target: [0.5, 0.5, 0.3], fov: 52 }, path: [[1, 0.5], [0.5, 0.5], [0.5, 0]] },
+  R: { name: '曲がる', links: ['py', 'px'], cells: [[0, 0]], cam: { eye: [1.7, 1.7, 1.7], target: [0.5, 0.5, 0.3], fov: 52 }, path: [[0.5, 1], [0.5, 0.5], [1, 0.5]] },
+  U2: { name: '曲がる', links: ['nx', 'ny'], cells: [[0, 0]], cam: { eye: [1.7, 1.7, 1.7], target: [0.5, 0.5, 0.3], fov: 52 }, path: [[0, 0.5], [0.5, 0.5], [0.5, 0]] },
   W: { name: '窓の前を通る', links: ['px', 'nx'], cells: [[0, 0]], win: true, cam: BACK, path: [[1, 0.5], [0, 0.5]] },
   E: { name: '行き止まりの窓', links: ['px'], cells: [[0, 0]], win: true, cam: BACK, path: [[1, 0.5], [0.5, 0.5]] },
   G: { name: '門をくぐる', cells: [[0, 0], [0, -1]], gate: true, cam: BACK, path: [[0.5, 1], [0.5, -1]] },
