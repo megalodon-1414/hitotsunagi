@@ -1,193 +1,150 @@
-// 人物:主人公と、ほかの空間の人物の、道筋・場所・姿勢
-import { heroPose, heroStairs, heroParts, heroBake } from '../../character/hero.js';
-import { OTHER, X0, stairZ, RUN, HH, rootZ, DOWN, UP, S2, stairEdge, WALK, INTRO, LOOPM, SNOW, G, FRAME, HOLD } from './config.js';
-import { riseOf, levelOf } from '../../rules/index.js';
-import { makeTrack } from '../track.js';
-import { S, ent, connected } from './state.js';
+// 人物とドローン:空間を行き来する人、主人公の歩き、ドローンの居場所と飛び方
+import { HEAD, isStair } from '../../rules/find.js';
+import { stopsOf } from '../../data/find/sets.js';
+import { CROWD, DROP, GAP, HERO_PACE, PACE, HOME, FAR, STUB, T } from './config.js';
+import { D, along, angleOf, camAt, camOf, endEdge, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toWorld } from './space.js';
+import { S, tween, mix, line, wrap, roadOf, spaceOf, poseOf } from './state.js';
 
-// ---- 人物の道筋(スタート → 繋いだ空間と道 → 道の端。クリアのときはゴールまで) ----
-const OPT = { run: RUN, h: HH, turn: FRAME.turn };
-
-export function buildWalk() {
-  S.walk = makeTrack(S.st.segs, { ...OPT, lip: -X0 });
-  // 映像を押して見直すときの始まり:最後に繋いだ空間の1マス手前
-  const first = S.order.length ? S.walk.segs.find(q => q.key === S.order[S.order.length - 1]) : null;
-  S.walk.from = first ? Math.max(0, first.d - (first.cut !== undefined ? 0 : 1)) : 0; // 上書きした空間は、前の映像から切り替わった所から
-  S.walk.cuts = S.walk.segs.filter(q => q.cut !== undefined); // グラフィックマッチで切り替わる所
-}
-
-// 空間 e の中の道筋(箱庭の今の場所での)
-function insideOf(e) {
-  const p = e.shape.path.map(q => [q[0] + e.pos[0], q[1] + e.pos[1], q[2]]),
-    segs = p.slice(1).map((b, i) => ({ a: p[i], b, near: {}, key: e.key }));
-  if (e.shape.dead) segs[segs.length - 1].face = e.shape.frame.n; // 行き止まりの窓:枠の方へ向き直る
-  return segs;
-}
-
-// 空間の中の道筋のうち、枠の前から先
-function fromFrame(e, inner) {
-  const c = [e.pos[0] + e.shape.frame.cut[0], e.pos[1] + e.shape.frame.cut[1], 0],
-    i = inner.findIndex(s => Math.abs(Math.hypot(c[0] - s.a[0], c[1] - s.a[1]) + Math.hypot(c[0] - s.b[0], c[1] - s.b[1]) - Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])) < 1e-6);
-  return i < 0 ? inner : [{ ...inner[i], a: c }, ...inner.slice(i + 1)];
-}
-
-// 空間 e の映像を、繰り返し見せるときの道筋:入口の少し手前 → 空間の中 → 出口の少し先。箱庭でも、空間と続いた高さで歩く
-export function loopTrack(e) {
-  const tag = S.stN + '|' + e.pos.join();
-  if (e.loop && e.loop.tag === tag) return e.loop.track;
-  const inner = insideOf(e),
-    a = inner[0].a,
-    b = inner[inner.length - 1].b,
-    out = (h, p, k) => {
-      const l = levelOf(h),
-        z = riseOf(h);
-      return [p[0] + l[0] * k, p[1] + l[1] * k, p[2] + z * k];
-    },
-    x = S.ext[e.key] || {},
-    // 道の先の溶ける所を、空間の中の高さに合わせてずらす
-    edge = rd => {
-      const k = rd && rd.edge && ((rd.near[0] || {})[e.key] || 0);
-      return rd && rd.edge && [rd.edge[0] + k, rd.edge[1] + k, rd.edge[2], rd.edge[3]];
-    };
-  const gate = e.shape.frame && e.shape.frame.type === 'gate',
-    segs = [
-      ...(gate ? fromFrame(e, inner) : [{ a: out(e.inH, a, -LOOPM), b: a, near: {}, key: e.key, edge: edge(x.back) }, ...inner]),
-      ...(e.outH ? [{ a: b, b: out(e.outH, b, LOOPM), near: {}, key: e.key, edge: edge(x.fwd) }] : []),
-    ];
-  // 窓の映像は、枠の前で立ち止まって終わる。門の映像は、枠の前に立っている所から始まる(前の最後と、後の最初が、同じ絵になる)
-  e.loop = { tag, track: makeTrack(segs, { ...OPT, pre: gate ? HOLD.begin * WALK : 0, post: e.shape.dead ? HOLD.look * WALK : 0 }) };
-  return e.loop.track;
-}
-
-// まだ繋いでいない空間の人物の道筋:延びる道の端から歩いてきて、空間を通り、反対の端まで
-function actorTrack(e) {
-  const tag = S.stN + '|' + e.pos.join();
-  if (e.actor && e.actor.tag === tag) return e.actor.track;
-  const x = S.ext[e.key] || {},
-    inner = insideOf(e),
-    // 道のマスを、進む向きの線に直す。端のマスは、真ん中まで
-    lines = (rd, h) => {
-      const l = levelOf(h),
-        up = riseOf(h);
-      return rd.cells.map((c, i) => {
-        const a = [c.x + 0.5 - l[0] / 2, c.y + 0.5 - l[1] / 2, up < 0 ? 1 : 0],
-          b = [c.x + 0.5 + l[0] / 2, c.y + 0.5 + l[1] / 2, up > 0 ? 1 : 0],
-          m = a.map((v, k) => (v + b[k]) / 2),
-          end = i === rd.cells.length - 1;
-        return { a: end && rd === x.back ? m : a, b: end && rd === x.fwd ? m : b, near: rd.near[i] || {}, key: null, edge: rd.edge };
-      });
-    };
-  const segs = [...(x.back ? lines(x.back, e.inH).reverse() : []), ...inner, ...(x.fwd ? lines(x.fwd, e.outH) : [])];
-  e.actor = { tag, track: makeTrack(segs, OPT) };
-  return e.actor.track;
-}
-
-// 道筋 track を d まで進んだときの姿勢
-const trackPose = (track, d, t, amp = 1) =>
-  heroPose({ phase: track.phase(d), amp, t, climb: track.climb(d), run: RUN / HH, ground: dx => track.ground(d, dx * HH) / HH });
-
-// ゴールの階段の上での姿勢
-function stairPose(s, up, t, amp = 1) {
-  const w = heroStairs(s, up ? UP : DOWN),
-    z0 = rootZ(s, up);
-  return heroPose({
-    phase: w.phase,
-    amp,
-    t,
-    climb: w.climb,
-    run: RUN / HH,
-    ground: dx => {
-      const q = s + dx * HH;
-      return ((up ? stairZ(X0 + q, true) : stairZ(X0 - q, false)) - z0) / HH;
-    },
-  });
-}
-
-// 主人公の、今の場所と向き
-export function heroAt() {
-  if (S.walkD < 0) {
-    const t = ent('start').stair,
-      x = -S.walkD;
-    return { x: t.at[0] + S2 * x, y: t.at[1] + S2 * x, z: rootZ(X0 - x, false), fx: -S2, fy: -S2, edge: stairEdge(t), key: 'start' };
-  } // 始まり:階段を上ってくる
-  return S.walk.at(S.walkD);
-}
-
-// まだ繋いでいない空間には、その映像の人物がいる:延びる道の端から歩いてきて、空間を通り、反対の端まで歩いていく。少し間を置いて繰り返す。道の先では、道と同じように地の色へ溶ける(急に消えない)
-function actorAt(e, now) {
-  const c = [e.pos[0] + 0.5, e.pos[1] + 0.5];
-  if (e.kind !== 'space') {
-    const flat = 0.5 + X0 - RUN * 2,
-      tt = ((now / 1000 + 0.2) % (flat / WALK + (0.5 + INTRO - flat) / (WALK * S2) + 0.7)) * WALK,
-      u = tt < flat ? tt : flat + (tt - flat) * S2;
-    if (u > 0.5 + INTRO) return null;
-    if (u < 0.5)
-      return { x: c[0] + e.inH[0] * (u - 0.5), y: c[1] + e.inH[1] * (u - 0.5), fx: e.inH[0], fy: e.inH[1], d: u, s: u - 0.5 - X0, key: 'goal' };
-    const x = u - 0.5;
-    return { x: c[0] - S2 * x, y: c[1] - S2 * x, z: rootZ(x - X0, true), fx: -S2, fy: -S2, edge: stairEdge(e.stair), d: u, s: x - X0, key: 'goal' };
-  } // ゴール:入口から真ん中へ、そのまま階段を上っていく(先で溶ける)
-  if (e.shape.dead) {
-    const d = loopTrack(e).total;
-    return { ...loopTrack(e).at(d), d, track: loopTrack(e), stand: true };
-  } // 行き止まりの窓の人物は、窓の前に立って、外を見ている
-  const track = actorTrack(e),
-    t = ((now / 1000) * WALK + e.key * 1.7) % (track.time + 0.9);
-  if (t > track.time) return null;
-  const d = track.atTime(t);
-  return { ...track.at(d), d, track };
-}
-
-const me = { parts: heroParts(), amp: 0, d: 0 },
-  goer = heroParts(OTHER); // goer:階段を上る、ほかの人物(歩きから登りへ滑らかに移るので、毎コマ焼く)
-
-function poseHero(now, dt) {
-  const pd = S.poseD == null ? S.walkD : S.poseD,
-    mv = Math.abs(pd - me.d) > 1e-6 ? 1 : 0;
-  me.d = pd;
-  me.amp += (mv - me.amp) * Math.min(1, dt * 7);
-  S.M.hero = S.R.mesh(heroBake(me.parts, trackPose(S.poseTrack || S.walk, pd, now / 1000, me.amp), HH), S.M.hero);
-}
-
-// 選んでいる空間の人物:空間の中だけを、繰り返し歩く
-function loopAt(e, now) {
-  const track = loopTrack(e),
-    t = (((now - S.selT0) / 1000) % (track.time / WALK + SNOW)) * WALK;
-  if (t > track.time) return { snow: true };
-  const d = track.atTime(t);
-  return { ...track.at(d), d, track, stand: !track.moving(t) };
-}
-
-// 箱庭にいる人物の一覧。w は主人公の場所(演出で出さない間は null)
-export function peopleOf(now, dt, w) {
-  const right = S.cand != null ? ent(S.cand) : null;
-  S.selSnow = false;
-  poseHero(now, dt);
-  const people = w ? [{ mesh: S.M.hero, off: [w.x, w.y, w.z || 0], rot: [w.fx, w.fy], edge: w.edge, key: w.key, near: w.near }] : [];
-  for (const e of S.ents) {
-    if (e.kind === 'start' || connected(e) || e.slide || (S.fx && e === S.fx.e && S.fx.stage >= G.b)) continue;
-    let a;
-    if (e === right && e.kind === 'space' && S.phase === 'play') {
-      a = loopAt(e, now);
-      if (a.snow) {
-        S.selSnow = true;
-        continue;
-      }
-    } else a = actorAt(e, now);
-    if (!a) continue;
-    // 階段の上の人物は、毎コマ姿勢を作る。平らな所では、焼いてある歩きから選ぶ
-    let mesh;
-    if (a.stand) mesh = S.M.stand = S.M.stand || S.R.mesh(heroBake(goer, heroPose({ phase: 0, amp: 0, t: 1 }), HH));
-    else if (a.s !== undefined || a.track.climb(a.d) > 0)
-      mesh = e.goer = S.R.mesh(heroBake(goer, a.track ? trackPose(a.track, a.d, 1) : stairPose(a.s, true, 1), HH), e.goer);
-    else mesh = S.M.other[Math.floor(a.track.phase(a.d) * S.M.other.length) % S.M.other.length];
-    people.push({
-      mesh,
-      off: [a.x, a.y, a.z || 0],
-      rot: [a.fx, a.fy],
-      edge: a.edge,
-      key: a.key,
-      near: a.near,
-    });
+// ---- 人物 ----
+// 空間 s を行き来する人の道筋(空間の中。back・up は、手前の道と、先の道か階段の長さ)
+export const spacePath = (s, { back, up }) => [[back + 1, 0.5, 0], [0, 0.5, 0], [-up, 0.5, isStair(s) ? up : 0]];
+// 見えない所から入り、見えない所へ出ていく。間隔は GAP。返すのは、描く人物の一覧
+export function walkers(s, q, ext) {
+  const { back, up, pale = 0 } = ext,
+    pts = spacePath(s, ext),
+    windows = [lookWindow(s, q)],
+    len = back + 1 + up,
+    list = [],
+    eb = fadeEdge([1, 0.5], 1, back, pale, q),
+    eu = fadeEdge([-1, 0.5], -1, up - 1, pale, q);
+  for (let d = (S.time * PACE) % GAP, i = 0; d < len - 0.15; d += GAP, i++) {
+    if (d < 0.15) continue;
+    const a = along(pts, d),
+      x = a.p[0],
+      p = toWorld(a.p, q),
+      dir = [-Math.cos(q.ang * D), -Math.sin(q.ang * D)];
+    list.push(S.P.person('other', { p, dir, stair: a.stair, look: lookAt(p, dir, windows) }, d, (x > 1 ? eb : x < -1 && eu) || undefined, `w${s.id}${i}`));
   }
-  return people;
+  return list;
 }
+// 主人公が、道筋 pts を歩く。speed はマス/秒
+export async function walkHero(pts, speed) {
+  const n = lengthOf(pts),
+    h = S.hero,
+    d0 = h.dist;
+  h.walking = true;
+  await tween(n / speed, k => Object.assign(h, along(pts, n * k), { stair: along(pts, n * k).stair, dist: d0 + n * k }), line);
+  h.walking = false;
+}
+// 箱庭にある窓。門を重ねた窓は、もう無い
+export const windows = () => {
+  const all = [...S.placed, ...(S.moving ? [S.moving] : [])];
+  return [...(all.some(m => m.r.by === 'match') ? [] : [roadWindow(S.stage.start)]), ...all.map(m => lookWindow(m.space, m))];
+};
+
+// 繰り返し:主人公が、スタートから道の先まで歩いて、消えていく道の先で落ちる。間隔を空けて、次の主人公が来る
+//   窓で行き止まりの道では、1人が窓の前で立ち止まる
+function lapLegs() {
+  const road = roadOf(S.st.place),
+    end = S.legs.at(-1).pts.at(-1);
+  if (road.exit.match) return { legs: S.legs, stand: true };
+  const h = HEAD[road.out || road.in],
+    edge = pathPoints(road).at(-1);
+  return { legs: [...S.legs, { pts: [end, edge, edge.map((v, i) => v + (h[i] || 0) * STUB)] }] };
+}
+// atEnd なら、いちばん先の人が、今の道の終わりにいる所から始める
+export function startLap(atEnd) {
+  const { legs, stand } = lapLegs(),
+    len = l => l.reduce((n, x) => n + lengthOf(x.pts), 0);
+  S.lap = { legs, stand, total: len(legs), d: atEnd ? len(S.legs) : 0 };
+  S.leg = S.legs.length;
+}
+// 道筋 legs の、始めから s マスの所
+function onLegs(legs, s) {
+  for (const l of legs) {
+    const n = lengthOf(l.pts);
+    if (s <= n || l === legs.at(-1)) return along(l.pts, Math.min(s, n));
+    s -= n;
+  }
+}
+function lapHeroes() {
+  const { legs, stand, total, d } = S.lap,
+    edge = endEdge(S.stage.start.end, false),
+    list = [];
+  if (stand) return [{ ...onLegs(legs, d), dist: d, walking: d < total, edge }];
+  for (let s = d % CROWD; s <= Math.min(d, total + DROP * HERO_PACE); s += CROWD) {
+    const a = onLegs(legs, s),
+      t = Math.max(0, s - total) / HERO_PACE;
+    if (t) {
+      const far = Math.min(t, 0.7) * 1.1,
+        fall = Math.max(0, t - 0.3),
+        w = Math.atan2(a.dir[1], a.dir[0]) + fall * fall * 5;
+      a.p = [a.p[0] + a.dir[0] * far, a.p[1] + a.dir[1] * far, a.p[2] + Math.sin(Math.min(1, t / 0.36) * Math.PI) * 0.22 - 6 * fall * fall];
+      a.dir = [Math.cos(w), Math.sin(w)];
+    }
+    list.push({ ...a, dist: s, walking: true, edge });
+  }
+  return list;
+}
+// 箱庭にいる主人公
+export const heroes = () => (S.lap ? lapHeroes() : S.hero && !S.hero.gone ? [S.hero] : []);
+export function stepLap(dt) {
+  if (S.lap) S.lap.d += dt * HERO_PACE;
+}
+// 繰り返しをやめ、sec 秒後にちょうど今の道の終わりに着く1人だけを歩かせる
+export function lastWalk(sec) {
+  const total = S.legs.reduce((n, l) => n + lengthOf(l.pts), 0),
+    from = Math.max(0, total - sec * HERO_PACE);
+  S.lap = null;
+  S.leg = S.legs.length;
+  S.hero = newHero(S.legs[0].pts[0], [-Math.SQRT1_2, -Math.SQRT1_2]);
+  S.hero.walking = true;
+  return tween((total - from) / HERO_PACE, k => {
+    const s = from + (total - from) * k;
+    Object.assign(S.hero, { stair: undefined }, onLegs(S.legs, s), { dist: s });
+    if (k === 1) S.hero.walking = false;
+  }, line);
+}
+export const newHero = (p, dir) => ({ p, dir, dist: 0, walking: false, gone: false, edge: endEdge(S.stage.start.end, false) });
+
+// ---- ドローン ----(2体。今を撮る S.now と、次を撮る S.dr。どちらも { p 場所, a 見る点から見た方角(度) })
+export function droneItems({ p, a }) {
+  const d = S.P.drone(),
+    z = p[2] + Math.sin(S.time * 2) * 0.04,
+    w = S.time * 24;
+  return [
+    { mesh: d.body, off: [p[0], p[1], z], rot: [Math.cos(a * D), Math.sin(a * D)], texO: [0, 0, 0] },
+    { mesh: d.prop, part: true, off: [p[0], p[1], z + d.hub[2]], rot: [Math.cos(w), Math.sin(w)], texO: [0, 0, 0] },
+  ];
+}
+export const mixPose = (a, b, k) => ({ p: mix(a.p, b.p, k), a: a.a + wrap(b.a - a.a) * k });
+// 映像を撮る所。画面に収まるよう、本当のカメラより近くに描く
+export function shotPose(shot) {
+  const r = shot.road && roadOf(shot.road),
+    c = r ? r.cam : camOf(spaceOf(shot.space), shot.stop),
+    [eye, target] = [c.eye, c.target].map(p => (r ? [p[0], p[1], p[2] + r.z] : toWorld(p, shot.m)));
+  const p = mix(target, eye, r ? 0.6 : 0.4);
+  if (r && !r.window) [p[0], p[2]] = [p[0] + 0.9, p[2] + 0.4]; // 歩く人にかぶらないよう、画面の右下へ寄せる
+  return { p, a: Math.atan2(eye[1] - target[1], eye[0] - target[0]) / D };
+}
+// 次を撮るドローンは、撮る場所が決まるまで、画面の真ん中で待つ
+export const restPose = () => ({ p: [1.4, 1.6, 1.75], a: HOME });
+export const sidePose = at => ({ p: [at[0] + 0.5 + Math.cos(HOME * D) * 1.2, at[1] + 0.5 + Math.sin(HOME * D) * 1.2, (at[2] || 0) + 1.3], a: HOME });
+// 回す画面での、今の向きのカメラ
+export const camNow = s => (S.stop && S.mode === 'turn' ? camOf(s, S.stop) : camAt(s, S.stops, S.d));
+export function shootPose(s, c = camNow(s), a = S.d) {
+  const v = c.eye.map((e, i) => e - c.target[i]),
+    l = Math.hypot(...v);
+  return { p: toWorld(c.target.map((t, i) => t + (v[i] / l) * FAR), poseOf(s)), a };
+}
+// 空間 s を、いつもの向きから撮るカメラと、そのときのドローンの居場所
+export const aimCam = s => camAt(s, stopsOf(s).map(k => ({ k, d: angleOf(s, k) })), HOME);
+export const aimPose = s => shootPose(s, aimCam(s), HOME);
+export function fly(who, to, sec = T.zoom) {
+  const from = S[who];
+  return tween(sec, k => {
+    S[who] = mixPose(from, to, k);
+    S[who].p[2] += Math.sin(k * Math.PI) * 0.5;
+  }, undefined, who);
+}
+export const flyTo = (to, sec) => fly('dr', to, sec);

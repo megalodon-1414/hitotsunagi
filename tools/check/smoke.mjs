@@ -18,6 +18,7 @@ const PAGES = [
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
+  ...[1, 2, 3, 4, 5, 6].map(n => ({ name: 'find-' + n, file: `play3d/index.html?stage=${n}`, play: 'find', seconds: 1 })),
   { name: 'frozen', file: 'frozen/2026-12-28/play3d/index.html', play: 'play3d', seconds: 2 },
   { name: 'frozen-2', file: 'frozen/2026-12-28/play3d/index.html?stage=2', play: 'stairs3d', seconds: 1 },
   { name: 'frozen-4', file: 'frozen/2026-12-28/play3d/index.html?stage=4', play: 'match3d', seconds: 1 },
@@ -58,6 +59,53 @@ const PLAYERS = {
     await tap('B'); await turn('rev'); await page.click('#go'); await until(() => window.__angle.S.spark); await shot('meet'); await turning(); await want('左右が逆だと、ぶつかって崩れ、回す画面へ戻る', st => st.used.length === 1 && st.open === 'B' && !st.gone);
     await turn('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'done'); await want('ゴールに着く', st => st.used.join() === 'A,B'); await shot('done');
     await page.evaluate(() => window.__angle.rate(1)); await page.click('#again'); await whole(); await want('もう一度遊べる', st => st.used.length === 0);
+    await page.waitForTimeout(seconds * 1000);
+  },
+  // 遊べる版(撮る場所を探す → 繋ぐ):面ごとに、間違いと正解を、画面を押して最後まで通す。[空間, 画角, 起きること]
+  //   fail ぶつかるか壁に当たって崩れ、回す画面へ戻る/off 形が重ならず、回す画面へ戻る/ok 受け皿に届く/done ゴールに着く
+  find: async (page, seconds, shot) => {
+    await page.waitForFunction(() => window.__play && window.__play.ready);
+    const FLOWS = {
+      turn: [['A', 'fore', 'fail'], ['A', 'rev', 'done']],
+      hide: [['A', 'show', 'fail'], ['A', 'hide', 'done']],
+      show: [['A', 'show', 'done']],
+      'hide-then-show': [['A', 'hide', 'ok'], 'undo', ['A', 'hide', 'ok'], 'see', ['B', 'rev', 'fail'], ['B', 'show', 'done']],
+      match: [['A', 'slant', 'off'], ['A', 'same', 'done']],
+      gaze: [['A', 'back', 'fail'], ['A', 'same', 'fail'], ['A', 'face', 'done']],
+    };
+    const name = await page.evaluate(() => window.__play.S.name), state = () => page.evaluate(() => window.__play.state()), until = f => page.waitForFunction(f, null, { timeout: 90000 });
+    const want = async (what, f) => { const st = await state(); if (!f(st)) await page.evaluate(m => console.error(m), `遊べる版の面 ${name}:${what}。今の状態 ${JSON.stringify(st)}`); };
+    const turn = async k => {
+      for (let i = 0; i < 8; i++) {
+        const dx = await page.evaluate(k => window.__play.toStop(k), k); if (Math.abs(dx) < 2) break;
+        const m = Math.max(-150, Math.min(150, dx)); await page.mouse.move(195 - m / 2, 300); await page.mouse.down(); await page.mouse.move(195 + m / 2, 300, { steps: 3 }); await page.waitForTimeout(120); await page.mouse.up();
+      }
+      await page.waitForFunction(k => window.__play.state().stop === k, k, { timeout: 30000 });
+    };
+    if (!FLOWS[name]) return page.evaluate(m => console.error(m), `遊べる版の面 ${name}:確かめ方(FLOWS)が無い`);
+    await shot('start'); await page.evaluate(() => window.__play.rate(6));
+    let used = 0, fails = 0;
+    for (const step of FLOWS[name]) {
+      if (step === 'undo') { await page.click('#undo'); used--; await want('巻き戻せる', st => st.used.length === used && st.shots === 1); continue; }
+      if (step === 'see') { await page.click('#camL'); await want('左の枠を押すと、前の映像を見返す', st => st.see === st.shots - 2); continue; }
+      const [id, stop, end] = step;
+      if ((await state()).mode === 'whole') { const [x, y] = await page.evaluate(k => window.__play.at(k), id); await page.mouse.click(x, y); await until(() => window.__play.state().mode === 'turn'); }
+      await turn(stop); await shot(`${id}-${stop}`);
+      if (name === 'match' && stop === 'same') {   // 2つの映像の上のほう(人物の頭より上)で、枠の暗い所が、どれだけ重なるか
+        const overlap = () => page.evaluate(() => { const px = id => { const o = document.createElement('canvas'), x = o.getContext('2d'); o.width = o.height = 100; x.drawImage(document.getElementById(id), 0, 0, 100, 100); return x.getImageData(0, 0, 100, 45).data; }, A = px('camL'), B = px('camR'); let i = 0, u = 0; for (let k = 0; k < A.length; k += 4) { const a = A[k] < 110, b = B[k] < 110; i += a && b; u += a || b; } return u > 500 ? i / u : 0; });
+        let same = 0; for (let i = 0; i < 40 && (same = await overlap()) < .9; i++) await page.waitForTimeout(500);
+        if (same < .9) await want(`窓と門の枠が、映像で重なっていない(${same.toFixed(2)})`, () => false);
+      }
+      await page.click('#go'); await until(() => window.__play.state().mode === 'fx');
+      if (end === 'done') { await until(() => window.__play.state().mode === 'done'); used++; await want('ゴールに着く', st => st.used.length === used && st.fails === fails); }
+      else if (end === 'ok') { await until(() => window.__play.state().mode === 'whole'); used++; await want('受け皿に届く', st => st.used.length === used && st.see === st.shots - 1); }
+      else { await until(() => window.__play.state().mode === 'turn' && window.__play.state().stop); fails++; await want('間違えると、同じ空間の回す画面へ戻る', st => st.used.length === used && st.fails === fails && st.open === id && st.stop === stop); }
+    }
+    await shot('done');
+    if (name === 'gaze') await want('見返されると、元の人が窓の前に残る', st => st.stay === 1);
+    await page.evaluate(() => window.__play.rate(1));
+    if (name === 'turn') { await page.click('#next'); await until(() => window.__play.S.name === 'hide'); await want('次の面へ進める', st => st.mode === 'whole' && !st.used.length); }
+    else { await page.click('#again'); await want('もう一度遊べる', st => st.mode === 'whole' && !st.used.length && !st.stay); }
     await page.waitForTimeout(seconds * 1000);
   },
   // 橋を3Dで描く実験:3つの描き方を切り替える → 空間を繋ぐ(足が消えて、着いてから現れるか)→ 回す

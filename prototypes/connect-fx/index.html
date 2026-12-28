@@ -48,7 +48,7 @@ button:disabled{opacity:.3}
 <div id="msg" hidden></div>
 </main>
 <script>
-// 「繋げる」の演出の見本。長さ(秒)は、ここのつまみで変えられる。本体(play3d)には入っていない
+// 「繋げる」の演出の見本。長さ(秒)は、ここのつまみで変えられる。前の形の控え(frozen/2026-12-28/)を動かしている
 (() => { const DEF = { join:.5, a:1.1, b:1.4, sig:.7, absorb:.8, fly:.9, write:.8, grow:.9, back:.7 }, NAME = { join:'寄る', a:'左の映像', b:'右の映像', sig:'信号(行き)', absorb:'吸収', fly:'移動', write:'書き込み', grow:'延長', back:'信号(帰り)' }, OPT = [['sig1', '① 線を信号が走る(映像→空間)'], ['sig2', '② 信号が帰る(空間→映像)'], ['dim', '④ ほかを薄くする']];
   let sv = {}; try { sv = JSON.parse(localStorage.getItem('hito-fx4') || '{}'); } catch (e) {}
   const F = window.__fx = { kind:sv.kind || 'b', look:sv.look || 'b', sig1:sv.sig1 !== false, sig2:sv.sig2 !== false, dim:sv.dim !== false, t:{ ...DEF, ...(sv.t || {}) } }, total = () => { let m = 0; for (const j in DEF) if (!(j === 'sig' && !F.sig1) && !(j === 'back' && !F.sig2)) m += F.t[j]; return m; }, save = () => { try { localStorage.setItem('hito-fx4', JSON.stringify(F)); } catch (e) {} };
@@ -60,5 +60,5 @@ button:disabled{opacity:.3}
     const p = document.createElement('div'); p.textContent = '合計 '+total().toFixed(2)+' 秒'; sd.append(p); };
   document.getElementById('fxr').onclick = () => window.__play && window.__play.again(); document.getElementById('fxd').onclick = () => { F.t = { ...DEF }; save(); draw(); }; draw(); })();
 </script>
-<script type="module" src="../../src/view/game3d.js"></script>
+<script type="module" src="../../frozen/2026-12-28/src/view/game3d.js"></script>
 </body></html>

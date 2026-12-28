@@ -1,125 +1,98 @@
-// 遊びの流れ:選ぶ・繋げる・巻き戻す・もう一度と、その状態の移り変わり
-import { stateOf } from '../level.js';
-import { INTRO, CLEARV, SLIDE, WALK, FAIL, HOLD } from './config.js';
-import { buildRoads, setForm } from './garden.js';
-import { fxBoxes, fxStart } from './join.js';
+// 遊びの流れ:面を始める、映像を見返す、巻き戻す、クリア
+import { begin } from '../../rules/find.js';
+import { FX, T } from './config.js';
+import { measure, refresh } from './garden.js';
+import { speed, boxes } from './join.js';
 import { ui } from './panel.js';
-import { buildWalk } from './people.js';
-import { S } from './state.js';
+import { aimPose, fly, flyTo, newHero, restPose, shotPose, startLap, walkHero } from './people.js';
+import { leave } from './turn.js';
+import { endEdge, endPoint, lengthOf, pathPoints, STAIR } from './space.js';
+import { S, line, spaceOf, tween, wholeView } from './state.js';
 
-export function setState(ns, animate) {
-  S.st = ns;
-  S.stN++;
-  const now = performance.now();
-  for (const e of S.ents)
-    if (e.kind === 'space') {
-      setForm(e, S.st.rots[e.key], S.st.open[e.key]); // 回して置く、上書きして置く
-      const to = S.st.places[e.key];
-      if (to[0] !== e.pos[0] || to[1] !== e.pos[1]) {
-        if (animate) e.slide = { t0: now, from: e.pos.slice(), to: to.slice() };
-        else {
-          e.pos = to.slice();
-          e.slide = null;
-        }
-      }
-    }
-  buildRoads();
-  buildWalk();
-  S.shKey = null;
+export function load(name, stage) {
+  Object.assign(S, { name, stage, tweens: [], mode: 'whole', st: begin(stage), history: [], placed: [], ext: {}, fails: 0, retry: null, shots: [{ road: 'start' }], see: 0, recv: null, follow: false, cam: 0, open: null, focus: false, stop: null, ghost: null, zoom: 0, moving: null, hidden: null, rise: null, extra: null, stay: [], lap: null, aim: null, quiet: 0, beam: null, end: false, gone: false, fx: null, wall: null, spark: null });
+  refresh();
+  S.view = wholeView();
+  measure();
+  // 主人公は、画面の外の下から階段を上ってきて、最初の道の先まで歩く(0059)
+  const { start } = stage,
+    pts = [endPoint(start.end, start.z, false, STAIR), endPoint(start.end, start.z, false, 0.75), endPoint(start.end, start.z, false, 0), ...pathPoints(start, true)];
+  S.legs = [{ n: 0, pts }];
+  S.now = shotPose(S.shots[0]);
+  S.dr = restPose();
+  startLap();
+  boxes();
   ui();
 }
 
-export function select(key) {
-  if (S.phase !== 'play' || key === 'start' || key === 'goal' || S.order.includes(key)) return;
-  S.cand = S.cand === key ? null : key;
-  if (S.cand == null && S.st.goal) S.cand = 'goal';
-  S.selT0 = performance.now();
+// 次を撮るドローンを、空間 id か、場所 p へ飛ばす。空間なら、着いてから、撮る範囲の枠で示す
+export async function aim(id, p) {
+  S.aim = null;
+  S.quiet = 0;
+  await flyTo(id ? aimPose(spaceOf(id)) : { ...restPose(), p }, T.fly);
+  S.aim = id || null;
+}
+
+// 左の枠を、n 本目の映像にする(前の映像を見返す)。今のドローンが、それを撮った所へ飛ぶ
+export function see(n) {
+  if (n === S.see) return;
+  S.see = n;
+  fly('now', shotPose(S.shots[n]));
   ui();
 }
 
-export function connect() {
-  if (S.phase !== 'play' || S.cand == null) return;
-  if (S.cand === 'goal') {
-    if (!S.st.goal) return;
-    S.phase = 'clear';
-    setState(stateOf(S.L, S.order, true), true);
-    S.walkD = 0;
-    S.follow = null;
-    S.cutN = S.cutT = 0;
-    fxBoxes(0);
-    return;
-  }
-  const ns = stateOf(S.L, [...S.order, S.cand]);
-  if (!ns.ok) {
-    S.phase = 'fail';
-    S.fails++;
-    S.phaseT0 = performance.now();
+// 回す画面では全体へ戻る。全体の画面では、1手巻き戻す
+export async function back() {
+  if (S.mode === 'whole') return undo();
+  if (S.mode !== 'turn') return;
+  S.retry = null;
+  await leave();
+  S.mode = 'whole';
+  ui();
+  S.aim = S.st.used.includes(S.last) ? null : S.last; // ドローンは、いま離れた空間を示したまま
+}
+function undo() {
+  const h = S.history.pop();
+  if (!h) return;
+  const now = shotPose(h.shots.at(-1));
+  S.tweens = [];
+  Object.assign(S, { st: h.st, placed: h.placed, shots: h.shots, legs: h.legs, see: h.shots.length - 1, stay: h.stay, cam: h.cam, now, dr: restPose(), aim: null, retry: null });
+  refresh();
+  startLap(true);
+  measure();
+  ui();
+}
+
+// ゴールに着いた:枠が重なり、スタートからゴールまで、これまでの映像が順に流れる。通り過ぎたら、ドローンは上へ飛んでいく(0061)
+export async function clear() {
+  const { goal } = S.stage,
+    at = n => endPoint(goal.end, goal.z, true, n);
+  S.mode = 'fx';
+  S.end = true;
+  boxes('clear');
+  ui();
+  await tween(FX.join * speed(), () => {});
+  S.fx = { g: 'clear', k: 0 };
+  S.lap = null;
+  S.hero = newHero(S.legs[0].pts[0], [-Math.SQRT1_2, -Math.SQRT1_2]);
+  const last = S.legs.at(-1),
+    legs = [...S.legs.slice(0, -1), { n: last.n, pts: [...last.pts, at(0), at(0.75), at(STAIR)] }],
+    fast = Math.max(T.clear, legs.reduce((n, l) => n + lengthOf(l.pts), 0) / 7); // 長い面でも、7秒くらいで終わる
+  for (const [i, l] of legs.entries()) {
+    S.leg = i;
+    S.see = l.n;
+    fly('now', shotPose(S.shots[l.n]), 0.35);
+    if (l === legs.at(-1)) S.hero.edge = endEdge(goal.end, true);
     ui();
-    return;
+    await walkHero(l.pts, l === legs.at(-1) ? fast * 0.6 : fast);
   }
-  fxStart(ns);
-}
-
-export function undo() {
-  if (S.phase !== 'play' || !S.order.length) return;
-  S.order.pop();
-  const ns = stateOf(S.L, S.order);
-  S.cand = ns.goal ? 'goal' : null;
-  S.walkD = 0;
-  setState(ns, true);
-}
-
-export function again() {
-  S.order = [];
-  S.cand = null;
-  S.phase = 'play';
-  S.walkD = -INTRO;
-  for (const e of S.ents) e.flyT = 0;
-  fxBoxes(-1);
-  setState(stateOf(S.L, S.order), false);
-}
-
-// クリアの通し:グラフィックマッチで切り替わる所では、窓の前で少し立ち止まり、同じ姿勢のまま門の映像に替わってから、また歩き出す。立ち止まっている間は true
-function cutting(now) {
-  const next = S.walk.cuts[S.cutN];
-  if (next && S.walkD >= next.d) {
-    S.walkD = next.d;
-    S.cutT = S.cutT || now;
-    if (now - S.cutT < HOLD.before * 1000) return true;
-    S.cutN++;
-    S.cutT = 0;
-    S.cutAt = now;
-    S.cutE = S.ents.find(e => e.key === next.key);
-    S.walkD = next.d + 1e-4; // ここから、門の映像
-    return true;
-  }
-  return S.cutN > 0 && now - S.cutAt < HOLD.after * 1000;
-}
-
-export function tick(now, dt) {
-  for (const e of S.ents)
-    if (e.slide) {
-      const k = Math.min(1, (now - e.slide.t0) / SLIDE),
-        q = k * k * (3 - 2 * k);
-      e.pos = [e.slide.from[0] + (e.slide.to[0] - e.slide.from[0]) * q, e.slide.from[1] + (e.slide.to[1] - e.slide.from[1]) * q];
-      if (k >= 1) {
-        e.pos = e.slide.to;
-        e.slide = null;
-      }
-    }
-  const clear = S.phase === 'clear';
-  if (!clear || !cutting(now)) S.walkD += dt * WALK * (clear ? CLEARV : 1) * S.walk.speed(S.walkD); // 階段の上は、斜めに進む速さが、歩きと同じになるように
-  if (clear && S.walkD >= S.walk.total) {
-    S.phase = 'done';
-    S.ents
-      .filter(e => !e.flyT)
-      .forEach((e, i) => {
-        e.flyT = now + i * 180;
-      });
-    ui();
-  } else if (S.walkD > S.walk.total) S.walkD = S.walk.total; // 自分の人物は、道の先で立ち止まる(左の映像を押すと、もう1度歩く)
-  if (S.phase === 'fail' && now - S.phaseT0 > FAIL) {
-    S.phase = 'play';
-    ui();
-  }
+  S.hero.gone = true;
+  const from = S.now.p;
+  await tween(0.9, k => {
+    S.now = { ...S.now, p: [from[0], from[1], from[2] + 12 * k * k] };
+  }, line);
+  S.gone = true;
+  S.fx = null;
+  S.mode = 'done';
+  ui();
 }

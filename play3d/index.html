@@ -18,7 +18,7 @@
 html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:14px/1.45 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 main{position:relative;max-width:480px;margin:0 auto;height:100dvh;overflow:hidden;--w:min(100vw,480px)}
 .layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
-#box{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:manipulation}
+#box{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none}
 button{font:inherit;color:inherit;touch-action:manipulation;-webkit-appearance:none;appearance:none;background:none;border:0;padding:0}
 svg{display:block}
 [hidden]{display:none!important}
@@ -30,11 +30,13 @@ svg{display:block}
 #gear span{width:36px;height:36px;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:50%;background:rgba(233,230,238,.7)}
 #gear svg{width:18px;height:18px}
 
-#bottom{position:absolute;left:0;right:0;bottom:0;padding:0 calc(var(--s4) + env(safe-area-inset-right)) calc(var(--s4) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left))}
-#cams{display:flex;justify-content:center;gap:var(--s4)}
-.cam{position:relative;line-height:0;border:var(--ln) solid var(--ink);border-radius:18px;background:#fff;box-shadow:3px 3px 0 var(--shade);transition:opacity var(--fast) var(--ease)}
+#bottom{pointer-events:none;position:absolute;left:0;right:0;bottom:0;padding:0 calc(var(--s4) + env(safe-area-inset-right)) calc(var(--s4) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left))}
+#bottom>*{pointer-events:auto}
+#cams{--s:min(calc((var(--w) - 56px)/2),21dvh);display:flex;justify-content:center;align-items:flex-end;gap:var(--s4);height:calc(var(--s) + 4px);pointer-events:none}
+.cam{pointer-events:auto;position:relative;line-height:0;border:var(--ln) solid var(--ink);border-radius:18px;background:#fff;box-shadow:3px 3px 0 var(--shade);transition:opacity var(--fast) var(--ease)}
 .cam+.cam{border-color:var(--next)}
-.cam canvas{display:block;width:min(calc((var(--w) - 3*var(--s4) - 8px)/2),21dvh);aspect-ratio:1/1;border-radius:16px}
+.cam canvas{display:block;width:var(--s);aspect-ratio:1/1;border-radius:16px;transition:width .38s cubic-bezier(.3,.9,.3,1)}
+.pick .cam canvas{width:calc(var(--s)*.68)}.pick .cam+.cam canvas{width:calc(var(--s)*1.32)}   /* 撮る空間を選んでいる間は、右の映像を大きく(大きさは src/view/play3d/config.js の BIG と同じ) */
 .cam::after{content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(43,42,39,.07) 0 1px,transparent 1px 3px),var(--grain);mix-blend-mode:multiply}   /* 走査線と、ざらつき */
 .tab{position:absolute;z-index:1;height:24px;padding:0 10px;background:var(--ink);color:#fff;font:600 12px/24px var(--mono);letter-spacing:.1em;white-space:nowrap}   /* 帯は、枠にくっつける。外の角は枠の丸みに合わせ、内の角だけ小さく丸める */
 .tab.tl{left:-2px;top:-2px;min-width:16px;text-align:center;border-radius:18px 0 10px 0;padding-left:12px}   /* 左上:タイムラインの上での順番(0 から) */
@@ -45,15 +47,19 @@ svg{display:block}
 .cam.empty .tab{background:var(--line)}.cam.empty .br{display:none}
 .cam.empty .ns{display:block}
 .ns{display:none;position:absolute;left:0;right:0;top:50%;margin-top:-10px;text-align:center;font:600 11px/20px var(--mono);letter-spacing:.22em;color:var(--ink2)}
-.cam.dim{opacity:.4}.cam.off{opacity:.25}
-.cam.shake{animation:shake .14s linear 3}
-@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.cam.past{border-style:dashed;box-shadow:none}   /* 前の映像を見返している間 */
+.cam.hit{animation:hit .32s cubic-bezier(.2,1.6,.4,1)}
+@keyframes hit{0%{transform:scale(1)}35%{transform:scale(1.06);box-shadow:0 0 0 6px rgba(224,65,47,.35)}100%{transform:scale(1)}}
+#hintTurn{position:absolute;left:50%;top:52%;width:150px;pointer-events:none;animation:sway 1.6s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:translateX(-58%)}50%{transform:translateX(-42%)}}
 
 #prog{display:flex;align-items:flex-end;justify-content:center;gap:5px;width:max-content;margin:0 auto var(--s3);padding:2px 8px 5px;border-radius:12px;background:rgba(233,230,238,.78)}   /* 順番の表示:映像の上、2本の引出し線の間。数字は、それぞれの印の上に小さく */
 #prog i{position:relative;display:block;width:7px;height:7px;margin-top:13px;border-radius:50%;border:1.5px solid var(--ink);box-sizing:border-box;transition:background var(--mid) var(--ease),border-color var(--mid) var(--ease)}
 #prog i::before{content:attr(data-n);position:absolute;left:50%;bottom:9px;transform:translateX(-50%);font:600 9px/1 var(--mono);font-style:normal;color:var(--ink2)}
 #prog i.on{background:var(--ink)}
 #prog i.next{background:var(--next);border-color:var(--next)}#prog i.next::before{color:var(--next)}   /* えらんでいる順番(右の映像)は赤 */
+#prog{transition:opacity var(--mid) var(--ease)}.pick #prog{opacity:0}
+#prog i.see{outline:1.5px solid var(--ink);outline-offset:2px}
 #prog i.end{width:9px;height:9px;border-radius:2.5px}
 #prog u{display:block;width:14px;height:1.5px;margin-bottom:3px;background:var(--line);transition:background var(--mid) var(--ease)}
 #prog u.on{background:var(--ink)}
@@ -66,53 +72,39 @@ svg{display:block}
 #undo{flex:0 0 96px;background:var(--paper)}
 #go{flex:1;background:var(--ink) var(--grain);color:var(--paper)}
 #go svg{width:28px;height:28px}
-#done b{flex:1;font-size:20px;letter-spacing:.24em}
-#again{flex:0 0 132px;background:var(--next) var(--grain);border-color:var(--next)!important;color:#fff}
+#done b{flex:1;font-size:clamp(14px,4.4vw,20px);letter-spacing:.12em;white-space:nowrap}
+#again,#next{flex:0 0 112px}#next{background:var(--ink) var(--grain);color:#fff}
+#again{background:var(--next) var(--grain);border-color:var(--next)!important;color:#fff}
 #msg{position:absolute;left:var(--s4);right:var(--s4);top:calc(64px + env(safe-area-inset-top));padding:var(--s3) var(--s4);border:var(--ln) solid var(--ink);border-radius:14px;background:var(--paper)}
 
 #shade{position:absolute;inset:0;background:rgba(43,42,39,.3);z-index:8}
 #sheet{position:absolute;left:var(--s2);right:var(--s2);bottom:calc(var(--s2) + env(safe-area-inset-bottom));z-index:9;padding:var(--s2) var(--s4) var(--s4);background:var(--paper);border:var(--ln) solid var(--ink);border-radius:24px;box-shadow:3px 3px 0 var(--shade)}
 #sheet .row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:52px;border-bottom:1px solid rgba(43,42,39,.18);font-size:11px}
-#pat,#close{min-height:36px;padding:0 var(--s3);border:1.5px solid var(--ink);border-radius:18px;font-size:12px}
+#mark,#close{min-height:36px;padding:0 var(--s3);border:1.5px solid var(--ink);border-radius:18px;font-size:12px}
 #close{display:block;width:100%;min-height:var(--hit);margin-top:var(--s4);border-radius:24px;font-size:11px}
 #fps{font:400 11px var(--mono);color:var(--ink2);text-align:right;flex:1;padding:var(--s3) 0}
 .sw{position:relative;width:44px;height:26px}.sw input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0}
 .sw span{display:block;width:100%;height:100%;border:1.5px solid var(--ink);border-radius:13px;box-sizing:border-box;transition:background var(--mid) var(--ease)}
 .sw span::after{content:"";position:absolute;left:4px;top:4px;width:18px;height:18px;border-radius:50%;background:var(--ink);transition:transform var(--mid) var(--ease),background var(--mid) var(--ease)}
 .sw input:checked+span{background:var(--ink)}.sw input:checked+span::after{transform:translateX(18px);background:var(--paper)}
-@media (prefers-reduced-motion:reduce){.cam.shake{animation:none}*{transition-duration:1ms!important}}
+@media (prefers-reduced-motion:reduce){.cam.hit,#hintTurn{animation:none}*{transition-duration:1ms!important}}
 </style></head><body><main>
 <canvas id="box"></canvas>
+<svg id="hintTurn" hidden viewBox="0 0 150 36" fill="none" stroke="#e0412f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14Q75 38 138 14"/><path d="M14 25 10 13 23 10M136 25l4-12-13-3"/></svg>
 <div id="top"><span id="stage" class="m">Stage 01</span><button id="gear" aria-label="設定"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span></button></div>
 <div id="bottom">
 <div id="prog" aria-label="順番"></div>
-<div id="cams"><div class="cam"><canvas id="camL"></canvas><span class="tab tl" id="noL">0</span><span class="tab br" id="idL">CAM 00</span></div><div class="cam"><canvas id="camR"></canvas><span class="tab tl" id="noR">1</span><span class="tab br" id="idR">CAM --</span><span class="ns">NO SIGNAL</span></div></div>
-<div id="ui"><button id="undo" class="btn" aria-label="巻き戻し"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/></svg>UNDO</button><button id="go" class="btn" aria-label="繋げる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><rect x="2.5" y="6" width="8" height="12" rx="1.8"/><rect x="13.5" y="6" width="8" height="12" rx="1.8"/><path d="M8 12h8M14 9.5l2.5 2.5-2.5 2.5"/></svg>JOIN</button></div>
-<div id="done" hidden><b>ひとつなぎ</b><button id="again" class="btn" aria-label="もう一度"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M19 5v5h-5"/><path d="M19 10a7.5 7.5 0 1 0 .6 5"/></svg>RETRY</button></div>
+<div id="cams"><div class="cam"><canvas id="camL"></canvas><span class="tab tl" id="noL">0</span><span class="tab br" id="idL">CAM A</span></div><div class="cam"><canvas id="camR"></canvas><span class="tab tl" id="noR">1</span><span class="tab br" id="idR">CAM B</span><span class="ns">NO SIGNAL</span></div></div>
+<div id="ui"><button id="undo" class="btn" aria-label="戻る"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/></svg><span id="undoT">UNDO</span></button><button id="go" class="btn" aria-label="繋げる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><rect x="2.5" y="6" width="8" height="12" rx="1.8"/><rect x="13.5" y="6" width="8" height="12" rx="1.8"/><path d="M8 12h8M14 9.5l2.5 2.5-2.5 2.5"/></svg>JOIN</button></div>
+<div id="done" hidden><b>ひとつなぎ</b><button id="again" class="btn" aria-label="もう一度"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M19 5v5h-5"/><path d="M19 10a7.5 7.5 0 1 0 .6 5"/></svg>RETRY</button><button id="next" class="btn" aria-label="次の面" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>NEXT</button></div>
 </div>
 <div id="msg" hidden></div>
 <div id="shade" hidden></div>
 <div id="sheet" hidden>
 <label class="row m">Short FX<span class="sw"><input type="checkbox" id="short"><span></span></span></label>
-<div class="row m">Look<button id="pat"></button></div>
+<div class="row m">Mark<button id="mark"></button></div>
 <div class="row m">FPS<div id="fps"></div></div>
 <button id="close" class="m">Close</button></div>
 </main>
-<script>
-// 「Short FX」か、端末の「視差効果を減らす」で、「繋げる」の演出が半分の長さになる(長さの元の値は、ここと src/view/game3d.js で同じにしておく)
-(() => { const DEF = { join:.5, a:1.1, b:1.4, sig:.7, absorb:.8, fly:.9, write:.8, grow:.9, back:.7 }, rm = matchMedia('(prefers-reduced-motion: reduce)').matches; let short = rm; try { const v = localStorage.getItem('hito-ui2-short'); if (v != null) short = v === '1'; } catch (e) {}
-  const F = window.__fx = { t:{} }, apply = () => { for (const k in DEF) F.t[k] = DEF[k]*(short ? .5 : 1); }; apply();
-  const $ = id => document.getElementById(id), cb = $('short'); cb.checked = short; cb.onchange = () => { short = cb.checked; apply(); try { localStorage.setItem('hito-ui2-short', short ? '1' : '0'); } catch (e) {} };
-  const open = on => { $('sheet').hidden = $('shade').hidden = !on; }; $('gear').onclick = () => open(true); $('close').onclick = $('shade').onclick = () => open(false);
-  const p2 = n => String(n).padStart(2, '0'); $('stage').textContent = 'Stage '+p2(new URLSearchParams(location.search).get('stage') || 1);
-  // モニターの表示(カメラの番号、時刻)と、進み具合。本体の状態を読むだけで、遊び方は変えない
-  const prog = $('prog'), cam = (k, n) => k === 'goal' ? p2(n+1) : p2(k+1), set = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; }; let lastP = '', fails = 0, n0 = 0;
-  setInterval(() => { const P = window.__play; if (!P || !P.ready) return; const s = P.state(), n = s.order.length, all = s.spaces, done = s.phase === 'done' || s.phase === 'clear';
-    if (s.fails > fails) { fails = s.fails; if (navigator.vibrate) navigator.vibrate([40, 60, 40]); } if (n > n0 && navigator.vibrate) navigator.vibrate(20); n0 = n;
-    const v = P.view(), vi = v === 'start' ? 0 : v === 'goal' ? all+1 : s.order.indexOf(v)+1; set('noL', String(vi)); set('noR', String(n+1)); set('idL', 'CAM '+(v === 'start' ? '00' : cam(v, all)));   // 左は、いま映しているカメラ(クリアの通し再生では、順に変わる)
-     set('idR', 'CAM '+(s.cand != null ? cam(s.cand, all) : '--'));   // 左上は順番(0 から)、右下はカメラの番号
-    const sel = !done && s.cand != null && s.phase !== 'fx', key = n+'/'+all+'/'+done+'/'+sel; if (key !== lastP) { lastP = key; let h = ''; for (let i = 0; i <= all+1; i++) { const on = done || i <= n, nx = sel && i === n+1; h += (i ? `<u class="${on ? 'on' : ''}"></u>` : '')+`<i class="${on ? 'on' : nx ? 'next' : ''}${i === 0 || i === all+1 ? ' end' : ''}" data-n="${i}"></i>`; } prog.innerHTML = h; }   // 0 がスタート、最後がゴール。塗りは繋いだ所、赤は今えらんでいる順番
-  }, 120); })();
-</script>
 <script type="module" src="../src/view/game3d.js"></script>
 </body></html>
