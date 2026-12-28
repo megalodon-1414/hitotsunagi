@@ -6,12 +6,14 @@ import { snow } from '../snow.js';
 import { FX, G, WALK, LOOPM, V, toneCss, SNOWK } from './config.js';
 import { leadPath } from './marks.js';
 import { ui } from './panel.js';
-import { heroAt } from './people.js';
+import { heroAt, loopTrack } from './people.js';
 import { setState } from './play.js';
 import { cvL, cvR, main, S, ent, P2, rectOf, eyeOf } from './state.js';
 
 const FXN = Object.keys(G).slice(0, -1); // 段の名前(終わりを除く)
-const fxDur = n => ((n === 'sig' && !FX.sig1) || (n === 'back' && !FX.sig2) ? 0 : FX.t[n]); // 段の長さ(秒)。切ってある信号は 0
+// 段の長さ(秒)。切ってある信号は 0。右の映像は、空間の中の道のりが長いほど長く見せる(曲がる空間=歩き 1 + 2*LOOPM マスを、元の長さとする)
+const fxDur = n =>
+  (n === 'sig' && !FX.sig1) || (n === 'back' && !FX.sig2) ? 0 : FX.t[n] * (n === 'b' && S.fx ? loopTrack(S.fx.e).time / (1 + 2 * LOOPM) : 1);
 const DEEP = 4,
   ease = k => k * k * (3 - 2 * k),
   back = k => {
@@ -106,6 +108,7 @@ export function fxStep(now) {
       }
       S.walkD = Math.min(S.walk.total, Math.max(S.fx.d0, S.walk.from));
       S.poseD = null;
+      S.poseTrack = null;
       S.cand = S.st.goal ? 'goal' : null;
       S.phase = 'play';
       S.fx = null;
@@ -145,25 +148,17 @@ export function fxStep(now) {
 
 // 演出の間の主人公。右の映像では、入ってきて、通り抜けて、歩き去る(いつもの映像と同じ)
 export function fxHero(now) {
-  const g = S.fx.stage,
-    e = S.fx.e,
-    c = [e.pos[0] + 0.5, e.pos[1] + 0.5];
+  const g = S.fx.stage;
   if (g < G.b) {
-    S.poseD = null;
+    S.poseD = S.poseTrack = null;
     return heroAt();
   }
   if (g > G.b) return null; // 空間が消えてから、演出が終わるまで、主人公は出さない
-  const u = ((now - S.fx.cut) / 1000) * WALK,
-    d = u - LOOPM - 0.5,
-    h = d < 0 ? e.inH : e.outH;
-  S.poseD = u;
-  return {
-    x: c[0] + h[0] * d,
-    y: c[1] + h[1] * d,
-    fx: h[0],
-    fy: h[1],
-    edge: d > 0.5 && S.ext[S.fx.key] && S.ext[S.fx.key].fwd ? S.ext[S.fx.key].fwd.edge : null,
-  };
+  const track = loopTrack(S.fx.e),
+    d = track.atTime(((now - S.fx.cut) / 1000) * WALK);
+  S.poseD = Math.min(d, track.total);
+  S.poseTrack = track;
+  return track.at(d);
 }
 
 // 演出の印:ほかを薄くする、空間の砂嵐、引出し線。信号(膨らみ)は、いちばん上の層に描く(fxSwell)

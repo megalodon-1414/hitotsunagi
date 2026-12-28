@@ -21,11 +21,23 @@ function shoot(cv, e, snowy, now, look, scene, people) {
   const eye = eyeOf(e),
     dir = e.cam.info.dir;
   eye[2] += V.video.lift; // カメラのレンズの位置と向きから撮る
-  S.R.draw([...scene.top, ...scene.legs, ...scene.bush, ...people], {
-    vp: perspVP(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], V.video.fov, 1, 0.1, 60, true),
+  // 映るのは、この空間と、前後の道1マス、そこにいる人物だけ。道にいる人物は、空間の中の高さに合わせて持ち上げる
+  const inView = people
+    .filter(p => p.key === e.key || (p.near && e.key in p.near))
+    .map(p => {
+      const k = p.key === e.key ? 0 : p.near[e.key];
+      return k ? { ...p, off: p.off.map(v => v + k), edge: p.edge && [p.edge[0] + k, p.edge[1] + k, p.edge[2], p.edge[3]] } : p;
+    });
+  const list = [...scene.own(e), ...inView],
+    x = e.pos[0],
+    y = e.pos[1],
+    fa = e.floors.map(f => f.a),
+    fb = e.floors.map(f => f.b);
+  S.R.draw(list, {
+    vp: perspVP(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], e.cam.fov, 1, 0.1, 60, true),
     viewport: [0, 0, cv.width, cv.height],
     clear: [1, 1, 1, 1],
-    clip: [e.pos[0], e.pos[0] + 1, e.pos[1], e.pos[1] + 1],
+    clip: [x + Math.min(...fa), x + Math.max(...fa) + 1, y + Math.min(...fb), y + Math.max(...fb) + 1],
     fade: V.video.fade,
     look: { ...look, tone: [0, TONE[1], TONE[2]], bg: [1, 1, 1] },
   });
@@ -57,7 +69,7 @@ export function drawVideos(now, w, look, scene, people) {
     } // 空間が消えてから、足と道が伸び終わるまで、映像は砂嵐のまま
   } else if (clearing) {
     // 通しで歩く人物を、その場所のカメラが映す。通り過ぎたカメラは、上へ飛んでいく
-    const here = S.ents.find(e => w.x >= e.pos[0] && w.x <= e.pos[0] + 1 && w.y >= e.pos[1] && w.y <= e.pos[1] + 1);
+    const here = w.key != null && ent(w.key);
     if (here && here !== S.follow) {
       if (S.follow) S.follow.flyT = now;
       S.follow = here;

@@ -22,6 +22,7 @@ function setup(stage) {
   const mk = (key, kind, opt, cell) => { const at = { x: cell[0], y: cell[1], z: 0 }, o = { ...opt, at, N: L.size, stairMore: false };
     return { key, kind, ref: { x: cell[0], y: cell[1] }, pos: { x: cell[0], y: cell[1] }, slide: null, S: scene(o), SV: scene(o) }; };   // S は箱庭用、SV は映像用(扉の開き具合を別々に持つ)
   ents = [mk('start', 'start', L.start.opt, L.start.cell), ...L.spaces.filter(sp => sp.opt).map(sp => mk(sp.id, 'space', sp.opt, sp.init)), mk('goal', 'goal', L.goal.opt, L.goal.cell)];
+  if (L.spaces.some(sp => !sp.opt)) L.problems.push('この見た目の版には、階段の空間の部品が無い(play3d で遊べる)');
   if (L.problems.length) { elMsg.textContent = 'このステージは、まだ遊べません:' + L.problems.join(' / '); elMsg.hidden = false; }
   setState(stateOf(L, order), false); layout();
 }

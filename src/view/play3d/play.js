@@ -1,7 +1,6 @@
 // 遊びの流れ:選ぶ・繋げる・巻き戻す・もう一度と、その状態の移り変わり
-import { heroStairs } from '../../character/hero.js';
 import { stateOf } from '../level.js';
-import { INTRO, CLEARV, SLIDE, WALK, FAIL, X0, DOWN } from './config.js';
+import { INTRO, CLEARV, SLIDE, WALK, FAIL } from './config.js';
 import { buildRoads } from './garden.js';
 import { fxBoxes, fxStart } from './join.js';
 import { ui } from './panel.js';
@@ -90,7 +89,7 @@ export function tick(now, dt) {
       }
     }
   const clear = S.phase === 'clear';
-  S.walkD += dt * WALK * (clear ? CLEARV : heroStairs(S.walkD + X0, DOWN).speed); // 階段の上は、斜めに進む速さが、歩きと同じになるように
+  S.walkD += dt * WALK * (clear ? CLEARV : 1) * S.walk.speed(S.walkD); // 階段の上は、斜めに進む速さが、歩きと同じになるように
   if (clear && S.walkD >= S.walk.total) {
     S.phase = 'done';
     S.ents
