@@ -19,6 +19,7 @@ const PAGES = [
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
   { name: 'play3d', file: 'play3d/index.html', play: 'play3d', seconds: 2 },
+  { name: 'play3d-2', file: 'play3d/index.html?stage=2', play: 'stairs3d', seconds: 1 },
   { name: 'snow', file: 'prototypes/snow/index.html', play: 'none', seconds: 2 },
   { name: 'connect-fx', file: 'prototypes/connect-fx/index.html', play: 'none', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
@@ -116,6 +117,26 @@ const PLAYERS = {
     await page.waitForFunction(() => window.__play.state().phase === 'done', null, { timeout: 90000 });
     const seen = await page.evaluate(() => window.__seen.view.join()); if (!seen.endsWith('start,0,1,goal')) await ng(`クリアで、カメラが順に映っていない ${seen}`);
     await shot('done'); await page.click('#again'); await want('もう一度で、始めに戻る', st => st.phase === 'play' && st.order.length === 0);
+  },
+  // 遊べる版のステージ2(階段):間違った順で行き止まり → 巻き戻し → 設計の順でクリアまで。演出は短くする
+  stairs3d: async (page, seconds, shot) => {
+    await page.evaluate(() => localStorage.setItem('hito-ui2-short', '1')); await page.reload();
+    await page.waitForFunction(() => window.__play && window.__play.ready);
+    await page.evaluate(() => { window.__frames = 0; const tick = () => { window.__frames++; requestAnimationFrame(tick); }; tick(); });
+    const state = () => page.evaluate(() => window.__play.state()), ng = m => page.evaluate(t => console.error('遊べる版のステージ2:' + t), m);
+    const want = async (what, f) => { const st = await state(); if (!f(st)) await ng(`${what}。今の状態 ${JSON.stringify(st)}`); };
+    const tap = async key => { const [x, y] = await page.evaluate(k => window.__play.at(k), key); await page.mouse.click(x, y); };
+    const settle = () => page.waitForFunction(() => window.__play.state().phase === 'play', null, { timeout: 60000 });
+    const join = async key => { await tap(key); await page.click('#go'); await settle(); };
+    await want('遊べる状態で始まる', st => st.problems.length === 0 && st.phase === 'play'); await shot('start');
+    await tap(1); await page.click('#go'); await want('左へ上る映像は、スタートには繋がらない', st => st.fails === 1 && !st.order.length); await settle();
+    await join(2); await want('別の空間も、映像が合えば繋がる', st => st.order.join() === '2' && !st.goal);
+    await page.click('#undo'); await page.waitForTimeout(700);
+    await join(0); await join(1); await want('階段どうしが繋がる', st => st.order.join() === '0,1'); await shot('stairs');
+    await join(2); await want('ゴールに届く', st => st.goal && st.cand === 'goal');
+    await page.evaluate(() => { const v = window.__view = [], f = () => { const x = window.__play.view(); if (v[v.length - 1] !== x) v.push(x); requestAnimationFrame(f); }; f(); });
+    await page.click('#go'); await page.waitForFunction(() => window.__play.state().phase === 'done', null, { timeout: 90000 });
+    const seen = await page.evaluate(() => window.__view.join()); if (!seen.endsWith('start,0,1,2,goal')) await ng(`クリアで、カメラが順に映っていない ${seen}`);
   },
   // ステージのスケッチ:カメラ空間を2つ塗り、実線と波線を引く
   sketch: async (page, seconds, shot) => {

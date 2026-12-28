@@ -57,10 +57,13 @@ export function grain(c, ctx) {
 
 export const P2 = (x, y, z) => [(x - y) * K * S.geo.sc, ((x + y) / 2 - z) * S.geo.sc];
 
+// 空間を囲む四角(画面の上)。階段のある空間は、床の全部を囲む
 export function rectOf(e) {
   const pts = [],
     pad = V.frame.pad * S.geo.sc;
-  for (const x of [e.pos[0], e.pos[0] + 1]) for (const y of [e.pos[1], e.pos[1] + 1]) for (const z of [0, V.frame.h]) pts.push(P2(x, y, z));
+  for (const f of e.floors)
+    for (const x of [e.pos[0] + f.a, e.pos[0] + f.a + 1])
+      for (const y of [e.pos[1] + f.b, e.pos[1] + f.b + 1]) for (const z of [f.z, f.z + V.frame.h]) pts.push(P2(x, y, z));
   return {
     X0: Math.min(...pts.map(p => p[0])) - pad,
     X1: Math.max(...pts.map(p => p[0])) + pad,
@@ -97,9 +100,10 @@ export const S = {
   ext: {}, // まだ繋いでいない空間から延びる道(空間ごとに、入口の側 back と出口の側 fwd)。その映像の人物が歩く
   M: {}, // そのほかの立体(人物、マス目)
   // 主人公
-  walk: null, // 歩く道筋
+  walk: null, // 歩く道筋(track.js)
   walkD: 0, // 道筋を進んだ距離。マイナスは、始まりの階段の上
-  poseD: null, // 演出の間の、歩き方の距離
+  poseD: null, // 演出の間の、歩き方の距離と、その道筋
+  poseTrack: null,
   selSnow: false, // 選んでいる映像が、繰り返しの切れ目(砂嵐)か
   follow: null, // クリアの通し再生で、今映しているカメラの空間
   // 演出

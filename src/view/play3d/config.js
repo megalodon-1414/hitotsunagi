@@ -34,6 +34,9 @@ export const V = {
   quality: 2,
 };
 
+// 階段の空間のカメラ(仮):床の真ん中から離す長さ(縦と横に、それぞれ)、浮く高さ、見る高さ(どちらも、床の高さの真ん中に応じて上がる)、画角
+export const CAMT = { far: 2.5, z: 0.5, look: 0.15, fov: 46 };
+
 export const SLIDE = 520,
   WALK = 1.1,
   FAIL = 700,

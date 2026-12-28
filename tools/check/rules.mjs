@@ -48,5 +48,27 @@ for (const f of readdirSync(new URL('../../src/data/stages/', import.meta.url)).
   // まだ繋いでいない空間の道:箱庭の端で止まった道だけ、端のマスが透明になる
   const other = s0.roads.filter(c => c.own !== 'hero'), M = L.size - 1, inBox = (x, y) => Math.abs(x) <= M && Math.abs(y) <= M && Math.abs(x - y) <= M;
   ok(other.some(c => c.fade) && other.filter(c => c.fade).every(c => !inBox(c.x + c.fade[0], c.y + c.fade[1])), '遊べる版:端で止まった道の、端のマスだけが透明'); }
-console.log(bad ? `NG  rules  ${bad} 件` : 'OK  rules  ステージ1〜3:型の読み取り、設計の順、全部の順');
+// 映像での向き(0048・0052):映像の左右が同じなら、箱庭での向きが違っても繋がり、後の空間は90度ずつ回して置かれる
+{ const st = { v:2, name:'回す', size:6, flow:'up', spaces:[{ cells:[[0,0]], cams:[] }, { cells:[[-3,-3],[-2,-3],[-3,-4],[-2,-4]].slice(0, 2), cams:[] }], arrows:[
+    { type:'wave', pts:[[11,10],[11,6]] },
+    { type:'solid', pts:[[0,1],[1,1],[1,2]] }], blocks:[] };                    // 右下へ入って、左下へ出る(映像では、右へ入って左へ出る)
+  const d1 = deriveTypes(st), t = d1.types[0], r1 = simulate(st, d1, [0]), s = r1.steps[0];
+  ok(t.inV.lr === 1 && t.outV.lr === -1, '映像での向き:右へ入って、左へ出る');
+  ok(r1.ok && s.rot === 3 && s.inH.join() === '0,-1' && s.outH.join() === '1,0', '箱庭での向きが違えば、回して置く: ' + JSON.stringify([r1.ok, s.rot, s.inH, s.outH, s.reason]));
+  ok(s.base.length === 1 && s.path[0].join() === s.roadIn[s.roadIn.length - 1].join(), '回しても、入口は道の先に合う: ' + JSON.stringify([s.base, s.path, s.roadIn])); }
+// 階段の空間を回しても、床の並びと高さは変わらない。高さのある道筋(src/view/track.js)は、見た目で途切れない
+{ const st = JSON.parse(readFileSync(new URL('../../src/data/stages/02.json', import.meta.url), 'utf8')), d2 = deriveTypes(st);
+  ok(JSON.stringify(d2.types[1].floors) === JSON.stringify([{ a:-2, b:-1, z:0, dir:[-1,0] }, { a:-3, b:-1, z:1, dir:null }]), '階段の先に、1つ高い踊り場: ' + JSON.stringify(d2.types[1].floors));
+  const flip = JSON.parse(JSON.stringify(st)); flip.arrows[0].pts = [[11,10],[9,10]]; flip.blocks = []; flip.spaces.forEach(sp => { delete sp.init; });   // スタートから左上へ出る形にして、映像の左右を逆にする
+  ok(!simulate(flip, deriveTypes(flip), [0]).ok, '映像の左右が逆なら、繋がらない');
+  const { buildLevel, stateOf } = await import('../../src/view/level.js'), { makeTrack } = await import('../../src/view/track.js'), L = buildLevel(st);
+  ok(L.problems.length === 0, '遊べる版:ステージ2に足りない物が無い: ' + L.problems.join(' / '));
+  ok(L.solutions.length === 1 && L.solutions[0].join('') === '012', '遊べる版:ステージ2の解は、設計の順だけ: ' + JSON.stringify(L.solutions));
+  const end = stateOf(L, [0, 1, 2], true), flat = p => [p[0] - p[2], p[1] - p[2]];
+  ok(end.goal && end.segs.every((s, i) => !i || Math.hypot(...flat(s.a).map((v, k) => v - flat(end.segs[i - 1].b)[k])) < 1e-9), '遊べる版:スタートからゴールまで、道筋が見た目で途切れない');
+  ok(end.segs[end.segs.length - 1].b.join() === '-4.5,-4.5,0', '遊べる版:道筋が、ゴールの真ん中で終わる');
+  const tr = makeTrack(end.segs, { lip:-.75 }); let jump = 0, ph = 0, last = null;
+  for (let x = 0; x <= tr.total; x += .01) { const p = tr.at(x), q = [p.x - p.z, p.y - p.z], f = tr.phase(x); if (last) { jump = Math.max(jump, Math.hypot(q[0] - last.q[0], q[1] - last.q[1])); ph = Math.max(ph, Math.min(Math.abs(f - last.f), 1 - Math.abs(f - last.f))); } last = { q, f }; }
+  ok(jump < .06 && ph < .05, '遊べる版:人物の場所と足運びが、飛ばない: ' + jump.toFixed(3) + ' ' + ph.toFixed(3)); }
+console.log(bad ? `NG  rules  ${bad} 件` : 'OK  rules  ステージ1〜3:型の読み取り、設計の順、全部の順。映像での向き、回す、階段の道筋');
 process.exit(bad ? 1 : 0);
