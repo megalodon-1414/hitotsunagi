@@ -90,7 +90,7 @@ button{font:inherit;color:inherit;touch-action:manipulation;-webkit-appearance:n
 <script>
 // 「繋げる」の演出は、見本(connect-fx)で今いちばん新しい形を、そのまま使う。「演出を短くする」か、端末の「視差効果を減らす」で、半分の長さになる
 (() => { const DEF = { join:.5, a:1.1, b:1.4, sig:.7, absorb:.8, fly:.9, write:.8, grow:.9, back:.7 }, rm = matchMedia('(prefers-reduced-motion: reduce)').matches; let short = rm; try { const v = localStorage.getItem('hito-ui2-short'); if (v != null) short = v === '1'; } catch (e) {}
-  const F = window.__fx = { kind:'b', sig1:true, sig2:true, dim:true, t:{} }, apply = () => { for (const k in DEF) F.t[k] = DEF[k]*(short ? .5 : 1); }; apply();
+  const F = window.__fx = { kind:'b', look:'b', sig1:true, sig2:true, dim:true, t:{} }, apply = () => { for (const k in DEF) F.t[k] = DEF[k]*(short ? .5 : 1); }; apply();
   const $ = id => document.getElementById(id), cb = $('short'); cb.checked = short; cb.onchange = () => { short = cb.checked; apply(); try { localStorage.setItem('hito-ui2-short', short ? '1' : '0'); } catch (e) {} };
   const open = on => { $('sheet').hidden = $('shade').hidden = !on; }; $('gear').onclick = () => open(true); $('close').onclick = $('shade').onclick = () => open(false);
   $('stage').textContent = 'ステージ '+(new URLSearchParams(location.search).get('stage') || 1);

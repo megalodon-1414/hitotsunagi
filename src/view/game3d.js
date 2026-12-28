@@ -190,7 +190,7 @@ function frame(now) { const t0 = performance.now(), gap = now-prev, dt = Math.mi
   // 3 人物とドローン:毎コマ。ほかの物の上から、はっきり描く
   R.draw([...people, ...cams3], { vp, viewport:vpt, look:{ ...look, frames:[] } });
   // 4 枠、引出し線、パルス、砂嵐
-  og.setTransform(1,0,0,1,0,0); og.clearRect(0, 0, over.width, over.height); to2(og); marks(og, now, W, H); if (fx) fxMarks(og, now, W);
+  og.setTransform(1,0,0,1,0,0); og.clearRect(0, 0, over.width, over.height); to2(og); marks(og, now, W, H); if (fx) fxMarks(og, now, W); if (FX) fxSwell(now, W, H);
   // 重さの表示と、画面の細かさの調整(実際のコマの間隔で決める。始めの3秒は見ない。45コマの平均が毎秒30コマを切ったら 0.25 下げ、上げ直さない)
   cost = cost*.9+(performance.now()-t0)*.1; fpsN++; if (now-fpsT > 1000) { $('fps').textContent = `${Math.round(fpsN*1000/(now-fpsT))} fps・描く時間 ${cost.toFixed(1)} ms・細かさ ${V.quality}${light ? '' : '・軽量化なし'}`; fpsN = 0; fpsT = now; }
   if (now-t00 > 3000 && now-lowered > 3000 && gap < 3000) { gapAvg += gap; gapN++; const avg = gapAvg/gapN; if (gapN >= 45 || (gapN >= 6 && avg > 120)) { if (avg > 34 && V.quality > 1) { V.quality = Math.max(1, V.quality-(avg > 120 ? .5 : .25)); lowered = now; } gapAvg = 0; gapN = 0; } }   // とても重いときは、6コマで判断して 0.5 下げる
@@ -218,8 +218,8 @@ function fxStep(now) { if (!fx) return; const T = FX.t, e = fx.e; let s = (now-f
   if (g === G.fly) { const q = ease(k); e.pos = [fx.from[0]+(fx.to[0]-fx.from[0])*q, fx.from[1]+(fx.to[1]-fx.from[1])*q]; } else if (g > G.fly) e.pos = fx.to.slice();
   fx.hide = g === G.absorb ? k >= .4 : g === G.fly ? true : g === G.write ? B && k < .3 : false;
   fx.legZ = g === G.absorb ? -DEEP*ease(k) : g === G.fly || g === G.write ? -DEEP : g === G.grow ? -DEEP*(1-back(k)) : 0;
-  { const pl = cvL.parentElement, pr = cvR.parentElement, drone = g > G.sig || (g === G.sig && k > .4), dim = FX.dim && drone ? (g === G.back ? .35+.65*ease(k) : .35) : 1, lit = (g === G.sig && FX.sig1 && k < .4) || (g === G.back && FX.sig2 && k > .85);   // ドローンの周りの動きが始まったら、映像の枠も薄くする。信号が帰ってくるにつれて、元に戻る
-    for (const b of [pl, pr]) b.style.filter = dim < 1 ? `opacity(${dim})` : ''; pl.style.boxShadow = lit ? `0 0 0 3px ${SIGC}, 0 0 14px 2px ${SIGC}` : ''; }   // 信号の始まりと終わりで、映像の枠が光る
+  { const pl = cvL.parentElement, pr = cvR.parentElement, drone = g > G.sig || (g === G.sig && k > .4), dim = FX.dim && drone ? (g === G.back ? .35+.65*ease(k) : .35) : 1;   // ドローンの周りの動きが始まったら、映像の枠も薄くする。信号が帰ってくるにつれて、元に戻る
+    for (const b of [pl, pr]) b.style.filter = dim < 1 ? `opacity(${dim})` : ''; }   // 信号の始まりと終わりで、映像の枠が光る
   for (const r of roads) r.z = r.fxNew ? (g === G.grow ? -DEEP*(1-back(k)) : g > G.grow ? 0 : -DEEP) : g === G.absorb && r.own === fx.key ? -DEEP*ease(k) : 0; }
 function fxHero(now) { const g = fx.stage, e = fx.e, c = [e.pos[0]+.5, e.pos[1]+.5]; if (g < 2) { poseD = null; return heroAt(); } if (g > 2) return null;   // 空間が消えてから、演出が終わるまで、主人公は出さない
   const u = (now-fx.cut)/1000*WALK, d = u-LOOPM-.5, h = d < 0 ? e.inH : e.outH; poseD = u; return { x:c[0]+h[0]*d, y:c[1]+h[1]*d, fx:h[0], fy:h[1], edge:d > .5 && ext[fx.key] && ext[fx.key].fwd ? ext[fx.key].fwd.edge : null }; }   // 右の映像:入ってきて、通り抜けて、歩き去る(いつもの映像と同じ)
@@ -237,9 +237,23 @@ function fxMarks(c, now, W) { const g = fx.stage, k = fx.k, B = FX.kind !== 'a',
   if (g === G.absorb) { if (k < .4) sn(X0, Y0, X1, Y1, k/.4); else if (B) toEye(ease((k-.4)/.6)); else sn(X0, Y0+(Y1-Y0)*(k-.4)/.6, X1, Y1); }
   if (g === G.fly && B) sn(eye[0]-5, eye[1]-5, eye[0]+5, eye[1]+5);
   if (g === G.write) { if (B && k < .3) toEye(1-ease(k/.3)); else { const q = B ? (k-.3)/.7 : k; sn(X0, Y0+(Y1-Y0)*q, X1, Y1); c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(X0, Y0+(Y1-Y0)*q-1, X1-X0, 2); } }   // 書き込みの行は、白い線が上から下へ走る
-  if (g === G.sig || g === G.back) { const path = leadPath(fx.e, cvL, W), LEN = .3, h = g === G.sig ? 1-ease(Math.max(0, (k-.25)/.75))*(1+LEN) : ease(Math.min(1, k/.9))*(1+LEN)-LEN, seg = subPath(path, h, h+LEN), ln = (pts, w, col, al) => { c.globalAlpha = al; c.strokeStyle = col; c.lineWidth = w; c.beginPath(); pts.forEach((v, n) => n ? c.lineTo(...v) : c.moveTo(...v)); c.stroke(); };
-    // 信号:引出し線の一部が、太く、明るくなって進む(sig は映像の枠 → ドローン。枠が光ってから線へ伝わる / back はドローン → 映像の枠)
-    c.save(); c.lineJoin = 'miter'; c.lineCap = 'butt'; ln(path, V.frame.w*1.2, INK, 1); if (g === G.back || k > .25) { c.lineCap = c.lineJoin = 'round'; ln(seg, 11, SIGC, .3); ln(seg, 5, SIGC, 1); } c.restore(); } }
+  if (g === G.sig || g === G.back) { const path = leadPath(fx.e, cvL, W); c.save(); c.strokeStyle = INK; c.lineWidth = V.frame.w*1.2; c.lineJoin = 'miter'; c.beginPath(); path.forEach((v, n) => n ? c.lineTo(...v) : c.moveTo(...v)); c.stroke(); c.restore(); } }   // 引出し線そのもの。信号(膨らみ)は、いちばん上の層に描く(fxSwell)
+// 信号:映像の枠の線と、引出し線を、ひと続きの線とみなして、線そのものが少し膨らみ、その膨らみが進む。
+//   行き(sig):枠の下の真ん中から、左右に分かれて枠をのぼり、上の真ん中で1つになって、引出し線をドローンまで進む。帰り(back)は逆。
+//   膨らみの中身(FX.look):a 墨のまま / b 砂嵐(映像が線を通っていく)/ c 黄色に、ざらつき
+let fxTop = null, fxOff = null;
+function fxSwell(now, W, H) { if (!fxTop) { fxTop = document.createElement('canvas'); fxTop.className = 'layer'; main.append(fxTop); fxOff = document.createElement('canvas'); }
+  const dpr = Math.min(devicePixelRatio || 1, 2), c = fxTop.getContext('2d'); if (fxTop.width !== Math.round(W*dpr) || fxTop.height !== Math.round(H*dpr)) { fxTop.width = fxOff.width = Math.round(W*dpr); fxTop.height = fxOff.height = Math.round(H*dpr); }
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, fxTop.width, fxTop.height); const g = fx ? fx.stage : -1; if (g !== G.sig && g !== G.back) return;
+  const b = cvL.parentElement.getBoundingClientRect(), m = main.getBoundingClientRect(), x0 = b.left-m.left+1.5, x1 = b.right-m.left-1.5, y0 = b.top-m.top+1.5, y1 = b.bottom-m.top-1.5, xm = (x0+x1)/2;
+  const line = leadPath(fx.e, cvL, W).map(p => [p[0]+geo.tx, p[1]+geo.ty]).reverse(), runs = [[[xm, y1], [x0, y1], [x0, y0], [xm, y0]], [[xm, y1], [x1, y1], [x1, y0], [xm, y0]]];   // 枠の左回りと右回り。どちらも、下の真ん中 → 上の真ん中
+  const len = p => p.slice(1).reduce((a, v, i) => a+Math.hypot(v[0]-p[i][0], v[1]-p[i][1]), 0), LF = len(runs[0]), LL = len(line), SIG = 26, AMP = 5.5, k = fx.k, t = g === G.sig ? ease(k) : 1-ease(k), head = -SIG*2.5+(LF+LL+SIG*5)*t;
+  const o = fxOff.getContext('2d'); o.setTransform(1, 0, 0, 1, 0, 0); o.globalCompositeOperation = 'source-over'; o.globalAlpha = 1; o.clearRect(0, 0, fxOff.width, fxOff.height); o.setTransform(dpr, 0, 0, dpr, 0, 0); o.lineCap = 'round'; o.strokeStyle = FX.look === 'c' ? SIGC : '#2b2a27';
+  let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9; const swell = (pts, s0, base) => { let d = s0; for (let i = 1; i < pts.length; i++) { const a = pts[i-1], q = pts[i], L = Math.hypot(q[0]-a[0], q[1]-a[1]), n = Math.max(1, Math.ceil(L/3)); for (let j = 0; j < n; j++) { const u0 = j/n, u1 = (j+1)/n, sm = d+L*(u0+u1)/2, w = AMP*2*Math.exp(-(((sm-head)/SIG)**2));
+        if (w > .4) { const ax = a[0]+(q[0]-a[0])*u0, ay = a[1]+(q[1]-a[1])*u0, qx = a[0]+(q[0]-a[0])*u1, qy = a[1]+(q[1]-a[1])*u1; o.lineWidth = base+w; o.beginPath(); o.moveTo(ax, ay); o.lineTo(qx, qy); o.stroke(); bx0 = Math.min(bx0, ax-9); by0 = Math.min(by0, ay-9); bx1 = Math.max(bx1, qx+9, ax+9); by1 = Math.max(by1, qy+9, ay+9); } } d += L; } };
+  swell(runs[0], 0, 3); swell(runs[1], 0, 3); swell(line, LF, V.frame.w*1.2); if (bx1 < bx0) return;
+  if (FX.look !== 'a') { o.globalCompositeOperation = 'source-atop'; o.globalAlpha = FX.look === 'c' ? .3 : .95; snow(o, bx0, by0, bx1-bx0, by1-by0, 1, now); o.globalAlpha = 1; o.globalCompositeOperation = 'source-over'; }   // 膨らみの中にだけ、粒をのせる
+  c.drawImage(fxOff, 0, 0); }
 // 引出し線の道すじ:縦と横だけで折れる。ほかのカメラ空間の枠とドローンを、できるだけ避ける
 function route(a, b, obs, W, tx) { const hit = (p, q, r) => Math.max(p[0], q[0]) > r.X0 && Math.min(p[0], q[0]) < r.X1 && Math.max(p[1], q[1]) > r.Y0 && Math.min(p[1], q[1]) < r.Y1, cands = [];
   for (let y = a[1]+8; y < b[1]-6; y += 8) cands.push([a, [a[0], y], [b[0], y], b]);   // 縦 → 横 → 縦
