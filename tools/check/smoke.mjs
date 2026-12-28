@@ -18,9 +18,9 @@ const PAGES = [
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
-  { name: 'play3d', file: 'play3d/index.html', play: 'play3d', seconds: 2 },
-  { name: 'play3d-2', file: 'play3d/index.html?stage=2', play: 'stairs3d', seconds: 1 },
-  { name: 'play3d-4', file: 'play3d/index.html?stage=4', play: 'match3d', seconds: 1 },
+  { name: 'frozen', file: 'frozen/2026-12-28/play3d/index.html', play: 'play3d', seconds: 2 },
+  { name: 'frozen-2', file: 'frozen/2026-12-28/play3d/index.html?stage=2', play: 'stairs3d', seconds: 1 },
+  { name: 'frozen-4', file: 'frozen/2026-12-28/play3d/index.html?stage=4', play: 'match3d', seconds: 1 },
   { name: 'snow', file: 'prototypes/snow/index.html', play: 'none', seconds: 2 },
   { name: 'connect-fx', file: 'prototypes/connect-fx/index.html', play: 'none', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
@@ -184,7 +184,8 @@ const PLAYERS = {
     await page.click('#undo'); await page.waitForTimeout(700);
     await join(0); await join(1); await tap(2); await want('門が候補になる', st => st.cand === 2); await page.waitForTimeout(2500); await shot('window');
     // 2つの映像の上のほう(人物の頭より上)で、枠の暗い所が、どれだけ重なるか
-    const same = await page.evaluate(() => { const px = id => { const o = document.createElement('canvas'), x = o.getContext('2d'); o.width = o.height = 100; x.drawImage(document.getElementById(id), 0, 0, 100, 100); return x.getImageData(0, 0, 100, 45).data; }, A = px('camL'), B = px('camR'); let i = 0, u = 0; for (let k = 0; k < A.length; k += 4) { const a = A[k] < 110, b = B[k] < 110; i += a && b; u += a || b; } return u > 500 ? i / u : 0; });
+    const overlap = () => page.evaluate(() => { const px = id => { const o = document.createElement('canvas'), x = o.getContext('2d'); o.width = o.height = 100; x.drawImage(document.getElementById(id), 0, 0, 100, 100); return x.getImageData(0, 0, 100, 45).data; }, A = px('camL'), B = px('camR'); let i = 0, u = 0; for (let k = 0; k < A.length; k += 4) { const a = A[k] < 110, b = B[k] < 110; i += a && b; u += a || b; } return u > 500 ? i / u : 0; });
+    let same = 0; for (let i = 0; i < 40 && (same = await overlap()) < .9; i++) await page.waitForTimeout(500);   // 遅い機械では、映像が出そろうまで時間がかかる。出そろうまで待つ(最長20秒)
     if (same < .9) await ng(`窓と門の枠が、映像で重なっていない(${same.toFixed(2)})`);
     await gone('繋ぐ前は、窓がある', '');
     await page.click('#go'); await settle(); await want('門が繋がり、ゴールに届く', st => st.order.join() === '0,1,2' && st.goal && st.cand === 'goal'); await gone('門に上書きされて、窓が消える', '1'); await shot('gate');
