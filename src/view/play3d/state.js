@@ -1,157 +1,172 @@
 // 変わる値の置き場(S)と、画面の要素、どの部品も使う小さな計算
 import { makeTextures } from '../../bridge/texture.js';
-import { K } from '../../camera-space/base.js';
-import { V, LG, FRAME, FX, G } from './config.js';
+import { isStair, targets } from '../../rules/find.js';
+import { V, BIG } from './config.js';
+import { ANG, toWorld } from './space.js';
 
 export const $ = id => document.getElementById(id),
-  bx = $('box'),
-  g = bx.getContext('2d'),
+  main = document.querySelector('main'),
+  box = $('box'),
+  g = box.getContext('2d'),
   cvL = $('camL'),
   cvR = $('camR'),
-  bGo = $('go'),
-  bUndo = $('undo'),
-  elDone = $('done'),
-  elMsg = $('msg');
+  glc = document.createElement('canvas'), // 3D を描く所。画面には出さず、ほかの画布へ写す
+  tex = makeTextures();
 
-export const tex = makeTextures(),
-  glc = document.createElement('canvas');
+export const lerp = (a, b, k) => a + (b - a) * k,
+  mix = (a, b, k) => a.map((v, i) => lerp(v, b[i], k)),
+  clamp = v => Math.max(0, Math.min(1, v)),
+  ease = k => k * k * (3 - 2 * k),
+  out = k => 1 - (1 - k) ** 3,
+  line = k => k,
+  wrap = d => ((((d + 180) % 360) + 360) % 360) - 180;
 
-export const ent = key => S.ents.find(e => e.key === key),
-  lastEnt = () => (S.order.length ? ent(S.order[S.order.length - 1]) : ent('start'));
-
-export const viewKey = () => ((S.phase === 'clear' || S.phase === 'done') && S.follow ? S.follow : lastEnt()).key; // いま左の枠に映しているカメラ
-
-export const connected = e =>
-  e.kind === 'start' ||
-  (e.kind === 'space' && S.order.includes(e.key)) ||
-  (e.kind === 'goal' && (S.phase === 'clear' || S.phase === 'done'));
-
-// グラフィックマッチで、今は箱庭に無い空間か。窓が門に上書きされると、窓は消える(0055)
-//   「繋げる」の演出では、門が書き込まれる所で入れ替わる。クリアの通しでは、主人公が窓の前に着くまでは窓があり、着いたら門に切り替わる(0040)
-export function gone(e) {
-  const st = S.st;
-  if (!st || e.kind !== 'space') return false;
-  const by = st.over[e.key],
-    was = Object.keys(st.over).find(k => st.over[k] === e.key),
-    clear = S.phase === 'clear';
-  if (was !== undefined && clear && !passed(+was)) return true;
-  if (by === undefined) return false;
-  if (clear) return passed(e.key);
-  if (S.fx && S.fx.key === by) return S.fx.stage > G.write || (S.fx.stage === G.write && (FX.kind === 'a' || S.fx.k >= 0.3)); // 砂嵐が枠いっぱいに広がったとき
-  return true;
-}
-// クリアの通しで、空間 key の映像から次の映像へ、もう切り替わったか
-const passed = key => {
-  const i = S.walk.cuts.findIndex(q => q.cut === key);
-  return i >= 0 && i < S.cutN;
+// 変わる値は、全部ここに置く
+export const S = {
+  R: null, // 3D を描く係(bridge/gl.js)
+  P: null, // 立体の部品(parts.js)
+  rate: 1, // 時間の進む速さ(自動の確かめで使う)
+  time: 0,
+  tweens: [], // 動いている途中のもの
+  mark: 0, // 撮れる場所の見せ方(marks.js の MARKS の番号)
+  short: false, // 演出を短くする
+  // 面
+  order: [], // 教える順(data/find/index.json)
+  name: '',
+  stage: null,
+  board: [], // 盤面に最初からある物
+  // 解いている途中
+  mode: 'whole', // whole 全体の画面 / turn 回している / fx 動いている途中 / done 終わり
+  st: null, // 決まりの計算の状態(rules/find.js)
+  history: [],
+  placed: [], // 繋いで置いた空間
+  ext: {}, // 待つ空間の、道と階段の長さ
+  fails: 0,
+  retry: null, // 間違えたばかりの空間。もう一度繋ぐときは、演出を短くする
+  // 映像:shots は繋いだ順。{ road 盤面の道の名前 } か { space, stop, m 置いた所 }
+  shots: [],
+  see: 0, // 左の枠に映している、何本目か
+  recv: null, // 右の枠に映している受け皿
+  follow: false, // 映像に、箱庭の主人公をそのまま映しているか
+  cam: 0, // 今を撮っているドローン(0 が A、1 が B)
+  // 回す画面
+  open: null, // 開いている空間
+  last: null, // 最後に開いた空間
+  focus: false, // 右の枠を大きくしているか
+  stops: [],
+  stop: null, // 止まっている画角
+  d: 0, // 向き(度)と、指の動きだけで決まる向き
+  raw: 0,
+  touched: false,
+  clear: 0, // 映像の写り具合
+  near: null,
+  ghost: null, // 白く消えていく、ほかの物の絵
+  view: null, // 箱庭のカメラ
+  whole: null, // 移り変わりの間の、全体の画面のカメラ
+  zoom: 0, // 近づき具合
+  // 動いている物
+  moving: null, // 繋いでいる途中の空間
+  hidden: null, // 箱庭から消えている空間
+  rise: null, // 元の場所へ戻る途中の空間
+  hero: null,
+  extra: null, // ぶつかる相手か、窓の向こうの人
+  legs: [], // 主人公の道筋。[{ n 何本目の映像, pts }]。視線で別の人に移った所では、道筋が途切れる
+  leg: 0, // 今歩いている、道筋の番号
+  stay: [], // 視線で移った後に、残った人。[{ leg 移った先の道筋の番号, h 人物 }]
+  lap: null, // 繰り返し歩いている途中(people.js の stepLap)
+  now: null, // 今を撮るドローンと、次を撮るドローン { p, a }
+  dr: null,
+  aim: null, // 次を撮るドローンが、枠で示している空間
+  quiet: 0, // 全体の画面で、何も押していない時間(秒)
+  end: false, // ゴールに着いた
+  gone: false, // クリアで、ドローンが飛び去った
+  fx: null, // 「繋げる」の演出の段 { g, k, ... }
+  wall: null,
+  spark: null,
+  beam: null, // 視線の線
 };
+export const cur = { view: null }; // 最後に描いた、箱庭のカメラ
 
-// 重ねた画布:下の層 bx(風景)、中の層 glc(3D。人物とドローン)、上の層 over(枠と線)
-export const main = document.querySelector('main'),
-  over = document.createElement('canvas'),
-  og = over.getContext('2d');
+export const spaceOf = id => S.stage.spaces.find(s => s.id === id),
+  roadOf = id => (id === 'start' ? S.stage.start : targets(S.stage).find(t => t.id === id)),
+  idle = () => S.stage.spaces.filter(s => !S.st.used.includes(s.id)),
+  poseOf = s => ({ at: [...s.at, 0], ang: ANG[s.dir] });
 
-for (const c of [glc, over]) c.className = 'layer';
-bx.after(glc, over); // 箱庭のすぐ上に重ねる(ほかの部品の並びに頼らない)
-
-export function size(c, sq) {
-  const dpr = Math.min(devicePixelRatio || 1, V.quality),
-    W = c.clientWidth,
-    H = sq ? W : c.clientHeight;
-  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
-    c.width = Math.round(W * dpr);
-    c.height = Math.round(H * dpr);
+// ---- 動き ----
+// sec 秒かけて f(0〜1) を呼ぶ。面を読み直すと、途中の約束は、戻らないまま捨てられる
+export function tween(sec, f, e = ease, key) {
+  if (key) S.tweens = S.tweens.filter(t => t.key !== key); // 同じ物を動かす、前の動きは捨てる
+  return new Promise(done => S.tweens.push({ t: 0, sec: Math.max(0.001, sec), f, e, done, key }));
+}
+export function stepTweens(dt) {
+  for (const t of [...S.tweens]) {
+    if (!S.tweens.includes(t)) continue;
+    t.t += dt;
+    const k = Math.min(1, t.t / t.sec);
+    t.f(t.e(k));
+    if (k < 1) continue;
+    S.tweens.splice(S.tweens.indexOf(t), 1);
+    t.done();
   }
-  return [dpr, W, H];
 }
 
-export function grain(c, ctx) {
+// ---- 画面の大きさ ----
+export const Z = { W: 0, H: 0, use: 0, dpr: 1, vid: 400, frame: 160, quality: V.quality }; // use 映像の枠より上の高さ、vid 映像の画素、frame 映像の枠の大きさ
+export function resize() {
+  Z.dpr = Math.min(Z.quality, devicePixelRatio || 1);
+  Z.W = box.clientWidth;
+  Z.H = box.clientHeight;
+  Z.use = $('cams').getBoundingClientRect().top - main.getBoundingClientRect().top;
+  box.width = Math.round(Z.W * Z.dpr);
+  box.height = Math.round(Z.H * Z.dpr);
+  Z.frame = Math.min((Math.min(innerWidth, 480) - 56) / 2, innerHeight * 0.21);
+  Z.vid = Math.round(Z.frame * BIG * Z.dpr); // 枠の大きさが変わっても、いちばん大きいときに合わせておく
+  glc.width = Math.max(box.width, Z.vid);
+  glc.height = Math.max(box.height, Z.vid);
+  if (S.stage && !S.open) S.view = wholeView();
+}
+export const wholeView = () => ({ az: 0, c: [0, 0.2, 0.35], sc: Math.min(Z.W * 0.075, Z.use * 0.058), cy: Z.use / 2 }),
+  smallView = az => ({ az, c: [0.5, 0.5, 0.3], sc: Math.min(Z.W * 0.098, Z.use * 0.08), cy: Z.use / 2 });
+
+export const copy = () => {
+    const c = document.createElement('canvas');
+    c.width = box.width;
+    c.height = box.height;
+    return c;
+  },
+  blit = c => c.drawImage(glc, 0, glc.height - box.height, box.width, box.height, 0, 0, box.width, box.height);
+
+// 紙のざらつきを、四角の中に重ねる
+export function grain(ctx, x, y, w, h) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
   ctx.globalAlpha = V.screenStr;
   ctx.fillStyle = ctx.createPattern(tex.laid.light, 'repeat');
-  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillRect(x, y, w, h);
   ctx.restore();
 }
 
-export const P2 = (x, y, z) => [(x - y) * K * S.geo.sc, ((x + y) / 2 - z) * S.geo.sc];
-
-// 空間を囲む四角(画面の上)。階段のある空間は、床の全部を囲む
-export function rectOf(e) {
-  const pts = [],
-    pad = V.frame.pad * S.geo.sc;
-  for (const f of e.floors)
-    for (const x of [e.pos[0] + f.a, e.pos[0] + f.a + 1])
-      for (const y of [e.pos[1] + f.b, e.pos[1] + f.b + 1]) for (const z of [f.z, f.z + (e.frame ? FRAME.rect : V.frame.h)]) pts.push(P2(x, y, z));
-  return {
-    X0: Math.min(...pts.map(p => p[0])) - pad,
-    X1: Math.max(...pts.map(p => p[0])) + pad,
-    Y0: Math.min(...pts.map(p => p[1])) - pad,
-    Y1: Math.max(...pts.map(p => p[1])) + pad,
-  };
+// 画面の点 (x, y) に見える、高さ z の場所
+export function groundAt(x, y, z, v = cur.view) {
+  const o = v.pr([0, 0, z]),
+    a = v.pr([1, 0, z]).map((n, i) => n - o[i]),
+    b = v.pr([0, 1, z]).map((n, i) => n - o[i]),
+    d = a[0] * b[1] - a[1] * b[0],
+    [dx, dy] = [x - o[0], y - o[1]];
+  return [(dx * b[1] - dy * b[0]) / d, (dy * a[0] - dx * a[1]) / d, z];
 }
 
-export const eyeOf = e => [e.cam.info.eye[0] + e.pos[0] - e.ref[0], e.cam.info.eye[1] + e.pos[1] - e.ref[1], e.cam.info.eye[2] - LG];
-
-export const toBox = (c, dpr) => {
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.translate(S.geo.tx, S.geo.ty);
-}; // 描く先の座標を、箱庭の座標に合わせる
-
-// 変わる値は、全部ここに置く
-export const S = {
-  // ステージと、解いている途中の状態
-  R: null, // 3D を描く係(bridge/gl.js)
-  L: null, // ステージ(level.js の形)
-  N: 6, // 箱庭の広さ
-  order: [], // 繋いだ順
-  st: null, // 今の順での、置き場所・道・道筋(level.js の stateOf)
-  stN: 0, // 状態が変わった回数
-  cand: null, // 右の枠の候補
-  phase: 'play', // play 選んでいる / fx 繋げる演出 / fail 繋がらない / clear 通しで歩く / done 終わり
-  phaseT0: 0,
-  selT0: 0,
-  fails: 0, // 繋がらなかった回数
-  // 箱庭
-  ents: [], // 空間(スタートとゴールを含む)
-  roads: [],
-  pool: [], // 道の立体の使い回し
-  ext: {}, // まだ繋いでいない空間から延びる道(空間ごとに、入口の側 back と出口の側 fwd)。その映像の人物が歩く
-  M: {}, // そのほかの立体(人物、マス目)
-  // 主人公
-  walk: null, // 歩く道筋(track.js)
-  walkD: 0, // 道筋を進んだ距離。マイナスは、始まりの階段の上
-  poseD: null, // 演出の間の、歩き方の距離と、その道筋
-  poseTrack: null,
-  selSnow: false, // 選んでいる映像が、繰り返しの切れ目(砂嵐)か
-  follow: null, // クリアの通し再生で、今映しているカメラの空間
-  cutN: 0, // クリアの通しで、グラフィックマッチの切り替わりをいくつ過ぎたか
-  cutT: 0, // 切り替わりの前で立ち止まった時刻
-  cutAt: 0, // 最後に切り替わった時刻と、その空間
-  cutE: null,
-  // 演出
-  fx: null,
-  fxTop: null,
-  fxOff: null,
-  // 描き方
-  geo: { sc: 20, tx: 0, ty: 0 }, // 箱庭の縮尺と、画面上の原点
-  pat: 2, // 見え方の案(PAT)
-  light: true, // 軽くする作りを使う
-  prev: 0,
-  shKey: null, // 影と風景を描き直すかの目印
-  sceneKey: null,
-  lastBase: null,
-  vidT: 0, // 映像を最後に撮った時刻と、回数
-  vidN: 0,
-  blankR: true,
-  // 重さの計測
-  cost: 0,
-  rbCost: 0,
-  lowered: 0,
-  fpsN: 0,
-  fpsT: 0,
-  gapAvg: 0,
-  gapN: 0,
-  t00: 0,
-};
+// 撮る所(2マスと塔)を囲む四角。画面の上。q は置いた所、v は箱庭のカメラ
+export function rectOf(s, q, v) {
+  const t = s.side === 'L' ? 1 : -1,
+    b = t > 0 ? 2 : -1,
+    tall = s.set === 'plain' ? 0.75 : 1.2, // 人の背か、枠の高さ
+    corners = isStair(s)
+      ? [[1, 0, 0], [1, 1, 0], [-1, 0, 1], [-1, 1, 1], [-1, b, 1.6], [0, b, 1.6], [0, b, 0]]
+      : [[1, 0, 0], [1, 1, 0], [-1, 0, 0], [-1, 1, 0], [0.5, 0, tall], [0.5, 1, tall], [0, 0, tall], [0, 1, tall]],
+    pts = corners.map(p => v.pr(toWorld(p, q))),
+    x = pts.map(p => p[0]),
+    y = pts.map(p => p[1]);
+  return [Math.min(...x) - 5, Math.min(...y) - 5, Math.max(...x) + 5, Math.max(...y) + 5];
+}

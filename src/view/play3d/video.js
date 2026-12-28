@@ -1,94 +1,137 @@
-// 映像:箱庭と同じ立体を、監視カメラの場所から撮って、2つの枠に映す(白黒)
-import { perspVP } from '../../bridge/gl.js';
+// 映像:箱庭と同じ立体を、映像のカメラから撮って、2つの枠に映す(白黒。0060)
 import { snow } from '../snow.js';
-import { V, TONE, SNOWK, G, LG } from './config.js';
-import { glc, S, size, grain, eyeOf, cvL, cvR, ent, lastEnt } from './state.js';
+import { GAP, PACE, SNOWK, STUB } from './config.js';
+import { coreItems, extItems, roadItems } from './garden.js';
+import { lookOf } from './parts.js';
+import { camNow, heroes, spacePath } from './people.js';
+import { ANG, D, along, camOf, cellDirs, endEdge, endPoint, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toLocal, videoVP } from './space.js';
+import { HEAD } from '../../rules/find.js';
+import { S, Z, cvL, cvR, glc, grain, roadOf, spaceOf } from './state.js';
 
-// 1つのカメラの映像を撮って、枠の画布 cv に置く。空間 e が無ければ空の地、snowy なら砂嵐。マスの外は白へ溶ける。映像は白黒
-function shoot(cv, e, snowy, now, look, scene, people) {
-  size(cv, true);
-  const c = cv.getContext('2d');
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  if (!e) {
-    c.fillStyle = '#ded8ca';
-    c.fillRect(0, 0, cv.width, cv.height);
-    return;
+const LONG = { back: 5, up: 4 }, // 映像では、道も階段も、映る先まで続いている
+  GATE = LONG.back + 0.5; // 門の映像で、窓の前の人と同じ所に立つ道のり
+
+// 盤面の道の映像。前の道は、白へ溶ける。先の道は、箱庭と同じで、1マス延びて消える
+function roadScene(id) {
+  const { P } = S,
+    r = roadOf(id),
+    goal = r.id === 'goal',
+    dirs = cellDirs(r),
+    wall = r.exit?.match, // 窓で行き止まり
+    pts = pathPoints(r, wall).map(p => [p[0], p[1], 0]),
+    a = pts[0],
+    b = pts.at(-1),
+    last = dirs.at(-1)[1],
+    hi = HEAD[r.in].map(v => -v),
+    ho = HEAD[last],
+    e0 = [a[0], a[1], hi[0] / 2, hi[1] / 2],
+    e1 = [b[0], b[1], ho[0] / STUB, ho[1] / STUB],
+    more = (c, h, dir, edge, n) => Array.from({ length: n }, (_, i) => i + 1).flatMap(i => P.pose(P.road(i), [0, 0], { at: [c[0] + h[0] * i, c[1] + h[1] * i, 0], ang: ANG[dir] }, { edge })),
+    items = roadItems(r, 0);
+  if (r === S.stage.start) items.push(...P.end(false, r.in, r.end, 0, endEdge(r.end, false)));
+  else items.push(...more(r.cells[0], hi, r.in, e0, 2));
+  if (goal) items.push(...P.end(true, r.out || r.in, r.end, 0, endEdge(r.end, true)));
+  else if (!wall) items.push(...more(r.cells.at(-1), ho, last, e1, STUB));
+  const path = [
+    [a[0] + hi[0] * 2, a[1] + hi[1] * 2, 0],
+    ...pts,
+    ...(goal ? [0, 0.75, 3.375].map(n => endPoint(r.end, 0, true, n)) : wall ? [] : [[b[0] + ho[0] * STUB, b[1] + ho[1] * STUB, 0]]),
+  ];
+  // 人物の薄れ方。溶けている道の上にいる間だけ
+  const past = (p, q, h) => (p[0] - q[0]) * h[0] + (p[1] - q[1]) * h[1] > 0.05,
+    edgeOf = p => {
+      if (goal) return endEdge(r.end, true);
+      return past(p, a, hi) && r !== S.stage.start ? e0 : !wall && past(p, b, ho) ? e1 : undefined;
+    },
+    stop = r.exit?.gaze || wall ? 2 + lengthOf(pathPoints(r, true)) : null; // 窓の前。次の映像へ切り替わる所
+  return { items, path, cam: r.cam, stop, windows: [roadWindow(r)], edgeOf, local: h => ({ p: [h.p[0], h.p[1], h.p[2] - r.z], dir: h.dir }) };
+}
+// 撮った空間の映像
+function spaceScene({ space, stop, cam, m }) {
+  const s = spaceOf(space),
+    q = { at: [0, 0, 0], ang: 0 };
+  return {
+    items: [...coreItems(s, q), ...extItems(s, q, LONG).map(it => ({ ...it, edge: undefined }))],
+    path: spacePath(s, LONG),
+    cam: cam || camOf(s, stop),
+    windows: [lookWindow(s, q)],
+    edgeOf: () => undefined,
+    local: h => {
+      const [c, n] = [Math.cos(m.ang * D), Math.sin(m.ang * D)];
+      return { p: toLocal(h.p, m), dir: [h.dir[0] * c + h.dir[1] * n, -h.dir[0] * n + h.dir[1] * c] };
+    },
+  };
+}
+const sceneOf = shot => (shot.road ? roadScene(shot.road) : spaceScene(shot));
+
+// 映像に人物が映っている間の、道のり [入ってくる所, 出ていく所]
+function seen({ path, cam, stop }) {
+  const vp = videoVP(cam),
+    on = [];
+  for (let d = 0; d < lengthOf(path); d += 0.1) {
+    const [x, y, z] = along(path, d).p,
+      q = [0, 1, 3].map(r => vp[r] * x + vp[4 + r] * y + vp[8 + r] * (z + 0.4) + vp[12 + r]);
+    if (q[2] > 0 && Math.abs(q[0] / q[2]) < 1.12 && Math.abs(q[1] / q[2]) < 1.2) on.push(d);
   }
-  if (snowy) {
-    snow(c, 0, 0, cv.width, cv.height, SNOWK, now);
-    return;
-  }
-  const eye = eyeOf(e),
-    dir = e.cam.info.dir;
-  eye[2] += V.video.lift; // カメラのレンズの位置と向きから撮る
-  // 窓と門は、決まった場所から撮る(前後の映像で、枠がぴったり重なるように)
-  const mv = v => [v[0] + e.pos[0] - e.ref[0], v[1] + e.pos[1] - e.ref[1], v[2] - LG],
-    from = e.cam.eye ? mv(e.cam.eye) : eye,
-    to = e.cam.eye ? mv(e.cam.target) : [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]];
-  // 映るのは、この空間と、前後の道1マス、そこにいる人物だけ。道にいる人物は、空間の中の高さに合わせて持ち上げる
-  const inView = people
-    .filter(p => p.key === e.key || (p.near && e.key in p.near))
-    .map(p => {
-      const k = p.key === e.key ? 0 : p.near[e.key];
-      return k ? { ...p, off: p.off.map(v => v + k), edge: p.edge && [p.edge[0] + k, p.edge[1] + k, p.edge[2], p.edge[3]] } : p;
-    });
-  const list = [...scene.own(e), ...inView],
-    x = e.pos[0],
-    y = e.pos[1],
-    fa = e.floors.map(f => f.a),
-    fb = e.floors.map(f => f.b);
-  S.R.draw(list, {
-    vp: perspVP(from, to, e.cam.fov, 1, 0.1, 60, true),
-    viewport: [0, 0, cv.width, cv.height],
-    clear: [1, 1, 1, 1],
-    clip: [x + Math.min(...fa), x + Math.max(...fa) + 1, y + Math.min(...fb), y + Math.max(...fb) + 1],
-    fade: V.video.fade,
-    look: { ...look, tone: [0, TONE[1], TONE[2]], bg: [1, 1, 1] },
-  });
-  c.drawImage(glc, 0, glc.height - cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height);
-  grain(cv, c);
+  return on.length ? [on[0], stop ?? on.at(-1)] : [0, stop ?? lengthOf(path)];
 }
 
-// 2つの枠に、いま映すものを決めて撮る。毎秒12コマ。2つあるときは、半コマずらして交代で撮る
-export function drawVideos(now, w, look, scene, people) {
-  const last = lastEnt(),
-    right = S.cand != null ? ent(S.cand) : null,
-    clearing = S.phase === 'clear' || S.phase === 'done';
-  if (S.light && now - S.vidT < 1000 / (!clearing && right ? 24 : 12)) return;
-  S.vidT = now;
-  S.vidN++;
-  const video = (cv, e, snowy) => shoot(cv, e, snowy, now, look, scene, people),
-    empty = () => {
-      video(cvR, null);
-      S.blankR = false;
-    };
-  if (S.fx) {
-    if (S.fx.stage < G.b) {
-      video(cvL, last);
-      video(cvR, S.fx.e);
-    } else if (S.fx.stage === G.b) video(cvR, S.fx.e);
-    else {
-      video(cvL, last, true);
-      empty();
-    } // 空間が消えてから、足と道が伸び終わるまで、映像は砂嵐のまま
-  } else if (clearing) {
-    // 通しで歩く人物を、その場所のカメラが映す。通り過ぎたカメラは、上へ飛んでいく
-    const here = w.key != null && ent(w.key);
-    if (here && here !== S.follow) {
-      if (S.follow && S.st.over[S.follow.key] !== here.key) S.follow.flyT = now; // 同じ枠で切り替わるときは、同じ1台のカメラなので、飛んでいかない
-      S.follow = here;
-    }
-    video(cvL, S.follow || last);
-    if (S.blankR) empty();
-  } else if (!right) {
-    video(cvL, last);
-    if (S.blankR) empty();
-  } else {
-    S.blankR = true;
-    if (!S.light) {
-      video(cvL, last);
-      video(cvR, right, S.selSnow);
-    } else if (S.vidN % 2) video(cvL, last);
-    else video(cvR, right, S.selSnow);
+// shot を撮って、枠 cv に映す。clear 写り具合(下がるほど砂嵐)。who:'hero' 箱庭の主人公をそのまま映す / 'out' 出ていく所、'in' 通り抜ける所を k の割合で / 'gate' 門の前に立つ所から
+function film(cv, shot, now, { clear = 1, who, k = 0 } = {}) {
+  const n = Z.vid,
+    { P } = S;
+  if (cv.width !== n) cv.width = cv.height = n;
+  const c = cv.getContext('2d');
+  c.globalAlpha = 1;
+  if (!shot) {
+    c.fillStyle = '#dcd9e2';
+    c.fillRect(0, 0, n, n);
+    return snow(c, 0, 0, n, n, SNOWK, now);
   }
+  const sc = sceneOf(shot),
+    people = [],
+    put = (h, dist, slot) => people.push(P.person('hero', { ...h, look: lookAt(h.p, h.dir, sc.windows) }, dist, sc.edgeOf(h.p), slot)),
+    walk = (d, slot) => {
+      const a = along(sc.path, d);
+      put(a, d < lengthOf(sc.path) - 0.01 ? d : null, slot);
+    },
+    len = lengthOf(sc.path);
+  if (who === 'hero') {
+    heroes().forEach((h, i) => put({ ...sc.local(h), stair: h.stair }, h.walking ? h.dist : null, 'v' + i));
+  } else if (who) {
+    const [a, b] = seen(sc),
+      from = who === 'out' ? Math.max(a, b - 1.6) : who === 'gate' ? GATE : a;
+    walk(from + (b - from) * k, 'v');
+  } else {
+    // 空間の人は、間隔を空けて行き来する
+    for (let d = (S.time * PACE) % GAP, i = 0; d < len - 0.15; d += GAP, i++) if (d > 0.15) walk(d, 'v' + cv.id + i);
+  }
+  S.R.draw([...sc.items, ...people], { vp: videoVP(sc.cam), viewport: [0, 0, n, n], clear: [1, 1, 1, 1], look: lookOf(true) });
+  c.drawImage(glc, 0, glc.height - n, n, n, 0, 0, n, n);
+  if (clear < 0.98) {
+    c.globalAlpha = 1 - clear ** 2;
+    c.fillStyle = '#dcd9e2';
+    c.fillRect(0, 0, n, n);
+    c.globalAlpha = 1;
+    snow(c, 0, 0, n, n, SNOWK, now);
+  }
+  grain(c, 0, 0, n, n);
+}
+
+let turn = 0,
+  last = 0;
+// 2つの枠を交代で、毎秒12コマずつ撮る
+export function drawVideos(now) {
+  if (now - last < 1000 / 24) return;
+  last = now;
+  const fx = S.fx && S.fx.g,
+    left = S.shots[S.see];
+  const { match } = S.st.cur || {};
+  if (fx === 'a') return film(cvL, left, now, { who: 'out', k: match ? 1 : S.fx.k });
+  if (fx === 'lap') return turn++ & 1 ? film(cvL, left, now, { who: 'out', k: 1 }) : film(cvR, S.recv, now, { who: 'gate' });
+  if (fx === 'b') return film(cvR, S.recv, now, { who: match ? 'gate' : 'in', k: S.fx.k });
+  if (['snow', 'sig', 'absorb', 'fly', 'write', 'grow'].includes(fx)) return film(cvL, null, now); // 空間が動いている間は、砂嵐
+  if (turn++ & 1) return film(cvL, left, now, { who: 'hero' });
+  if (S.recv) return film(cvR, S.recv, now, { who: S.follow ? 'hero' : null });
+  if (S.mode === 'turn' && S.touched) film(cvR, { space: S.open, cam: camNow(spaceOf(S.open)) }, now, { clear: S.stop ? 1 : S.clear });
 }

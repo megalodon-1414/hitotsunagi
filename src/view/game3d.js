@@ -1,206 +1,215 @@
-// 遊べる版(橋の形・3D)の入口。上に箱庭、下に映像の枠2つ(左:最後に繋いだ映像、右:次に繋ぐ候補)、「繋げる」「巻き戻し」(0049)。
-// ・決まりの計算は src/rules、ステージを遊べる形に直すのは level.js(どちらも画面なし)
+// 遊べる版の入口:撮る場所を探す → 繋ぐ(0063)
+//   全体の画面で空間を押す → 近づいて、左右に回して画角を探す → 「繋げる」→ 映った続きが本当の道になる
+// ・決まりの計算は src/rules/find.js、面は src/data/find/(どちらも画面なし)
 // ・中身は play3d/ に、役割ごとに分けてある(src/README.md)。ここは、始める所、操作、毎コマの順番だけ
-// ・箱庭の場所は見た目の場所。歩く面を高さ 0 に置き、足は下へ伸ばして地の色に溶かす。六角形の外は見せない
-// ・まだ無いこと:繋がらないときの見せ方、カメラごとの置き場所、梯子など真上・真下の動き
-import { orthoVP, createRenderer } from '../bridge/gl.js';
-import { gridPlane } from '../bridge/mesh.js';
-import { SUN } from '../bridge/paint.js';
-import { THEMES } from '../bridge/rule.js';
+// ・前の形(用意された2つの映像を選んで繋ぐ)は frozen/2026-12-28/ に残してある
+import { createRenderer } from '../bridge/gl.js';
 import { rawTex } from '../bridge/texture.js';
-import { K } from '../camera-space/base.js';
-import { heroWalkFrames } from '../character/hero.js';
-import { buildLevel, stateOf } from './level.js';
-import { OTHER, PAT, V, mixHex, INTRO, HH } from './play3d/config.js';
-import { lookOf, sceneOf, drawGarden, makeEnts, makeBlocks } from './play3d/garden.js';
-import { fxStep, fxHero, fxMarks, fxSwell } from './play3d/join.js';
-import { marks } from './play3d/marks.js';
-import { setPat } from './play3d/panel.js';
-import { heroAt, peopleOf } from './play3d/people.js';
-import { tick, select, connect, undo, again, setState } from './play3d/play.js';
-import { $, bx, glc, S, over, size, og, toBox, P2, rectOf, eyeOf, gone, cvL, bGo, bUndo, elMsg, ent, viewKey } from './play3d/state.js';
+import { T, V, toneCss } from './play3d/config.js';
+import { drawTurn, drawWhole } from './play3d/garden.js';
+import { fxMarks, fxSwell, join } from './play3d/join.js';
+import { MARKS, frustum, highlights, impacts, leads, tags, views } from './play3d/marks.js';
+import { ui } from './play3d/panel.js';
+import { createParts } from './play3d/parts.js';
+import { stepLap } from './play3d/people.js';
+import { aim, back, load, see } from './play3d/play.js';
+import { pathPoints, toWorld } from './play3d/space.js';
+import { $, S, Z, box, cur, cvL, g, glc, groundAt, idle, lerp, poseOf, rectOf, resize, roadOf, spaceOf, stepTweens, wrap } from './play3d/state.js';
+import { enter, settle, turning } from './play3d/turn.js';
 import { drawVideos } from './play3d/video.js';
 
-// 画面の大きさに、画布と箱庭の縮尺を合わせる
-function fitScreen() {
-  const [dpr, W, H] = size(bx);
-  for (const c of [glc, over])
-    if (c.width !== bx.width || c.height !== bx.height) {
-      c.width = bx.width;
-      c.height = bx.height;
-    }
-  // 箱庭の下に、カメラが出られる余白を空ける
-  const sc = Math.min((W * (1 - 2 * PAT[S.pat].margin)) / (2 * S.N * K), (H - $('bottom').offsetHeight) / (2 * S.N + 2.6));
-  S.geo = { sc, tx: W / 2, ty: (S.N + 0.8) * sc };
-  return { dpr, W, H, vp: orthoVP(sc, S.geo.tx, S.geo.ty, W, H), vpt: [0, 0, glc.width, glc.height] };
-}
-
-// 重さの表示と、画面の細かさの調整(実際のコマの間隔で決める。始めの3秒は見ない。45コマの平均が毎秒30コマを切ったら 0.25 下げ、上げ直さない)
-function measure(now, t0, gap) {
-  S.cost = S.cost * 0.9 + (performance.now() - t0) * 0.1;
-  S.fpsN++;
-  if (now - S.fpsT > 1000) {
-    $('fps').textContent =
-      `${Math.round((S.fpsN * 1000) / (now - S.fpsT))} fps・描く時間 ${S.cost.toFixed(1)} ms・細かさ ${V.quality}${S.light ? '' : '・軽量化なし'}`;
-    S.fpsN = 0;
-    S.fpsT = now;
-  }
-  if (now - S.t00 <= 3000 || now - S.lowered <= 3000 || gap >= 3000) return;
-  S.gapAvg += gap;
-  S.gapN++;
-  const avg = S.gapAvg / S.gapN;
-  if (S.gapN < 45 && !(S.gapN >= 6 && avg > 120)) return; // とても重いときは、6コマで判断して 0.5 下げる
-  if (avg > 34 && V.quality > 1) {
-    V.quality = Math.max(1, V.quality - (avg > 120 ? 0.5 : 0.25));
-    S.lowered = now;
-  }
-  S.gapAvg = 0;
-  S.gapN = 0;
-}
-
 // ---- 毎コマ ----
-// 軽くする作り(docs/research/web-performance.md):
-//   ・動かない風景(橋、足、茂み、マス目、枠の外の白)は、下の層(#box)に1枚の絵として取っておく。描き直すのは、空間が動く間、繋がりや見え方や大きさが変わったとき、茂みが揺れる刻み(毎秒4回)
-//   ・毎コマ描くのは、人物とドローンだけ(中の層。3D の画面をそのまま見せる。写し直さない)。枠・引出し線・パルス・砂嵐は、上の層に線で描く
-//   ・映像は毎秒12コマ。2つあるときは、半コマずらして交代で撮る
-//   ・色の調子(彩度・明るさ・コントラスト)は、画面全体のフィルターではなく、描くときに計算する
+let last = 0,
+  fps = 60,
+  lowered = 0;
 function frame(now) {
-  const t0 = performance.now(),
-    gap = now - S.prev,
-    dt = Math.min(0.1, gap / 1000);
-  S.prev = now;
-  tick(now, dt);
-  fxStep(now);
-  if (!S.t00) S.t00 = now;
-  const scr = fitScreen(),
-    look = lookOf(now, scr.dpr),
-    scene = sceneOf(now);
-  const w = S.fx ? fxHero(now) : heroAt(),
-    people = peopleOf(now, dt, w);
-  drawGarden(now, scr, look, scene); // 1 風景
-  drawVideos(now, w, look, scene, people); // 2 映像
-  S.R.draw([...people, ...scene.cams, ...scene.frames], { vp: scr.vp, viewport: scr.vpt, look }); // 3 人物とドローン:毎コマ。ほかの物の上から、はっきり描く。窓と門の枠も、人物との前後が合うように、ここでもう1度描く
-  og.setTransform(1, 0, 0, 1, 0, 0);
-  og.clearRect(0, 0, over.width, over.height);
-  toBox(og, scr.dpr);
-  marks(og, now, scr.W);
-  if (S.fx) fxMarks(og, now, scr.W);
-  fxSwell(now, scr.W, scr.H); // 4 枠、引出し線、パルス、砂嵐
-  measure(now, t0, gap);
   requestAnimationFrame(frame);
+  const gap = Math.max(1, now - last),
+    dt = Math.min(0.05, gap / 1000) * S.rate;
+  last = now;
+  fps = lerp(fps, 1000 / gap, 0.05);
+  // 遅い端末では、画面の細かさを下げる(上げ直さない)
+  if ((S.mode === 'turn' || S.moving) && fps < 38 && Z.quality > 1 && now - lowered > 1500) {
+    Z.quality = Math.max(1, Math.min(Z.quality, Z.dpr) - 0.5);
+    lowered = now;
+    resize();
+  }
+  S.time += dt;
+  stepTweens(dt);
+  stepLap(dt);
+  if (S.mode === 'turn') turning(dt);
+  drawVideos(now);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (S.open) drawTurn(frustum);
+  else drawWhole();
+  g.setTransform(Z.dpr, 0, 0, Z.dpr, 0, 0);
+  if (S.mode === 'whole') {
+    highlights();
+    // しばらく何も押さないと、次を撮るドローンが、次の撮る場所を自分で示しに行く
+    S.quiet = S.aim ? 0 : S.quiet + dt;
+    if (S.quiet > T.hint) aim(S.stage.hint.find(id => !S.st.used.includes(id)));
+  }
+  if (!S.open && (!S.fx || ['back', 'clear'].includes(S.fx.g))) views();
+  if (S.fx && S.fx.id) fxMarks(dt, now);
+  impacts();
+  leads();
+  tags();
+  fxSwell(now);
 }
 
 // ---- 操作 ----
-bx.addEventListener('pointerdown', ev => {
-  if (!S.L) return;
-  const r = bx.getBoundingClientRect(),
-    x = ev.clientX - r.left - S.geo.tx,
-    y = ev.clientY - r.top - S.geo.ty;
-  const hit = S.ents
-    .filter(e => e.kind === 'space' && !S.order.includes(e.key))
-    .find(e => {
-      const q = rectOf(e),
-        c = P2(...eyeOf(e));
-      return (x > q.X0 - 6 && x < q.X1 + 6 && y > q.Y0 - 6 && y < q.Y1 + 6) || Math.hypot(x - c[0], y - c[1]) < 22;
-    }); // 空間か、そのカメラを押す
-  if (hit) select(hit.key);
+let drag = null;
+box.addEventListener('pointerdown', e => {
+  drag = { x: e.clientX, x0: e.clientX, raw: S.raw, t: performance.now(), v: 0 };
+  S.quiet = 0;
+  try {
+    box.setPointerCapture(e.pointerId);
+  } catch (_) {
+    // 作り物の指(自動の確かめ)では、つかめないことがある
+  }
 });
-
-cvL.parentElement.addEventListener('click', () => {
-  if (S.phase === 'play' && S.walk) S.walkD = S.walk.from;
-}); // 左の映像を押す:最後の映像を、もう1度だけ見る
-
-bGo.addEventListener('click', connect);
-bUndo.addEventListener('click', undo);
-$('again').addEventListener('click', again);
-
-$('pat').addEventListener('click', () => setPat(S.pat + 1));
-// 数字を押すと、軽くする作りを切って、前の重さと見比べられる
-$('fps').addEventListener('click', () => {
-  S.light = !S.light;
+box.addEventListener('pointermove', e => {
+  if (!drag || S.mode !== 'turn') return;
+  const dx = e.clientX - drag.x,
+    t = performance.now();
+  if (!dx) return;
+  if (!S.touched) {
+    S.touched = true;
+    ui();
+  }
+  S.raw += dx * T.turn; // 指を右へ動かすと、空間の手前側も右へ回る
+  drag.v = lerp(drag.v, (dx * T.turn) / Math.max(8, t - drag.t), 0.5);
+  drag.x = e.clientX;
+  drag.t = t;
 });
+box.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (S.mode === 'turn' && S.touched) {
+    if (performance.now() - d.t < 80) S.raw += Math.max(-60, Math.min(60, d.v * 160)); // 払うと、少し先まで回る
+    S.raw = settle(d.raw, S.raw); // どこで離しても、どれかの画角に止まる
+  } else if (S.mode === 'whole' && Math.abs(e.clientX - d.x0) <= 12) {
+    const r = box.getBoundingClientRect();
+    tap(e.clientX - r.left, e.clientY - r.top);
+  }
+});
+box.addEventListener('pointercancel', () => (drag = null));
+// 空間 id へ:ドローンが飛んで行き、撮る範囲の枠を出してから、近づく
+async function go(id) {
+  S.mode = 'fx';
+  ui();
+  if (S.aim !== id) await aim(id);
+  await enter(id);
+}
+// 全体の画面を押す:空間なら近づく。通った所なら、その映像を見返す。ほかの所なら、次を撮るドローンがそこへ飛び、近くに撮る場所があれば、そこを示す
+function tap(x, y) {
+  const mid = r => Math.hypot(x - (r[0] + r[2]) / 2, y - (r[1] + r[3]) / 2);
+  const hit = idle()
+    .map(s => ({ s, r: rectOf(s, poseOf(s), cur.view) }))
+    .filter(({ r }) => x > r[0] - 12 && x < r[2] + 12 && y > r[1] - 12 && y < r[3] + 12)
+    .sort((a, b) => mid(a.r) - mid(b.r))[0];
+  if (hit) return go(hit.s.id);
+  const spots = ({ road, m }) => (road ? pathPoints(roadOf(road)) : [0.5, -0.5].map(v => toWorld([v, 0.5, 0], m))),
+    far = p => Math.hypot(...cur.view.pr(p).map((v, i) => v - [x, y][i])),
+    near = S.shots.map((shot, i) => ({ i, d: Math.min(...spots(shot).map(far)) })).sort((a, b) => a.d - b.d)[0];
+  if (near.d < 30) return see(near.i);
+  const close = idle()
+    .map(s => ({ id: s.id, d: mid(rectOf(s, poseOf(s), cur.view)) }))
+    .sort((a, b) => a.d - b.d)[0];
+  aim(close && close.d < S.view.sc * 4 ? close.id : null, groundAt(x, y, 1.2));
+}
+cvL.parentElement.onclick = () => {
+  if (S.mode === 'whole') see(S.see ? S.see - 1 : S.shots.length - 1);
+}; // 左の枠を押すと、1本ずつ前へ
+$('go').onclick = join;
+$('undo').onclick = back;
+$('again').onclick = () => load(S.name, S.stage);
+$('next').onclick = () => open(S.order[S.order.indexOf(S.name) + 1]);
+
+// 設定の紙
+const keep = (k, v) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch (e) {
+      // 覚えられない端末では、その場だけ効く
+    }
+  },
+  kept = k => {
+    try {
+      return localStorage.getItem(k);
+    } catch (e) {
+      return null;
+    }
+  },
+  sheet = on => {
+    $('sheet').hidden = $('shade').hidden = !on;
+    $('fps').textContent = `${Math.round(fps)} / ×${Z.dpr}`;
+  },
+  markAs = n => {
+    S.mark = MARKS[n] ? n : 0;
+    $('mark').textContent = MARKS[S.mark][0];
+  };
+$('gear').onclick = () => sheet(true);
+$('close').onclick = $('shade').onclick = () => sheet(false);
+$('mark').onclick = () => {
+  markAs((S.mark + 1) % MARKS.length);
+  keep('hito-find-mark', S.mark);
+};
+$('short').onchange = e => {
+  S.short = e.target.checked;
+  keep('hito-find-short', S.short ? 1 : 0);
+};
 
 // ---- 始める ----
-const img = src =>
-  new Promise((ok, ng) => {
-    const im = new Image();
-    im.onload = () => ok(im);
-    im.onerror = () => ng(new Error('読み込めない:' + src));
-    im.src = new URL('../../assets/tex/' + src, import.meta.url);
-  });
-
-const q = new URLSearchParams(location.search),
-  stageNo = (q.get('stage') || '1').padStart(2, '0');
-
+const data = f => fetch(new URL('../data/find/' + f + '.json', import.meta.url)).then(r => (r.ok ? r.json() : Promise.reject(new Error('面が読み込めない:' + f)))),
+  img = src =>
+    new Promise((ok, ng) => {
+      const im = new Image();
+      im.onload = () => ok(im);
+      im.onerror = () => ng(new Error('読み込めない:' + src));
+      im.src = new URL('../../assets/tex/' + src, import.meta.url);
+    });
+async function open(name) {
+  const stage = await data(name),
+    n = S.order.indexOf(name) + 1;
+  $('stage').textContent = n ? 'Stage ' + String(n).padStart(2, '0') : 'Test';
+  load(name, stage);
+}
 try {
   S.R = createRenderer(glc);
-  const [stage, ao, nrm, metal] = await Promise.all([
-    fetch(new URL(`../data/stages/${stageNo}.json`, import.meta.url)).then(r => r.json()),
-    img('paving-ao.jpg'),
-    img('paving-normal.jpg'),
-    img('metal-mix.jpg'),
-  ]);
+  if (!S.R) throw new Error('3Dの表示(WebGL2)が使えません');
+  const q = new URLSearchParams(location.search),
+    ask = q.get('stage') || '1',
+    [index, ao, nrm, metal] = await Promise.all([data('index'), ...['paving-ao.jpg', 'paving-normal.jpg', 'metal-mix.jpg'].map(img)]);
   S.R.texture('stone', rawTex(ao).light);
   S.R.texture('stoneN', nrm);
   S.R.texture('metal', rawTex(metal).light);
-  Object.assign(THEMES.arch.col, {
-    walk: V.walk,
-    cap: V.side,
-    side: V.side,
-    sideD: mixHex(V.side, V.shade, V.shadeAmount),
-    rail: V.side,
-    railD: mixHex(V.side, V.shade, V.shadeAmount),
-  });
-  THEMES.arch.ins = V.legIn;
-  THEMES.arch.rh = V.rail.h;
-  THEMES.arch.rt = V.rail.t;
-  const an = ((-45 + V.shadow.angle) * Math.PI) / 180;
-  SUN[0] = V.shadow.len * Math.cos(an);
-  SUN[1] = V.shadow.len * Math.sin(an);
-  S.R.setSun();
-  setPat(+(q.get('look') || 2));
-  S.L = buildLevel(stage);
-  S.N = S.L.size;
-  S.R.setLight([0, 0, -2], S.N * 2);
-  S.M.other = heroWalkFrames(OTHER, HH, 16).map(d => S.R.mesh(d));
-  S.M.grid = S.R.mesh(gridPlane(0.004, [-S.N, S.N, -S.N, S.N]));
-  S.ents = makeEnts();
-  S.M.blocks = makeBlocks();
-  S.walkD = -INTRO;
-  if (S.L.problems.length) {
-    elMsg.textContent = 'このステージは、まだ遊べません:' + S.L.problems.join(' / ');
-    elMsg.hidden = false;
-  }
-  setState(stateOf(S.L, S.order), false);
-  S.prev = performance.now();
-  requestAnimationFrame(frame);
-  // 確かめ用(tools/check):空間の画面上の場所、今の状態。前の見た目の遊べる版と同じ形
+  S.P = createParts(S.R);
+  S.order = index.order;
+  document.documentElement.style.setProperty('--paper', toneCss(V.bg));
+  const m = MARKS.findIndex(([k]) => k === (q.get('mark') || '').toUpperCase());
+  markAs(m >= 0 ? m : +(kept('hito-find-mark') ?? 0));
+  S.short = $('short').checked = kept('hito-find-short') === null ? matchMedia('(prefers-reduced-motion: reduce)').matches : kept('hito-find-short') === '1';
+  addEventListener('resize', resize);
+  resize();
+  await open(/^\d+$/.test(ask) ? S.order[ask - 1] || S.order[0] : ask);
+  // 自動の確かめと、撮影のための入口
   window.__play = {
     ready: true,
-    at: key => {
-      const r = bx.getBoundingClientRect(),
-        b = rectOf(ent(key));
-      return [r.left + S.geo.tx + (b.X0 + b.X1) / 2, r.top + S.geo.ty + (b.Y0 + b.Y1) / 2];
+    S,
+    rate: v => (S.rate = v),
+    state: () => ({ mode: S.mode, open: S.open, stop: S.stop, used: S.st.used, shots: S.shots.length, see: S.see, fails: S.fails, fx: S.fx && S.fx.g, gone: !!S.hero?.gone, busy: S.tweens.length, aim: S.aim, stay: S.stay.length, fps: Math.round(fps) }),
+    at: id => {
+      const [x0, y0, x1, y1] = rectOf(spaceOf(id), poseOf(spaceOf(id)), cur.view),
+        r = box.getBoundingClientRect();
+      return [r.left + (x0 + x1) / 2, r.top + (y0 + y1) / 2];
     },
-    state: () => ({
-      order: S.order.slice(),
-      cand: S.cand,
-      phase: S.phase,
-      fails: S.fails,
-      goal: S.st.goal,
-      problems: S.L.problems,
-      spaces: S.ents.filter(e => e.kind === 'space').length,
-    }),
-    select,
-    connect,
-    undo,
-    again,
-    view: viewKey,
-    gone: () => S.ents.filter(gone).map(e => e.key),
-    fx: () => (S.fx ? S.fx.stage : -1),
+    toStop: k => wrap(S.stops.find(s => s.k === k).d - S.raw) / T.turn, // その画角まで、指を何画素動かすか
   };
+  requestAnimationFrame(frame);
 } catch (e) {
-  elMsg.textContent = 'この端末では表示できません:' + e.message;
-  elMsg.hidden = false;
-  console.error('新しい見た目の遊べる版:', e.message);
+  $('msg').textContent = 'この端末では表示できません:' + e.message;
+  $('msg').hidden = false;
+  console.error('遊べる版:', e.message);
 }
