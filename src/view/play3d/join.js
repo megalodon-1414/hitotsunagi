@@ -89,7 +89,7 @@ export function fxStep(now) {
   while (S.fx.stage < i) {
     const g = ++S.fx.stage;
     if (g < G.end) fxBoxes(g);
-    if (g === G.a) S.walkD = Math.max(S.walk.from, S.walk.total - fxDur('a') * WALK);
+    if (g === G.a) S.walkD = Math.max(S.walk.from, S.walk.total - (fxDur('a') - (S.fx.ns.over[S.order[S.order.length - 1]] !== undefined ? FX.t.a * 0.4 : 0)) * WALK);
     if (g === G.b) S.fx.cut = now;
     if (g === G.fly) {
       const old = new Set(S.roads.map(r => r.id));

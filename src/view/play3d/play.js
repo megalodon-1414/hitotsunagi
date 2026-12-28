@@ -1,7 +1,7 @@
 // 遊びの流れ:選ぶ・繋げる・巻き戻す・もう一度と、その状態の移り変わり
 import { stateOf } from '../level.js';
-import { INTRO, CLEARV, SLIDE, WALK, FAIL } from './config.js';
-import { buildRoads } from './garden.js';
+import { INTRO, CLEARV, SLIDE, WALK, FAIL, HOLD } from './config.js';
+import { buildRoads, setForm } from './garden.js';
 import { fxBoxes, fxStart } from './join.js';
 import { ui } from './panel.js';
 import { buildWalk } from './people.js';
@@ -13,6 +13,7 @@ export function setState(ns, animate) {
   const now = performance.now();
   for (const e of S.ents)
     if (e.kind === 'space') {
+      setForm(e, S.st.rots[e.key], S.st.open[e.key]); // 回して置く、上書きして置く
       const to = S.st.places[e.key];
       if (to[0] !== e.pos[0] || to[1] !== e.pos[1]) {
         if (animate) e.slide = { t0: now, from: e.pos.slice(), to: to.slice() };
@@ -44,6 +45,7 @@ export function connect() {
     setState(stateOf(S.L, S.order, true), true);
     S.walkD = 0;
     S.follow = null;
+    S.cutN = S.cutT = 0;
     fxBoxes(0);
     return;
   }
@@ -77,6 +79,23 @@ export function again() {
   setState(stateOf(S.L, S.order), false);
 }
 
+// クリアの通し:グラフィックマッチで切り替わる所では、窓の前で少し立ち止まり、同じ姿勢のまま門の映像に替わってから、また歩き出す。立ち止まっている間は true
+function cutting(now) {
+  const next = S.walk.cuts[S.cutN];
+  if (next && S.walkD >= next.d) {
+    S.walkD = next.d;
+    S.cutT = S.cutT || now;
+    if (now - S.cutT < HOLD.before * 1000) return true;
+    S.cutN++;
+    S.cutT = 0;
+    S.cutAt = now;
+    S.cutE = S.ents.find(e => e.key === next.key);
+    S.walkD = next.d + 1e-4; // ここから、門の映像
+    return true;
+  }
+  return S.cutN > 0 && now - S.cutAt < HOLD.after * 1000;
+}
+
 export function tick(now, dt) {
   for (const e of S.ents)
     if (e.slide) {
@@ -89,7 +108,7 @@ export function tick(now, dt) {
       }
     }
   const clear = S.phase === 'clear';
-  S.walkD += dt * WALK * (clear ? CLEARV : 1) * S.walk.speed(S.walkD); // 階段の上は、斜めに進む速さが、歩きと同じになるように
+  if (!clear || !cutting(now)) S.walkD += dt * WALK * (clear ? CLEARV : 1) * S.walk.speed(S.walkD); // 階段の上は、斜めに進む速さが、歩きと同じになるように
   if (clear && S.walkD >= S.walk.total) {
     S.phase = 'done';
     S.ents

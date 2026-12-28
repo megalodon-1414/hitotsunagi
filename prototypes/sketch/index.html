@@ -490,7 +490,7 @@ function simUI(){
   $('typeList').innerHTML = (d.start.problems.length ? `<div class="bad">${d.start.problems[0]}</div>` : `<div class="ty">スタート:出る向き「${hn(d.start.h)}」</div>`) +
     (d.types.length ? d.types.map((t,j) => `<div class="ty"><i style="background:${LAYER[j%LAYER.length]}"></i><b>${j+1}</b>` +
       (t.problems.length ? `<span class="bad">${t.problems.join('、')}</span>` :
-       `<span>入「${hn(t.inH)}」→ 出「${hn(t.outH)}」(${roadName[t.road]})</span><label><input type="checkbox" data-wall="${j}" ${t.wall?'checked':''}>壁が映る=道の先に置く</label>`) + '</div>').join('')
+       `<span>入「${hn(t.inH)}」→ ${t.dead ? '窓で行き止まり' : `出「${hn(t.outH)}」(${roadName[t.road]})`}</span><label><input type="checkbox" data-wall="${j}" ${t.wall?'checked':''}>壁が映る=道の先に置く</label>`) + '</div>').join('')
      : '<div style="color:#6b675f">カメラ空間を描くと、ここに出ます</div>');
   const x = simNow(), order = simOrder || [];
   $('chain').textContent = 'S' + order.map(id => ' → ' + (id+1)).join('') + (x && x.r.goal ? ' → G' : '');

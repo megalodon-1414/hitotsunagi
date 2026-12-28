@@ -2,12 +2,13 @@
 //   makeTrack(segs, opt):segs は { a:[x,y,z], b:[x,y,z], key, near, edge } の列。水平に進む線で、z が変わる所は階段(1マスで高さ1)。
 //     次の線の始まりは、前の線の終わりと「見た目で同じ場所」ならよい(level.js。階段の上で、高さ 0 に置き直す)
 //   opt:{ run 1段の奥行き, h 背の高さ, lip 道筋の手前に続く、下からの階段の終わりの場所(0 以下。スタートの階段) }
+//   線の face:[x, y] は、その線の終わりで向き直る向き(turn マス手前から、だんだん回る)。opt の pre・post は、始まりと終わりで立ち止まる長さ(時間。atTime と time に入る)
 //   d はどれも、水平に進んだ距離(マス)
 import { STEP, climbPhase } from '../character/hero.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-export function makeTrack(input, { run = 1 / 8, h = .75, lip = null } = {}) {
+export function makeTrack(input, { run = 1 / 8, h = .75, lip = null, turn = .22, pre = 0, post = 0 } = {}) {
   const segs = [], runs = [];
   let d = 0;
   for (const s of input) {
@@ -47,7 +48,7 @@ export function makeTrack(input, { run = 1 / 8, h = .75, lip = null } = {}) {
   const cuts = [...new Set([0, total, ...zones.flatMap(z => [z.lo, z.hi])].filter(v => v >= 0 && v <= total))].sort((a, b) => a - b), parts = [];
   let time = 0;
   for (let i = 1; i < cuts.length; i++) { const v = speed((cuts[i - 1] + cuts[i]) / 2); parts.push({ t: time, d: cuts[i - 1], v }); time += (cuts[i] - cuts[i - 1]) / v; }
-  const atTime = t => { let p = parts[0]; for (const q of parts) if (t >= q.t) p = q; return p ? p.d + (t - p.t) * p.v : 0; };
+  const atTime = t0 => { const t = clamp(t0 - pre, 0, time); let p = parts[0]; for (const q of parts) if (t >= q.t) p = q; return p ? p.d + (t - p.t) * p.v : 0; };
 
   // 距離 d の場所:{ x, y, z, fx, fy, key, near, edge }
   function at(d) {
@@ -55,7 +56,9 @@ export function makeTrack(input, { run = 1 / 8, h = .75, lip = null } = {}) {
     let s = segs[segs.length - 1];
     for (const q of segs) if (d <= q.d + q.len) { s = q; break; }
     const k = clamp(d - s.d, 0, s.len);
-    return { x: s.a[0] + s.dir[0] * k, y: s.a[1] + s.dir[1] * k, z: s.a[2] + s.slope * k + bodyIn(d) - line(d), fx: s.dir[0], fy: s.dir[1], key: s.key, near: s.near, edge: s.edge };
+    let [fx, fy] = s.dir;
+    if (s.face) { const q = smooth((k - s.len + turn) / turn), a0 = Math.atan2(fy, fx), da = Math.atan2(fx * s.face[1] - fy * s.face[0], fx * s.face[0] + fy * s.face[1]); fx = Math.cos(a0 + da * q); fy = Math.sin(a0 + da * q); }
+    return { x: s.a[0] + s.dir[0] * k, y: s.a[1] + s.dir[1] * k, z: s.a[2] + s.slope * k + bodyIn(d) - line(d), fx, fy, key: s.key, near: s.near, edge: s.edge };
   }
-  return { segs, total, time, at, atTime, speed, phase, climb, ground: (d, dx) => ground(d + dx) - body(d) };
+  return { segs, total, time: pre + time + post, moving: t => t > pre && t < pre + time, at, atTime, speed, phase, climb, ground: (d, dx) => ground(d + dx) - body(d) };
 }

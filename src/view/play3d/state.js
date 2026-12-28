@@ -1,7 +1,7 @@
 // 変わる値の置き場(S)と、画面の要素、どの部品も使う小さな計算
 import { makeTextures } from '../../bridge/texture.js';
 import { K } from '../../camera-space/base.js';
-import { V, LG } from './config.js';
+import { V, LG, FRAME, FX, G } from './config.js';
 
 export const $ = id => document.getElementById(id),
   bx = $('box'),
@@ -25,6 +25,26 @@ export const connected = e =>
   e.kind === 'start' ||
   (e.kind === 'space' && S.order.includes(e.key)) ||
   (e.kind === 'goal' && (S.phase === 'clear' || S.phase === 'done'));
+
+// グラフィックマッチで、今は箱庭に無い空間か。窓が門に上書きされると、窓は消える(0055)
+//   「繋げる」の演出では、門が書き込まれる所で入れ替わる。クリアの通しでは、主人公が窓の前に着くまでは窓があり、着いたら門に切り替わる(0040)
+export function gone(e) {
+  const st = S.st;
+  if (!st || e.kind !== 'space') return false;
+  const by = st.over[e.key],
+    was = Object.keys(st.over).find(k => st.over[k] === e.key),
+    clear = S.phase === 'clear';
+  if (was !== undefined && clear && !passed(+was)) return true;
+  if (by === undefined) return false;
+  if (clear) return passed(e.key);
+  if (S.fx && S.fx.key === by) return S.fx.stage > G.write || (S.fx.stage === G.write && (FX.kind === 'a' || S.fx.k >= 0.3)); // 砂嵐が枠いっぱいに広がったとき
+  return true;
+}
+// クリアの通しで、空間 key の映像から次の映像へ、もう切り替わったか
+const passed = key => {
+  const i = S.walk.cuts.findIndex(q => q.cut === key);
+  return i >= 0 && i < S.cutN;
+};
 
 // 重ねた画布:下の層 bx(風景)、中の層 glc(3D。人物とドローン)、上の層 over(枠と線)
 export const main = document.querySelector('main'),
@@ -63,7 +83,7 @@ export function rectOf(e) {
     pad = V.frame.pad * S.geo.sc;
   for (const f of e.floors)
     for (const x of [e.pos[0] + f.a, e.pos[0] + f.a + 1])
-      for (const y of [e.pos[1] + f.b, e.pos[1] + f.b + 1]) for (const z of [f.z, f.z + V.frame.h]) pts.push(P2(x, y, z));
+      for (const y of [e.pos[1] + f.b, e.pos[1] + f.b + 1]) for (const z of [f.z, f.z + (e.frame ? FRAME.rect : V.frame.h)]) pts.push(P2(x, y, z));
   return {
     X0: Math.min(...pts.map(p => p[0])) - pad,
     X1: Math.max(...pts.map(p => p[0])) + pad,
@@ -106,6 +126,10 @@ export const S = {
   poseTrack: null,
   selSnow: false, // 選んでいる映像が、繰り返しの切れ目(砂嵐)か
   follow: null, // クリアの通し再生で、今映しているカメラの空間
+  cutN: 0, // クリアの通しで、グラフィックマッチの切り替わりをいくつ過ぎたか
+  cutT: 0, // 切り替わりの前で立ち止まった時刻
+  cutAt: 0, // 最後に切り替わった時刻と、その空間
+  cutE: null,
   // 演出
   fx: null,
   fxTop: null,

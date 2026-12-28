@@ -1,24 +1,34 @@
 // 人物:主人公と、ほかの空間の人物の、道筋・場所・姿勢
 import { heroPose, heroStairs, heroParts, heroBake } from '../../character/hero.js';
-import { OTHER, X0, stairZ, RUN, HH, rootZ, DOWN, UP, S2, stairEdge, WALK, INTRO, LOOPM, SNOW, G } from './config.js';
+import { OTHER, X0, stairZ, RUN, HH, rootZ, DOWN, UP, S2, stairEdge, WALK, INTRO, LOOPM, SNOW, G, FRAME, HOLD } from './config.js';
 import { riseOf, levelOf } from '../../rules/index.js';
 import { makeTrack } from '../track.js';
 import { S, ent, connected } from './state.js';
 
 // ---- 人物の道筋(スタート → 繋いだ空間と道 → 道の端。クリアのときはゴールまで) ----
-const OPT = { run: RUN, h: HH };
+const OPT = { run: RUN, h: HH, turn: FRAME.turn };
 
 export function buildWalk() {
   S.walk = makeTrack(S.st.segs, { ...OPT, lip: -X0 });
   // 映像を押して見直すときの始まり:最後に繋いだ空間の1マス手前
   const first = S.order.length ? S.walk.segs.find(q => q.key === S.order[S.order.length - 1]) : null;
-  S.walk.from = first ? Math.max(0, first.d - 1) : 0;
+  S.walk.from = first ? Math.max(0, first.d - (first.cut !== undefined ? 0 : 1)) : 0; // 上書きした空間は、前の映像から切り替わった所から
+  S.walk.cuts = S.walk.segs.filter(q => q.cut !== undefined); // グラフィックマッチで切り替わる所
 }
 
 // 空間 e の中の道筋(箱庭の今の場所での)
 function insideOf(e) {
-  const p = e.shape.path.map(q => [q[0] + e.pos[0], q[1] + e.pos[1], q[2]]);
-  return p.slice(1).map((b, i) => ({ a: p[i], b, near: {}, key: e.key }));
+  const p = e.shape.path.map(q => [q[0] + e.pos[0], q[1] + e.pos[1], q[2]]),
+    segs = p.slice(1).map((b, i) => ({ a: p[i], b, near: {}, key: e.key }));
+  if (e.shape.dead) segs[segs.length - 1].face = e.shape.frame.n; // 行き止まりの窓:枠の方へ向き直る
+  return segs;
+}
+
+// 空間の中の道筋のうち、枠の前から先
+function fromFrame(e, inner) {
+  const c = [e.pos[0] + e.shape.frame.cut[0], e.pos[1] + e.shape.frame.cut[1], 0],
+    i = inner.findIndex(s => Math.abs(Math.hypot(c[0] - s.a[0], c[1] - s.a[1]) + Math.hypot(c[0] - s.b[0], c[1] - s.b[1]) - Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])) < 1e-6);
+  return i < 0 ? inner : [{ ...inner[i], a: c }, ...inner.slice(i + 1)];
 }
 
 // 空間 e の映像を、繰り返し見せるときの道筋:入口の少し手前 → 空間の中 → 出口の少し先。箱庭でも、空間と続いた高さで歩く
@@ -39,12 +49,13 @@ export function loopTrack(e) {
       const k = rd && rd.edge && ((rd.near[0] || {})[e.key] || 0);
       return rd && rd.edge && [rd.edge[0] + k, rd.edge[1] + k, rd.edge[2], rd.edge[3]];
     };
-  const segs = [
-    { a: out(e.inH, a, -LOOPM), b: a, near: {}, key: e.key, edge: edge(x.back) },
-    ...inner,
-    { a: b, b: out(e.outH, b, LOOPM), near: {}, key: e.key, edge: edge(x.fwd) },
-  ];
-  e.loop = { tag, track: makeTrack(segs, OPT) };
+  const gate = e.shape.frame && e.shape.frame.type === 'gate',
+    segs = [
+      ...(gate ? fromFrame(e, inner) : [{ a: out(e.inH, a, -LOOPM), b: a, near: {}, key: e.key, edge: edge(x.back) }, ...inner]),
+      ...(e.outH ? [{ a: b, b: out(e.outH, b, LOOPM), near: {}, key: e.key, edge: edge(x.fwd) }] : []),
+    ];
+  // 窓の映像は、枠の前で立ち止まって終わる。門の映像は、枠の前に立っている所から始まる(前の最後と、後の最初が、同じ絵になる)
+  e.loop = { tag, track: makeTrack(segs, { ...OPT, pre: gate ? HOLD.begin * WALK : 0, post: e.shape.dead ? HOLD.look * WALK : 0 }) };
   return e.loop.track;
 }
 
@@ -115,6 +126,10 @@ function actorAt(e, now) {
     const x = u - 0.5;
     return { x: c[0] - S2 * x, y: c[1] - S2 * x, z: rootZ(x - X0, true), fx: -S2, fy: -S2, edge: stairEdge(e.stair), d: u, s: x - X0, key: 'goal' };
   } // ゴール:入口から真ん中へ、そのまま階段を上っていく(先で溶ける)
+  if (e.shape.dead) {
+    const d = loopTrack(e).total;
+    return { ...loopTrack(e).at(d), d, track: loopTrack(e), stand: true };
+  } // 行き止まりの窓の人物は、窓の前に立って、外を見ている
   const track = actorTrack(e),
     t = ((now / 1000) * WALK + e.key * 1.7) % (track.time + 0.9);
   if (t > track.time) return null;
@@ -139,7 +154,7 @@ function loopAt(e, now) {
     t = (((now - S.selT0) / 1000) % (track.time / WALK + SNOW)) * WALK;
   if (t > track.time) return { snow: true };
   const d = track.atTime(t);
-  return { ...track.at(d), d, track };
+  return { ...track.at(d), d, track, stand: !track.moving(t) };
 }
 
 // 箱庭にいる人物の一覧。w は主人公の場所(演出で出さない間は null)
@@ -161,7 +176,8 @@ export function peopleOf(now, dt, w) {
     if (!a) continue;
     // 階段の上の人物は、毎コマ姿勢を作る。平らな所では、焼いてある歩きから選ぶ
     let mesh;
-    if (a.s !== undefined || a.track.climb(a.d) > 0)
+    if (a.stand) mesh = S.M.stand = S.M.stand || S.R.mesh(heroBake(goer, heroPose({ phase: 0, amp: 0, t: 1 }), HH));
+    else if (a.s !== undefined || a.track.climb(a.d) > 0)
       mesh = e.goer = S.R.mesh(heroBake(goer, a.track ? trackPose(a.track, a.d, 1) : stairPose(a.s, true, 1), HH), e.goer);
     else mesh = S.M.other[Math.floor(a.track.phase(a.d) * S.M.other.length) % S.M.other.length];
     people.push({

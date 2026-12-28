@@ -1,7 +1,7 @@
 // 映像:箱庭と同じ立体を、監視カメラの場所から撮って、2つの枠に映す(白黒)
 import { perspVP } from '../../bridge/gl.js';
 import { snow } from '../snow.js';
-import { V, TONE, SNOWK, G } from './config.js';
+import { V, TONE, SNOWK, G, LG } from './config.js';
 import { glc, S, size, grain, eyeOf, cvL, cvR, ent, lastEnt } from './state.js';
 
 // 1つのカメラの映像を撮って、枠の画布 cv に置く。空間 e が無ければ空の地、snowy なら砂嵐。マスの外は白へ溶ける。映像は白黒
@@ -21,6 +21,10 @@ function shoot(cv, e, snowy, now, look, scene, people) {
   const eye = eyeOf(e),
     dir = e.cam.info.dir;
   eye[2] += V.video.lift; // カメラのレンズの位置と向きから撮る
+  // 窓と門は、決まった場所から撮る(前後の映像で、枠がぴったり重なるように)
+  const mv = v => [v[0] + e.pos[0] - e.ref[0], v[1] + e.pos[1] - e.ref[1], v[2] - LG],
+    from = e.cam.eye ? mv(e.cam.eye) : eye,
+    to = e.cam.eye ? mv(e.cam.target) : [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]];
   // 映るのは、この空間と、前後の道1マス、そこにいる人物だけ。道にいる人物は、空間の中の高さに合わせて持ち上げる
   const inView = people
     .filter(p => p.key === e.key || (p.near && e.key in p.near))
@@ -34,7 +38,7 @@ function shoot(cv, e, snowy, now, look, scene, people) {
     fa = e.floors.map(f => f.a),
     fb = e.floors.map(f => f.b);
   S.R.draw(list, {
-    vp: perspVP(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], e.cam.fov, 1, 0.1, 60, true),
+    vp: perspVP(from, to, e.cam.fov, 1, 0.1, 60, true),
     viewport: [0, 0, cv.width, cv.height],
     clear: [1, 1, 1, 1],
     clip: [x + Math.min(...fa), x + Math.max(...fa) + 1, y + Math.min(...fb), y + Math.max(...fb) + 1],
@@ -71,7 +75,7 @@ export function drawVideos(now, w, look, scene, people) {
     // 通しで歩く人物を、その場所のカメラが映す。通り過ぎたカメラは、上へ飛んでいく
     const here = w.key != null && ent(w.key);
     if (here && here !== S.follow) {
-      if (S.follow) S.follow.flyT = now;
+      if (S.follow && S.st.over[S.follow.key] !== here.key) S.follow.flyT = now; // 同じ枠で切り替わるときは、同じ1台のカメラなので、飛んでいかない
       S.follow = here;
     }
     video(cvL, S.follow || last);
