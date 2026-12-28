@@ -149,6 +149,21 @@ export function createBuild(R) {
     }
     return R.mesh(new Float32Array(o), old);
   };
+  const tableMesh = ([cx, cy]) => {
+    const o = [],
+      N = 64,
+      TOP = -0.42,
+      LOW = -0.62,
+      rgbs = Object.fromEntries(Object.entries({ top: '#fff8e2', rim: '#ffd35c', side: '#f0b323', dark: '#b97f00' }).map(([k, v]) => [k, rgb(v)])),
+      at = (i, r, z) => [cx + Math.cos((i / N) * Math.PI * 2) * r, cy + Math.sin((i / N) * Math.PI * 2) * r, z],
+      quad = (a, b, c, d, col) => [a, b, c, a, c, d].forEach(p => o.push(...p, 0, 0, 1, ...col, 0, 0, 5));
+    for (let i = 0; i < N; i++) {
+      quad(at(i, 0, TOP), at(i, 1.5, TOP), at(i + 1, 1.5, TOP), at(i + 1, 0, TOP), rgbs.top);
+      quad(at(i, 1.5, TOP), at(i, 1.72, TOP), at(i + 1, 1.72, TOP), at(i + 1, 1.5, TOP), rgbs.rim);
+      quad(at(i, 1.72, TOP), at(i + 1, 1.72, TOP), at(i + 1, 1.72, LOW), at(i, 1.72, LOW), i % 8 ? rgbs.side : rgbs.dark); // 縁の目盛り
+    }
+    return o;
+  };
   const DOCK = ['#e0412f', '#b52f20', '#8f2418'];
 
   const P = {
@@ -165,6 +180,12 @@ export function createBuild(R) {
       { items: solid('head' + side, () => [box('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, -0.3, TOWER)]).slice(1, 2), l: [-1, 0] },
     ],
     beams,
+    // 回り舞台:撮れる場所の下の、丸い台。押すと回せることを、物の形で示す
+    turntable: side => {
+      const key = 'table' + side;
+      if (!cache.has(key)) cache.set(key, R.mesh(new Float32Array(tableMesh([0, side === 'L' ? 1 : 0]))));
+      return [{ mesh: cache.get(key) }];
+    },
     grid: R.mesh(gridPlane(0.004, [-6, 6, -6, 6])),
     // 道1マス(-x へ歩く向き)。n は、アーチの継ぎ目を続けるための番号
     road: n => solid('road' + (n & 1), () => roadItems([[n & 1, 0]], { axis: 'x' }), [n & 1, 0]),

@@ -51,7 +51,7 @@ const B = createBuild(R),
 document.documentElement.style.setProperty('--paper', toneCss(V.bg));
 
 // ---- 書き換わる値 ----
-const S = { rate: 1, time: 0, mode: 'fx', mark: 1 };
+const S = { rate: 1, time: 0, mode: 'fx', mark: 'E' };
 let stage, no, board, tweens = [];
 const ended = () => new Promise(() => {}); // やり直したとき、前の流れを止める(戻らない約束)
 function tween(sec, f, e = ease) {
@@ -100,7 +100,7 @@ function boardItems() {
   return items;
 }
 // カメラが撮る所(2マスと塔)
-const coreItems = (s, q) => [...B.pose(P.road(0), [0, 0], q), ...B.pose(P.stair(), [-1, 0], q), ...B.pose(P.tower(s.side), [-1, 0], q)];
+const coreItems = (s, q) => [...(S.mark === 'E' && !S.film ? B.pose(P.turntable(s.side), [0, 0], q) : []), ...B.pose(P.road(0), [0, 0], q), ...B.pose(P.stair(), [-1, 0], q), ...B.pose(P.tower(s.side), [-1, 0], q)];
 // そこから先へ延びる道と階段。back・up は長さ(小数でよい)。pale の薄さから始まり、端へ向かって消える
 function extItems(q, { back, up, grey = 0, pale = 0 }) {
   const list = [],
@@ -224,7 +224,7 @@ function drawWhole() {
     lastView = shot(w.solid, w.people, S.view, { grid: 1 });
     return blit(g);
   }
-  const key = [no, W, H, dpr, S.st.used, S.placed.length, T.reach, T.pale, T.grid].join(),
+  const key = [no, W, H, dpr, S.st.used, S.placed.length, T.reach, T.pale, T.grid, S.mark].join(),
     w = wholeItems();
   if (key !== stillKey) {
     lastView = shot(w.solid, [], S.view, { grid: 1, key });
@@ -267,7 +267,7 @@ function drawWhole() {
 }
 // 回して置いた部品の、原点のマスの真ん中が来る場所
 const toCenter = it => [it.off[0] + 0.5 * it.rot[0] - 0.5 * it.rot[1], it.off[1] + 0.5 * it.rot[1] + 0.5 * it.rot[0], it.off[2]];
-// ---- 撮れる場所の見せ方。1 縁取り(形のまわりを太い線で囲む) / 2 ピント枠(カメラの画面の四隅の印を、空間に立てる。回す画面に出る、撮る範囲の枠と同じ形) ----
+// ---- 撮れる場所の見せ方(相談中)。A 縁取り/B ピント枠/C 照明(セットに灯りが当たる)/D 床の色(ドローンと同じ黄色)/E 回り舞台(押すと回せる台に載っている) ----
 let layers = [],
   layerKey = null;
 function highlights() {
@@ -275,13 +275,72 @@ function highlights() {
     key = [no, W, H, dpr, S.mark, T.guide, S.st.used].join();
   if (key !== layerKey) {
     layerKey = key;
-    layers = idle().map(s => ({ on: !!T.guide && s.id === hint, cv: S.mark === 1 ? outline(s, T.guide && s.id === hint) : corners(s, T.guide && s.id === hint) }));
+    const draw = { A: outline, B: corners, D: floors }[S.mark];
+    layers = draw ? idle().map(s => ({ on: !!T.guide && s.id === hint, cv: draw(s, T.guide && s.id === hint) })) : S.mark === 'C' ? [{ flat: true, cv: lights() }] : [];
   }
   for (const l of layers) {
-    g.globalAlpha = l.on ? 0.6 + 0.4 * Math.sin(S.time * 4) ** 2 : 0.9;
+    g.globalAlpha = l.flat ? 1 : l.on ? 0.6 + 0.4 * Math.sin(S.time * 4) ** 2 : 0.9;
+    g.globalCompositeOperation = S.mark === 'D' ? 'multiply' : 'source-over';
     g.drawImage(l.cv, 0, 0);
   }
   g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+}
+// 灯り:まわりを少し暗くし、撮れる場所にだけ、上から灯りを当てる
+function lights() {
+  const cv = copy(),
+    c = cv.getContext('2d'),
+    v = viewOf(S.view, W, H);
+  c.scale(dpr, dpr);
+  c.fillStyle = 'rgba(70,72,150,.3)';
+  c.fillRect(0, 0, W, H);
+  for (const s of idle()) {
+    const q = poseOf(s),
+      cy = s.side === 'L' ? 1 : 0,
+      ring = Array.from({ length: 48 }, (_, i) => v.pr(toWorld([Math.cos((i / 24) * Math.PI) * 1.75, cy + Math.sin((i / 24) * Math.PI) * 1.75, 0], q))),
+      top = v.pr(toWorld([0, cy, 6.2], q)),
+      mid = v.pr(toWorld([0, cy, 0], q)),
+      l = ring.reduce((a, b) => (b[0] < a[0] ? b : a)),
+      r = ring.reduce((a, b) => (b[0] > a[0] ? b : a)),
+      cone = () => { c.beginPath(); c.moveTo(top[0] - 5, top[1]); c.lineTo(top[0] + 5, top[1]); c.lineTo(...r); const a = Math.atan2(r[1] - mid[1], r[0] - mid[0]); c.ellipse(mid[0], mid[1], r[0] - mid[0], (Math.max(...ring.map(p => p[1])) - Math.min(...ring.map(p => p[1]))) / 2, 0, a, Math.PI + a); c.lineTo(...l); c.closePath(); };
+    c.globalCompositeOperation = 'destination-out';
+    c.filter = `blur(${3 * dpr}px)`;
+    cone();
+    const cut = c.createLinearGradient(0, top[1], 0, mid[1]);
+    cut.addColorStop(0, 'rgba(0,0,0,.1)');
+    cut.addColorStop(0.55, 'rgba(0,0,0,.95)');
+    c.fillStyle = cut;
+    c.fill();
+    c.globalCompositeOperation = 'source-over';
+    const beam = c.createLinearGradient(0, top[1], 0, mid[1] + 30);
+    beam.addColorStop(0, 'rgba(255,214,96,.8)');
+    beam.addColorStop(1, 'rgba(255,222,120,.2)');
+    c.fillStyle = beam;
+    cone();
+    c.fill();
+    c.filter = 'none';
+  }
+  return cv;
+}
+// 床の色:歩く面だけを、ドローンと同じ黄色に
+function floors(s) {
+  const cv = copy(),
+    c = cv.getContext('2d'),
+    v = viewOf(S.view, W, H),
+    q = poseOf(s);
+  c.scale(dpr, dpr);
+  c.fillStyle = V.cam.color;
+  const top = (x0, x1, z) => { c.beginPath(); [[x0, 0.07], [x1, 0.07], [x1, 0.93], [x0, 0.93]].forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](...v.pr(toWorld([x, y, z], q)))); c.fill(); };
+  top(0, 1, 0);
+  for (let i = 0; i < 8; i++) top(-(i + 1) / 8, -i / 8, (i + 1) / 8);
+  if (s.side === 'L') {
+    // 手前の塔に隠れる所は塗らない
+    const { items, l } = P.plate(s.side)[2];
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'destination-out';
+    c.drawImage(bare(B.pose(items, l, q), copy()), 0, 0);
+  }
+  return cv;
 }
 const bare = (list, cv) => {
   R.draw(list, { vp: viewOf(S.view, W, H).vp, viewport: [0, 0, box.width, box.height], look: { ...look(false), shadow: 0, shadowWalk: 0 }, clear: [0, 0, 0, 0] });
@@ -647,7 +706,9 @@ function video(cv, kind, now) {
   } else {
     const s = spaceOf(kind.space),
       q = { at: [0, 0, 0], ang: 0 };
+    S.film = true; // 映像には、見せ方のための物を映さない
     list = [...coreItems(s, q), ...extItems(q, { back: 5, up: 4 }).map(it => ({ ...it, edge: undefined }))];
+    S.film = false;
     people = walkers(q, { back: 5, up: 4 }, false);
     cam = kind.cam || camOf(s.side, kind.stop);
   }
@@ -833,7 +894,7 @@ function step(dt, now) {
     const s = spaceOf(S.open),
       q = { at: [0, 0, 0], ang: ANG[s.dir] },
       dr = { ...S.dr, p: [S.dr.p[0] - s.at[0], S.dr.p[1] - s.at[1], S.dr.p[2]] };
-    lastView = shot([...coreItems(s, q), ...extItems(q, S.near)], [...walkers(q, S.near), ...drone(dr), ...frustum(s, q, dr)], S.view, { hex: SMALL.hex, grid: S.grid, key: S.mode === 'turn' && `turn${no}${s.id}` });
+    lastView = shot([...coreItems(s, q), ...extItems(q, S.near)], [...walkers(q, S.near), ...drone(dr), ...frustum(s, q, dr)], S.view, { hex: SMALL.hex, grid: S.grid, key: S.mode === 'turn' && `turn${no}${s.id}${S.mark}` });
     blit(g);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!S.ghost) tags(lastView, s.at);
@@ -935,11 +996,12 @@ $('undo').onclick = back;
 $('again').onclick = () => load(no);
 
 // ---- 調整 ----
-const markAs = n => {
-  S.mark = n;
-  $('mark').firstChild.textContent = 'AB'[n - 1];
-};
-$('mark').onclick = () => markAs(3 - S.mark);
+const MARKS = 'ABCDE',
+  markAs = n => {
+    S.mark = n;
+    $('mark').firstChild.textContent = n;
+  };
+$('mark').onclick = () => markAs(MARKS[(MARKS.indexOf(S.mark) + 1) % MARKS.length]);
 function sheet() {
   $('rows').innerHTML = '';
   for (const [k, [name, , lo, hi, st]] of Object.entries(TUNE)) {
@@ -982,7 +1044,7 @@ addEventListener('resize', resize);
 resize();
 const ask = new URLSearchParams(location.search);
 load(ask.get('stage') || 2);
-markAs(ask.get('mark') === 'B' ? 2 : 1);
+markAs(MARKS.includes(ask.get('mark')) ? ask.get('mark') : 'E');
 // 自動の確かめと、撮影のための入口
 window.__angle = {
   S,
