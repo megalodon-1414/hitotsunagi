@@ -36,13 +36,13 @@ svg{display:block}
 .cam+.cam{border-color:var(--next)}
 .cam canvas{display:block;width:min(calc((var(--w) - 3*var(--s4) - 8px)/2),21dvh);aspect-ratio:1/1;border-radius:16px}
 .cam::after{content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(43,42,39,.07) 0 1px,transparent 1px 3px),var(--grain);mix-blend-mode:multiply}   /* 走査線と、ざらつき */
-.osd{position:absolute;z-index:1;display:flex;align-items:center;gap:6px;height:20px;padding:0 7px;border-radius:10px;background:rgba(43,42,39,.62);color:#fff;font:600 10.5px/20px var(--mono);letter-spacing:.1em;white-space:nowrap}
-.osd.tl{left:8px;top:8px;padding-left:3px}.osd.br{right:8px;bottom:8px;font-weight:400;letter-spacing:.06em}
-.osd b{display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#fff;color:var(--ink);font-size:10px;letter-spacing:0}
-.cam+.cam .osd b{background:var(--next);color:#fff}
+.tab{position:absolute;z-index:1;height:24px;padding:0 10px;background:var(--ink);color:#fff;font:600 12px/24px var(--mono);letter-spacing:.1em;white-space:nowrap}   /* 帯は、枠にくっつける。外の角は枠の丸みに合わせ、内の角だけ小さく丸める */
+.tab.tl{left:-2px;top:-2px;min-width:16px;text-align:center;border-radius:18px 0 10px 0;padding-left:12px}   /* 左上:タイムラインの上での順番(0 から) */
+.tab.br{right:-2px;bottom:-2px;border-radius:10px 0 18px 0;padding-right:12px}                                  /* 右下:どのカメラか */
+.cam+.cam .tab{background:var(--next)}
 .cam.empty{border-color:var(--line);box-shadow:none;background:#dcd9e2}
 .cam.empty canvas{opacity:0}
-.cam.empty .tl{display:none}
+.cam.empty .tab{background:var(--line)}.cam.empty .br{display:none}
 .cam.empty .ns{display:block}
 .ns{display:none;position:absolute;left:0;right:0;top:50%;margin-top:-10px;text-align:center;font:600 11px/20px var(--mono);letter-spacing:.22em;color:var(--ink2)}
 .cam.dim{opacity:.4}.cam.off{opacity:.25}
@@ -84,7 +84,7 @@ svg{display:block}
 <canvas id="box"></canvas>
 <div id="top"><span id="stage" class="m">Stage 01</span><button id="gear" aria-label="設定"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span></button></div>
 <div id="bottom">
-<div id="cams"><div class="cam"><canvas id="camL"></canvas><span class="osd tl"><b>1</b><span id="idL">CAM 00</span></span><span class="osd br" id="tcL">00:00:00:00</span></div><div class="cam"><canvas id="camR"></canvas><span class="osd tl"><b>2</b><span id="idR">CAM --</span></span><span class="osd br" id="tcR">--:--:--:--</span><span class="ns">NO SIGNAL</span></div></div>
+<div id="cams"><div class="cam"><canvas id="camL"></canvas><span class="tab tl" id="noL">0</span><span class="tab br" id="idL">CAM 00</span></div><div class="cam"><canvas id="camR"></canvas><span class="tab tl" id="noR">1</span><span class="tab br" id="idR">CAM --</span><span class="ns">NO SIGNAL</span></div></div>
 <div id="prog" aria-label="進み具合"></div>
 <div id="ui"><button id="undo" class="btn" aria-label="巻き戻し"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/></svg>UNDO</button><button id="go" class="btn" aria-label="繋げる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><rect x="2.5" y="6" width="8" height="12" rx="1.8"/><rect x="13.5" y="6" width="8" height="12" rx="1.8"/><path d="M8 12h8M14 9.5l2.5 2.5-2.5 2.5"/></svg>JOIN</button></div>
 <div id="done" hidden><b>ひとつなぎ</b><button id="again" class="btn" aria-label="もう一度"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ><path d="M19 5v5h-5"/><path d="M19 10a7.5 7.5 0 1 0 .6 5"/></svg>RETRY</button></div>
@@ -105,12 +105,12 @@ svg{display:block}
   const open = on => { $('sheet').hidden = $('shade').hidden = !on; }; $('gear').onclick = () => open(true); $('close').onclick = $('shade').onclick = () => open(false);
   const p2 = n => String(n).padStart(2, '0'); $('stage').textContent = 'Stage '+p2(new URLSearchParams(location.search).get('stage') || 1);
   // モニターの表示(カメラの番号、時刻)と、進み具合。本体の状態を読むだけで、遊び方は変えない
-  const prog = $('prog'), cam = (k, n) => k === 'goal' ? p2(n+1) : p2(k+1), t0 = performance.now(), tc = () => { const t = (performance.now()-t0)/1000, f = Math.floor(t*12)%12; return '00:'+p2(Math.floor(t/60)%60)+':'+p2(Math.floor(t)%60)+':'+p2(f); }; let lastP = '', fails = 0, n0 = 0;
-  setInterval(() => { const P = window.__play; if (!P || !P.ready) return; const s = P.state(), n = s.order.length, all = s.spaces, done = s.phase === 'done' || s.phase === 'clear', now = tc();
+  const prog = $('prog'), cam = (k, n) => k === 'goal' ? p2(n+1) : p2(k+1), set = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; }; let lastP = '', fails = 0, n0 = 0;
+  setInterval(() => { const P = window.__play; if (!P || !P.ready) return; const s = P.state(), n = s.order.length, all = s.spaces, done = s.phase === 'done' || s.phase === 'clear';
     if (s.fails > fails) { fails = s.fails; if (navigator.vibrate) navigator.vibrate([40, 60, 40]); } if (n > n0 && navigator.vibrate) navigator.vibrate(20); n0 = n;
-    $('idL').textContent = 'CAM '+(n ? cam(s.order[n-1], all) : '00'); $('idR').textContent = 'CAM '+(s.cand != null ? cam(s.cand, all) : '--'); $('tcL').textContent = now; $('tcR').textContent = s.cand != null ? now : '--:--:--:--';
+    set('noL', String(n)); set('noR', String(n+1)); set('idL', 'CAM '+(n ? cam(s.order[n-1], all) : '00')); set('idR', 'CAM '+(s.cand != null ? cam(s.cand, all) : '--'));   // 左上は順番(0 から)、右下はカメラの番号
     const key = n+'/'+all+'/'+done; if (key !== lastP) { lastP = key; let h = '<i class="end on"></i>'; for (let i = 0; i < all; i++) h += `<u class="${i < n ? 'on' : ''}"></u><i class="${i < n ? 'on' : ''}"></i>`; prog.innerHTML = h+`<u class="${done ? 'on' : ''}"></u><i class="end goal ${done ? 'on' : ''}"></i>`; }
-  }, 84); })();
+  }, 120); })();
 </script>
 <script type="module" src="../../src/view/game3d.js"></script>
 </body></html>
