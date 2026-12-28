@@ -18,7 +18,7 @@ const PAGES = [
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
-  { name: 'play3d', file: 'play3d/index.html', play: 'play', seconds: 2 },
+  { name: 'play3d', file: 'play3d/index.html', play: 'play3d', seconds: 2 },
   { name: 'snow', file: 'prototypes/snow/index.html', play: 'none', seconds: 2 },
   { name: 'connect-fx', file: 'prototypes/connect-fx/index.html', play: 'none', seconds: 2 },
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
@@ -68,7 +68,6 @@ const PLAYERS = {
     const state = () => page.evaluate(() => window.__play.state());
     const want = async (what, f) => { const st = await state(); if (!f(st)) await page.evaluate(m => console.error(m), `遊べる版:${what}。今の状態 ${JSON.stringify(st)}`); };
     const tap = async key => { const [x, y] = await page.evaluate(k => window.__play.at(k), key); await page.mouse.click(x, y); };
-    await page.evaluate(() => { const F = window.__fx; if (F && F.t) for (const k in F.t) F.t[k] = .05; });   // 新しい見た目の版:「繋げる」の演出を短くして確かめる
     const settle = () => page.waitForFunction(() => window.__play.state().phase !== 'fx', null, { timeout:20000 });   // 演出が終わるまで待つ(前の見た目の版では、すぐ通る)
     await want('遊べる状態で始まる', st => st.problems.length === 0 && st.phase === 'play' && st.cand === null);
     await shot('start');
@@ -84,6 +83,39 @@ const PLAYERS = {
     await page.click('#go'); await want('ゴールの映像を繋ぐと、通しで歩き始める', st => st.phase === 'clear');
     await page.waitForTimeout(3000); await shot('clear');
     await page.waitForFunction(() => window.__play.state().phase === 'done', null, { timeout: 60000 });
+  },
+  // 遊べる版(新しい見た目):上と同じ流れを、演出の終わりまで通す。演出の段、クリアで映るカメラの順、もう一度、も確かめる
+  play3d: async (page, seconds, shot) => {
+    await page.waitForFunction(() => window.__play && window.__play.ready);
+    const state = () => page.evaluate(() => window.__play.state());
+    const ng = m => page.evaluate(t => console.error('遊べる版(新しい見た目):' + t), m);
+    const want = async (what, f) => { const st = await state(); if (!f(st)) await ng(`${what}。今の状態 ${JSON.stringify(st)}`); };
+    const tap = async key => { const [x, y] = await page.evaluate(k => window.__play.at(k), key); await page.mouse.click(x, y); };
+    const settle = () => page.waitForFunction(() => window.__play.state().phase === 'play', null, { timeout: 60000 });
+    const text = id => page.textContent('#' + id);
+    // 演出の段と、左の枠に映るカメラを、変わるたびに書き留める
+    await page.evaluate(() => { const S = window.__seen = { fx: [], view: [] }, put = (a, v) => { if (a[a.length - 1] !== v) a.push(v); }; const f = () => { put(S.fx, window.__play.fx()); put(S.view, window.__play.view()); requestAnimationFrame(f); }; f(); });
+    await want('遊べる状態で始まる', st => st.problems.length === 0 && st.phase === 'play' && st.cand === null);
+    await shot('start');
+    await tap(1); await want('空間を押すと、右の枠の候補になる', st => st.cand === 1);
+    await page.click('#go'); await want('向きの合わない映像は繋がらない', st => st.fails > 0 && st.order.length === 0); await settle();
+    await tap(0); await page.click('#go'); await want('繋がる映像では、演出が始まる', st => st.phase === 'fx');
+    await page.waitForTimeout(3500); await shot('fx'); await settle(); await want('1つ目が繋がる', st => st.order.join() === '0' && st.cand === null);
+    const fx = await page.evaluate(() => window.__seen.fx.filter(v => v >= 0)); if (fx[fx.length - 1] !== 8 || fx.some((v, i) => i && v < fx[i - 1])) await ng(`演出の段が、順に最後まで進んでいない ${fx}`);
+    await shot('one');
+    // 設定:演出を短くする
+    await page.click('#gear'); await page.click('label:has(#short)'); await page.click('#close');
+    await page.click('#undo'); await want('巻き戻せる', st => st.order.length === 0); await page.waitForTimeout(700);
+    await tap(0); await page.click('#go'); await settle(); await tap(1); await page.click('#go'); await settle();
+    await want('ゴールに届くと、右の枠がゴールの映像になる', st => st.order.join() === '0,1' && st.goal && st.cand === 'goal');
+    await page.waitForTimeout(500); if (await text('noL') !== '2' || await text('noR') !== '3') await ng(`モニターの順番の数字がおかしい ${await text('noL')},${await text('noR')}`);
+    await shot('goal');
+    await page.evaluate(() => { window.__seen.view.length = 0; });
+    await page.click('#go'); await want('ゴールの映像を繋ぐと、通しで歩き始める', st => st.phase === 'clear');
+    await page.waitForTimeout(3000); await shot('clear');
+    await page.waitForFunction(() => window.__play.state().phase === 'done', null, { timeout: 90000 });
+    const seen = await page.evaluate(() => window.__seen.view.join()); if (!seen.endsWith('start,0,1,goal')) await ng(`クリアで、カメラが順に映っていない ${seen}`);
+    await shot('done'); await page.click('#again'); await want('もう一度で、始めに戻る', st => st.phase === 'play' && st.order.length === 0);
   },
   // ステージのスケッチ:カメラ空間を2つ塗り、実線と波線を引く
   sketch: async (page, seconds, shot) => {
@@ -144,7 +176,9 @@ const server = await startServer('.');
 const report = [];
 let failed = false;
 
-for (const p of PAGES) {
+// ONLY=名前,名前 で、一部のページだけを確かめられる(直している間の確かめ用。完成の前は全部)
+const only = (process.env.ONLY || '').split(',').filter(Boolean);
+for (const p of PAGES.filter(p => !only.length || only.includes(p.name))) {
   const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 2, hasTouch: true });
   const page = await ctx.newPage();
   const errors = [];
