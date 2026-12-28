@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>画角を探す試作</title>
+<style>
+/* 画面の形は、遊べる版(play3d/)に合わせてある */
+@font-face{font-family:"Plex Mono";font-weight:600;src:url(../../play3d/fonts/ibm-plex-mono-latin-600-normal.woff2) format("woff2")}
+:root{--ink:#2b2a27;--ink2:#5c584f;--paper:#e2e5ff;--line:#8a857a;--next:#c2371f;--shade:rgba(224,65,47,.62);--mono:"Plex Mono",ui-monospace,Menlo,monospace}
+html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:14px/1.45 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+main{position:relative;display:flex;flex-direction:column;max-width:480px;height:100dvh;margin:0 auto;overflow:hidden;--w:min(100vw,480px)}
+#box{flex:1;min-height:0;width:100%;touch-action:none}
+button{font:inherit;color:inherit;touch-action:manipulation;appearance:none;-webkit-appearance:none;background:none;border:0;padding:0}
+svg{display:block}[hidden]{display:none!important}
+#top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:calc(8px + env(safe-area-inset-top)) 12px 0 16px;pointer-events:none}
+#stage{font:600 12px var(--mono);letter-spacing:.12em;color:var(--ink2)}
+#gear{pointer-events:auto;width:48px;height:48px;display:grid;place-items:center}
+#gear span{width:36px;height:36px;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:50%}
+#gear svg{width:18px;height:18px}
+#hintTurn{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:150px;pointer-events:none;animation:sway 1.6s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:translateX(-58%)}50%{transform:translateX(-42%)}}
+#view{position:relative;flex:1;min-height:0;display:flex}
+#bottom{padding:0 16px calc(16px + env(safe-area-inset-bottom))}
+#cams{display:flex;justify-content:center;gap:16px}
+.cam{position:relative;line-height:0;border:2px solid var(--ink);border-radius:18px;background:#fff;box-shadow:3px 3px 0 var(--shade)}
+.cam+.cam{border-color:var(--next)}
+.cam canvas{display:block;width:min(calc((var(--w) - 56px)/2),21dvh);aspect-ratio:1/1;border-radius:16px}
+.cam::after{content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(43,42,39,.07) 0 1px,transparent 1px 3px)}
+.cam b{position:absolute;z-index:1;left:-2px;top:-2px;height:24px;padding:0 10px 0 12px;background:var(--ink);color:#fff;font:600 12px/24px var(--mono);border-radius:18px 0 10px 0}
+.cam+.cam b{background:var(--next)}
+.cam.empty{border-color:var(--line);box-shadow:none}.cam.empty b{background:var(--line)}
+.cam i{display:none;position:absolute;z-index:1;inset:0;place-items:center;font:600 64px/1 var(--mono);color:var(--next);text-shadow:0 0 6px #fff,0 0 6px #fff}
+.clash i{display:grid}.clash .cam{animation:shake .14s linear 3}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.hit{animation:hit .32s cubic-bezier(.2,1.6,.4,1)}
+@keyframes hit{0%{transform:scale(1)}35%{transform:scale(1.06);box-shadow:0 0 0 6px rgba(224,65,47,.35)}100%{transform:scale(1)}}
+#ui,#done{display:flex;align-items:center;gap:12px;margin-top:16px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;height:56px;border:2px solid var(--ink);border-radius:28px;font:600 11px/1 var(--mono);letter-spacing:.16em;box-shadow:3px 3px 0 var(--shade)}
+.btn svg{width:24px;height:24px}.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--shade)}
+.btn:disabled{opacity:.32;box-shadow:none}
+#undo{flex:0 0 96px}#go{flex:1;background:var(--ink);color:#fff}
+#done b{flex:1;font-size:20px;letter-spacing:.24em}#again{flex:0 0 132px;background:var(--next);border-color:var(--next);color:#fff}
+#msg{position:absolute;left:16px;right:16px;top:72px;padding:12px 16px;border:2px solid var(--ink);border-radius:14px;background:#fff}
+#shade{z-index:5;position:absolute;inset:0;background:rgba(43,42,39,.12)}
+#sheet{z-index:6;position:absolute;left:8px;right:8px;bottom:8px;max-height:62dvh;overflow:auto;padding:12px 16px 16px;background:#f6f6ff;border:2px solid var(--ink);border-radius:24px}
+.row{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:6px 0;font-size:13px}.row input{grid-column:1/3;width:100%;height:28px;margin:0;accent-color:var(--next)}
+.row output{font:600 12px var(--mono)}
+.foot{display:flex;gap:8px;align-items:center;margin-top:8px}.foot button{flex:1;min-height:44px;border:1.5px solid var(--ink);border-radius:22px;font-size:13px}.foot .on{background:var(--ink);color:#fff}
+#pick{display:contents}#fps{font:600 11px var(--mono);color:var(--ink2)}
+@media (prefers-reduced-motion:reduce){.hit,.clash .cam,#hintTurn{animation:none}}
+</style></head><body><main>
+<div id="view"><canvas id="box"></canvas>
+<svg id="hintTurn" hidden viewBox="0 0 150 36" fill="none" stroke="#e0412f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14Q75 38 138 14"/><path d="M14 25 10 13 23 10M136 25l4-12-13-3"/></svg></div>
+<div id="top"><span id="stage"></span><button id="gear" aria-label="調整"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span></button></div>
+<div id="bottom">
+<div id="cams"><div class="cam" id="wrapL"><canvas id="camL"></canvas><b>1</b><i id="dirL"></i></div><div class="cam empty" id="wrapR"><canvas id="camR"></canvas><b>2</b><i id="dirR"></i></div></div>
+<div id="ui"><button id="undo" class="btn" aria-label="戻る" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/></svg>BACK</button><button id="go" class="btn" aria-label="繋げる" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="8" height="12" rx="1.8"/><rect x="13.5" y="6" width="8" height="12" rx="1.8"/><path d="M8 12h8M14 9.5l2.5 2.5-2.5 2.5"/></svg>JOIN</button></div>
+<div id="done" hidden><b>ひとつなぎ</b><button id="again" class="btn">RETRY</button></div>
+</div>
+<div id="msg" hidden>この端末では、3Dの表示(WebGL2)が使えません。</div>
+<div id="shade" hidden></div>
+<div id="sheet" hidden><div id="rows"></div><div class="foot"><div id="pick"></div></div><div class="foot"><button id="init">初めの値に戻す</button><button id="close">閉じる</button><span id="fps"></span></div></div>
+</main><script type="module" src="game.js"></script></body></html>
