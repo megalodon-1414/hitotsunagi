@@ -1,11 +1,12 @@
-// 画角を探す試作の流れ:全体の画面 → 空間を押す → ほかが白く消えて近づく → 回して画角を探す → 繋ぐ → 届く/崩れて戻る
+// 画角を探す試作の流れ:全体の画面 → 空間を押す(ドローンが飛んでいく) → ほかが白く消えて近づく → 回して画角を探す → 繋ぐ
+//   → 受け皿に届く/箱庭の壁に当たる・向き合ってぶつかる(道ごと崩れ、主人公も落ちて、次の主人公がスタートから来る)
 import { createRenderer } from '../../src/bridge/gl.js';
 import { rawTex } from '../../src/bridge/texture.js';
 import { snow } from '../../src/view/snow.js';
 import { V, S2, toneCss } from '../../src/view/play3d/config.js';
 import { STAGES } from './stages.js';
-import { begin, connect, idleExtent, formOf, targets } from './rules.js';
-import { createBuild, viewOf, perspective, look, camOf, angleOf, ANG, toWorld, edgeWorld, along, lengthOf, pathPoints, cellDirs, linksOf, routePoints } from './build.js';
+import { HEAD, begin, connect, idleExtent, targets } from './rules.js';
+import { createBuild, viewOf, perspective, look, camOf, camAt, angleOf, ANG, toWorld, fadeEdge, along, lengthOf, pathPoints, cellDirs, linksOf, routePoints } from './build.js';
 import { T, TUNE, save, reset } from './tune.js';
 
 const $ = id => document.getElementById(id),
@@ -20,8 +21,11 @@ const D = Math.PI / 180,
   PACE = 1.1, // 歩く速さ(マス/秒)
   HOME = 15, // 全体の画面の向きでの、ドローンの方角(度)。カメラより少し右
   SMALL = { back: 3, up: 3, hex: 4.2 }, // 回す画面の、小さな箱庭の大きさ
+  FAR = 3.6, // 回す画面での、見る点からドローンまでの距離(マス)
   NEXT = '#e0412f',
-  INK = '#2b2a27';
+  INK = '#2b2a27',
+  WHITE = '#ffffff',
+  BIG = 1.32; // 選んだときの、右の枠の大きさ(index.html の .pick と同じ値)
 const lerp = (a, b, k) => a + (b - a) * k,
   mix = (a, b, k) => a.map((v, i) => lerp(v, b[i], k)),
   clamp = v => Math.max(0, Math.min(1, v)),
@@ -46,7 +50,7 @@ const B = createBuild(R),
 document.documentElement.style.setProperty('--paper', toneCss(V.bg));
 
 // ---- 書き換わる値 ----
-const S = { rate: 1, time: 0, mode: 'fx', gen: 0 };
+const S = { rate: 1, time: 0, mode: 'fx', mark: 1 };
 let stage, no, board, tweens = [];
 const ended = () => new Promise(() => {}); // やり直したとき、前の流れを止める(戻らない約束)
 function tween(sec, f, e = ease) {
@@ -62,80 +66,91 @@ function load(n) {
   stage = STAGES[no];
   tweens = [];
   board = boardItems();
-  Object.assign(S, { st: begin(stage), placed: [], moving: null, open: null, stop: null, ghost: null, mode: 'whole', done: false, left: 'start', last: null, clash: false, ext: {}, history: [] });
+  Object.assign(S, { st: begin(stage), placed: [], moving: null, rise: null, open: null, focus: false, stop: null, ghost: null, mode: 'whole', left: 'start', last: null, ext: {}, history: [], extra: null, wall: null, spark: null });
   S.view = wholeView();
   measure();
-  const pts = [[stage.start.end[0] + 0.5, stage.start.end[1] + 0.5, 0], ...pathPoints(stage.start)];
-  S.hero = { p: pts[0], dir: [0, -1], dist: 0 };
+  S.path = [[stage.start.end[0] + 0.5, stage.start.end[1] + 0.5, 0], ...pathPoints(stage.start)]; // 主人公が、スタートから今の場所まで歩く道筋
+  S.hero = { p: S.path[0], dir: [0, -1], dist: 0 };
+  S.dr = roadPose('start');
   $('stage').textContent = 'TEST ' + stage.name;
   panel();
-  walkHero(pts, 1.6);
+  S.home = walkHero(S.path, 1.6);
 }
 // 待っている空間の、道と階段の長さ
 function measure() {
   const keys = new Set(S.placed.flatMap(p => p.r.keys));
   for (const s of idle()) {
     const e = idleExtent(stage, s, S.st.used, keys);
-    S.ext[s.id] = { back: Math.min(e.back, T.reach), up: Math.min(e.up, T.reach) }; // 箱庭の端まで続くが、手前で薄れて見えなくなる
+    S.ext[s.id] = { back: Math.min(e.back, T.reach), up: Math.min(e.up, T.reach) }; // まだ先へ続くが、薄れて見えなくなる
   }
 }
 
 // ---- 箱庭の部品 ----
 function boardItems() {
   const items = [],
-    road = r => cellDirs(r).forEach((d, i) => { const l = linksOf(d), c = r.cells[i]; items.push(...B.pose(P.cell(l, c), [0, 0, 0], { at: [c[0], c[1], r.z], ang: 0 })); });
+    road = (r, float) => cellDirs(r).forEach((d, i) => { const l = linksOf(d), c = r.cells[i]; items.push(...B.pose(P.cell(l, c, float), [0, 0, 0], { at: [c[0], c[1], r.z], ang: 0 })); });
   road(stage.start);
-  targets(stage).forEach(road);
+  for (const t of targets(stage)) {
+    road(t, t.z > 0); // 高い道は浮かせる。下を、低い道が通れる
+    items.push(...B.pose(P.dock(), [0, 0], { at: [...t.cells[0], t.z], ang: ANG[t.in] }));
+  }
   items.push(...P.end(false, ...stage.start.end, stage.start.z), ...P.end(true, ...stage.goal.end, stage.goal.z));
   return items;
 }
-// 1つの空間。q 置き方、back・up 道と階段の長さ(端へ向かって薄れる。小数でよい)、grey 延長の彩度を落とす
-function spaceItems(s, q, { back, up, grey = 0, form = 'up' }) {
-  const list = [...B.pose(P.road(0), [0, 0], q), ...B.pose(form === 'up' ? P.stair() : P.road(1), [-1, 0], q), ...B.pose(P.tower(s.side), [-1, 0], q)],
-    fade = up > 1.02 || form !== 'up';
-  const eb = edgeWorld([1.1, 0.5, 1 / Math.max(0.2, back - 0.1), 0], q),
-    eu = edgeWorld([-1.1, 0.5, -1 / Math.max(0.2, up - 1.1), 0], q);
+// カメラが撮る所(2マスと塔)
+const coreItems = (s, q) => [...B.pose(P.road(0), [0, 0], q), ...B.pose(P.stair(), [-1, 0], q), ...B.pose(P.tower(s.side), [-1, 0], q)];
+// そこから先へ延びる道と階段。back・up は長さ(小数でよい)。pale の薄さから始まり、端へ向かって消える
+function extItems(q, { back, up, grey = 0, pale = 0 }) {
+  const list = [],
+    eb = fadeEdge([1, 0.5], 1, back, pale, q),
+    eu = fadeEdge([-1, 0.5], -1, up - 1, pale, q);
   for (let i = 1; i < back + 0.99; i++) list.push(...B.pose(P.road(i), [i, 0], q, { edge: eb, grey }));
-  if (form === 'up' && fade) for (let i = 1; i < up; i++) list.push(...B.pose(P.stair(), [-1 - i, 0, i], q, { edge: eu, grey }));
+  if (up > 1.02) for (let i = 1; i < up; i++) list.push(...B.pose(P.stair(), [-1 - i, 0, i], q, { edge: eu, grey }));
   return list;
 }
 // 空間を行き来する人。見えない所から入り、見えない所へ出ていく。間隔は GAP
-function walkers(s, q, { back, up }, who, fade = true) {
+function walkers(q, { back, up, pale = 0 }, fade = true) {
   const len = back + 1 + up,
     n = Math.ceil(len / GAP) + 1,
     s0 = (S.time * PACE) % GAP,
-    list = [];
-  const eb = fade && edgeWorld([1.1, 0.5, 1 / Math.max(0.2, back - 0.1), 0], q),
-    eu = fade && edgeWorld([-1.1, 0.5, -1 / Math.max(0.2, up - 1.1), 0], q),
+    list = [],
+    eb = fade && fadeEdge([1, 0.5], 1, back, pale, q),
+    eu = fade && fadeEdge([-1, 0.5], -1, up - 1, pale, q),
     dir = [-Math.cos(q.ang * D), -Math.sin(q.ang * D)];
   for (let i = 0; i < n; i++) {
     const d = s0 + i * GAP;
     if (d > len - 0.15 || d < 0.15) continue;
     const x = back + 1 - d;
-    list.push(B.person(who, toWorld([x, 0.5, Math.max(0, -x)], q), dir, d, fade ? (x > 0 ? eb : eu) : undefined));
+    list.push(B.person('other', toWorld([x, 0.5, Math.max(0, -x)], q), dir, d, fade ? (x > 1 ? eb : x < -1 ? eu : undefined) : undefined));
   }
   return list;
 }
-// 繋いで置いた空間と、伸びた道。cell(i) は、i 番目のマスの上下のずれ(null なら描かない)。0 は入口のマス
-function placedItems(p) {
-  const q = { at: p.at, ang: p.ang },
-    list = [];
-  const put = (items, l, dz) => { if (dz != null) list.push(...B.pose(items, [l[0], l[1], (l[2] || 0) + dz], q)); };
-  put(P.road(0), [0, 0], p.dz[0]);
-  put(P.tower(p.space.side), [-1, 0], p.dz[0]);
-  p.r.route.forEach((c, i) => put(c.up ? P.stair() : P.road(i + 1), [-1 - i, 0, c.up ? i : 0], p.dz[i + 1]));
-  if (p.ghostStair != null) put(P.stair(), [-1, 0], p.ghostStair);
-  return list;
-}
-// ドローン。中心から方角 a(度)、半径 r、高さ z
-function drone(c, a, r, z) {
+// 動かしている・繋いで置いた空間。parts は [{ items 部品, l 空間の中のマス, dz 上下のずれ(null なら描かない)}]
+const placedItems = m => m.parts.flatMap(o => (o.dz == null ? [] : B.pose(o.items, [o.l[0], o.l[1], (o.l[2] || 0) + o.dz], m)));
+// ドローンは1台。今いる場所 S.dr は { p, a 見る点から見た方角(度) }
+function drone({ p, a }) {
   const d = P.drone(),
-    [x, y] = [Math.cos(a * D), Math.sin(a * D)],
-    p = [c[0] + x * r, c[1] + y * r, z + Math.sin(S.time * 2 + c[0]) * 0.04],
+    z = p[2] + Math.sin(S.time * 2) * 0.04,
     w = S.time * 24;
-  return [{ mesh: d.body, off: p, rot: [x, y], texO: [0, 0, 0] }, { mesh: d.prop, part: true, off: [p[0], p[1], p[2] + d.hub[2]], rot: [Math.cos(w), Math.sin(w)], texO: [0, 0, 0] }];
+  return [{ mesh: d.body, off: [p[0], p[1], z], rot: [Math.cos(a * D), Math.sin(a * D)], texO: [0, 0, 0] }, { mesh: d.prop, part: true, off: [p[0], p[1], z + d.hub[2]], rot: [Math.cos(w), Math.sin(w)], texO: [0, 0, 0] }];
 }
+const mixPose = (a, b, k) => ({ p: mix(a.p, b.p, k), a: a.a + wrap(b.a - a.a) * k });
+// 主人公のいる道を撮る所/空間のそば/回す画面で、画角 d から撮る所
+function roadPose(id) {
+  const { eye, target } = roadOf(id).cam;
+  return { p: mix(target, eye, 0.45), a: Math.atan2(eye[1] - target[1], eye[0] - target[0]) / D };
+}
+const sidePose = at => ({ p: [at[0] + 0.5 + Math.cos(HOME * D) * 1.2, at[1] + 0.5 + Math.sin(HOME * D) * 1.2, (at[2] || 0) + 1.3], a: HOME });
+const camNow = s => (S.stop && S.mode === 'turn' ? camOf(s.side, S.stop) : camAt(s.side, S.stops, S.d, ANG[s.dir]));
+function shootPose(s) {
+  const c = camNow(s),
+    v = c.eye.map((e, i) => e - c.target[i]),
+    l = Math.hypot(...v);
+  return { p: toWorld(c.target.map((t, i) => t + (v[i] / l) * FAR), poseOf(s)), a: S.d };
+}
+const flyTo = (to, sec = T.zoom) => { const from = S.dr; return tween(sec, k => { S.dr = mixPose(from, to, k); S.dr.p[2] += Math.sin(k * Math.PI) * 0.5; }); };
 const poseOf = s => ({ at: [...s.at, 0], ang: ANG[s.dir] });
+const extOf = s => ({ ...S.ext[s.id], grey: 0.5, pale: T.pale });
 function wholeItems(except) {
   const solid = [...board],
     people = [];
@@ -143,24 +158,26 @@ function wholeItems(except) {
   for (const s of idle()) {
     if (s.id === except || (S.moving && S.moving.space.id === s.id)) continue;
     const q = poseOf(s);
-    solid.push(...spaceItems(s, q, { ...S.ext[s.id], grey: 0.85 }));
-    people.push(...walkers(s, q, S.ext[s.id], 'other'), ...drone([s.at[0] + 0.5, s.at[1] + 0.5], HOME, 1.15, 1.25));
+    if (S.rise && S.rise.id === s.id) q.at[2] = S.rise.z;
+    solid.push(...coreItems(s, q), ...extItems(q, extOf(s)));
+    people.push(...walkers(q, extOf(s)));
   }
-  if (S.moving) solid.push(...placedItems(S.moving), ...(S.moving.idle > 0 ? idleParts(S.moving) : []));
-  const h = S.hero;
-  people.push(B.person('hero', h.p, h.dir, h.walking ? h.dist : null, h.edge));
+  const m = S.moving;
+  if (m) solid.push(...placedItems(m));
+  if (m && m.idle > 0) {
+    const e = extOf(m.space);
+    solid.push(...extItems(m, { ...e, back: e.back * m.idle, up: Math.max(1, e.up * m.idle) }));
+  }
+  for (const h of [S.hero, S.extra]) if (h && !h.gone) people.push(B.person(h.who || 'hero', h.p, h.dir, h.walking ? h.dist : null, h.edge));
+  if (!except) people.push(...drone(S.dr));
   return { solid, people };
-}
-// 動き出す・戻る途中の空間の、延長の道と階段
-function idleParts(m) {
-  const e = S.ext[m.space.id];
-  return e ? spaceItems(m.space, { at: m.at, ang: m.ang }, { back: e.back * m.idle, up: Math.max(1, e.up * m.idle), grey: 0.85 }) : [];
 }
 
 // ---- 画面の大きさと、箱庭のカメラ ----
 let W = 0,
   H = 0,
   dpr = 1,
+  vidPx = 400,
   quality = 2; // 画面の細かさの上限。遅い端末では、自動で下げる
 function resize() {
   dpr = Math.min(quality, devicePixelRatio || 1);
@@ -168,12 +185,13 @@ function resize() {
   H = box.clientHeight;
   box.width = Math.round(W * dpr);
   box.height = Math.round(H * dpr);
-  glc.width = Math.max(box.width, 400);
-  glc.height = Math.max(box.height, 400);
+  vidPx = Math.round(Math.min((Math.min(innerWidth, 480) - 56) / 2, innerHeight * 0.21) * BIG * dpr); // 映像の細かさ。枠の大きさが変わっても、いちばん大きいときに合わせておく
+  glc.width = Math.max(box.width, vidPx);
+  glc.height = Math.max(box.height, vidPx);
   if (stage && !S.open) S.view = wholeView();
 }
-const wholeView = () => ({ az: 0, c: [0.1, 0.1, 0.35], sc: Math.min(W * 0.079, H * 0.058) }),
-  smallView = az => ({ az, c: [0.5, 0.5, 0.75], sc: Math.min(W * 0.105, H * 0.085) });
+const wholeView = () => ({ az: 0, c: [0, 0.2, 0.35], sc: Math.min(W * 0.075, H * 0.058) }),
+  smallView = az => ({ az, c: [0.5, 0.5, 0.3], sc: Math.min(W * 0.098, H * 0.08) });
 
 // 影の地図は、部品が変わったときだけ作り直す(key が前と同じなら、そのまま使う)
 let shadowKey = null;
@@ -187,19 +205,19 @@ function shot(list, people, view, opt = {}) {
     lk = look(false, opt.hex || 6),
     port = [0, 0, box.width, box.height];
   shadow(list, opt.key);
-  R.draw([...list, ...people, ...(opt.grid ? [{ mesh: P.grid, off: [0, 0, 0], blend: true, alpha: 0.35 * opt.grid }] : [])], { vp: v.vp, viewport: port, look: lk, clear: [0, 0, 0, 0] });
+  R.draw([...list, ...people, ...(opt.grid && T.grid ? [{ mesh: P.grid, off: [0, 0, 0], blend: true, alpha: 0.35 * opt.grid * T.grid }] : [])], { vp: v.vp, viewport: port, look: lk, clear: [0, 0, 0, 0] });
   return v;
 }
 // 全体の画面の、動かない物は1枚の絵にしておき、人物とドローンのまわりだけを毎コマ描き直す
 const still = document.createElement('canvas');
 let stillKey = null;
 function drawWhole() {
-  if (S.moving) {
+  if (S.moving || S.rise) {
     const w = wholeItems();
     lastView = shot(w.solid, w.people, S.view, { grid: 1 });
     return blit(g);
   }
-  const key = [no, W, H, dpr, S.st.used, S.placed.length, T.reach].join(),
+  const key = [no, W, H, dpr, S.st.used, S.placed.length, T.reach, T.pale, T.grid].join(),
     w = wholeItems();
   if (key !== stillKey) {
     lastView = shot(w.solid, [], S.view, { grid: 1, key });
@@ -212,7 +230,7 @@ function drawWhole() {
   g.drawImage(still, 0, 0);
   const lk = look(false),
     sc = S.view.sc,
-    grid = { mesh: P.grid, off: [0, 0, 0], blend: true, alpha: 0.35 };
+    grid = T.grid ? [{ mesh: P.grid, off: [0, 0, 0], blend: true, alpha: 0.35 }] : [];
   for (const m of w.people) {
     if (m.part) continue; // 羽根は、本体と一緒に描かれる
     const [cx, cy] = lastView.pr([m.off[0], m.off[1], m.off[2] + 0.35]),
@@ -235,13 +253,68 @@ function drawWhole() {
     }
     const at = it => (it.rot && it.off ? toCenter(it) : null),
       near = w.solid.filter(it => { const c = at(it); return !c || Math.abs(lastView.pr(c)[0] - cx) < sc * 2.2; });
-    R.draw([...near, ...w.people, grid], { vp, viewport: [x0, box.height - y1, rw, rh], look: lk, clear: [0, 0, 0, 0] });
+    R.draw([...near, ...w.people, ...grid], { vp, viewport: [x0, box.height - y1, rw, rh], look: lk, clear: [0, 0, 0, 0] });
     g.clearRect(x0, y0, rw, rh);
     g.drawImage(glc, x0, glc.height - box.height + y0, rw, rh, x0, y0, rw, rh);
   }
 }
 // 回して置いた部品の、原点のマスの真ん中が来る場所
 const toCenter = it => [it.off[0] + 0.5 * it.rot[0] - 0.5 * it.rot[1], it.off[1] + 0.5 * it.rot[1] + 0.5 * it.rot[0], it.off[2]];
+// ---- 撮れる場所の見せ方。1 縁取り(形のまわりを太い線で囲む) / 2 ピント枠(カメラの画面の四隅の印を、空間に立てる。回す画面に出る、撮る範囲の枠と同じ形) ----
+let layers = [],
+  layerKey = null;
+function highlights() {
+  const hint = stage.hint.find(id => !S.st.used.includes(id)),
+    key = [no, W, H, dpr, S.mark, T.guide, S.st.used].join();
+  if (key !== layerKey) {
+    layerKey = key;
+    layers = idle().map(s => ({ on: !!T.guide && s.id === hint, cv: S.mark === 1 ? outline(s, T.guide && s.id === hint) : corners(s, T.guide && s.id === hint) }));
+  }
+  for (const l of layers) {
+    g.globalAlpha = l.on ? 0.6 + 0.4 * Math.sin(S.time * 4) ** 2 : 0.9;
+    g.drawImage(l.cv, 0, 0);
+  }
+  g.globalAlpha = 1;
+}
+const bare = (list, cv) => {
+  R.draw(list, { vp: viewOf(S.view, W, H).vp, viewport: [0, 0, box.width, box.height], look: { ...look(false), shadow: 0, shadowWalk: 0 }, clear: [0, 0, 0, 0] });
+  blit(cv.getContext('2d'));
+  return cv;
+};
+function outline(s, on) {
+  const mask = bare(P.plate(s.side).flatMap(o => B.pose(o.items, o.l, poseOf(s))), copy()),
+    cv = copy(),
+    c = cv.getContext('2d');
+  const ring = (r, color) => {
+    const t = copy(),
+      x = t.getContext('2d');
+    for (let i = 0; i < 24; i++) x.drawImage(mask, Math.cos((i / 12) * Math.PI) * r * dpr, Math.sin((i / 12) * Math.PI) * r * dpr);
+    x.globalCompositeOperation = 'source-in';
+    x.fillStyle = color;
+    x.fillRect(0, 0, t.width, t.height);
+    c.drawImage(t, 0, 0);
+  };
+  ring(on ? 5 : 4, on ? NEXT : INK);
+  ring(on ? 2 : 2.4, WHITE);
+  c.globalCompositeOperation = 'destination-out';
+  c.drawImage(mask, 0, 0);
+  return cv;
+}
+function corners(s, on) {
+  const list = [],
+    q = poseOf(s),
+    [x0, x1, z0, z1] = [-1.5, 1.35, -0.6, 2.05],
+    w = on ? 0.045 : 0.032;
+  for (const [x, dx] of [[x0, 1], [x1, -1]]) for (const [z, dz] of [[z0, 1], [z1, -1]]) {
+    const p = (a, b) => toWorld([x + dx * a, 0.5, z + dz * b], q);
+    list.push([p(0, 0), p(0.6, 0), w, on ? NEXT : INK], [p(0, 0), p(0, 0.6), w, on ? NEXT : INK]);
+  }
+  const mesh = P.beams(list),
+    cv = bare([{ mesh }], copy());
+  R.gl.deleteBuffer(mesh.buf);
+  R.gl.deleteVertexArray(mesh.vao);
+  return cv;
+}
 const blit = c => c.drawImage(glc, 0, glc.height - box.height, box.width, box.height, 0, 0, box.width, box.height);
 const copy = () => {
   const c = document.createElement('canvas');
@@ -270,34 +343,42 @@ function zoomTo(s, k, d) {
     b = smallView(0);
   S.view = { az: lerp(0, (d - HOME) * D, k), c: mix(a.c, b.c, k), sc: lerp(a.sc, b.sc, k) };
   S.grid = k;
-  S.near = { back: lerp(S.ext[s.id].back, SMALL.back, k), up: lerp(S.ext[s.id].up, SMALL.up, k), grey: 0.85 * (1 - k) };
+  S.near = { back: lerp(S.ext[s.id].back, SMALL.back, k), up: lerp(S.ext[s.id].up, SMALL.up, k), grey: 0.5 * (1 - k), pale: T.pale * (1 - k * 0.5) };
 }
-async function enter(id, d0 = HOME) {
-  const s = spaceOf(id);
+async function enter(id, d0) {
+  const s = spaceOf(id),
+    from = S.dr,
+    fly = k => { S.dr = mixPose(from, shootPose(s), ease(clamp(k))); };
   S.mode = 'fx';
   S.last = null;
   S.ghost = makeGhost(id);
   S.open = id;
+  S.focus = true;
   S.stop = null;
   S.stops = s.stops.map(k => ({ k, d: angleOf(s.side, k, ANG[s.dir]) }));
   S.d = S.raw = HOME;
   zoomTo(s, 0, HOME);
   panel();
-  await tween(T.white, k => { S.ghost.w = clamp(k / 0.45); S.ghost.a = 1 - clamp((k - 0.4) / 0.6); }, k => k);
+  // ドローンは、白く消える間に飛び立ち、近づき終わるときに着く
+  const all = T.white + T.zoom;
+  await tween(T.white, k => { S.ghost.w = clamp(k / 0.45); S.ghost.a = 1 - clamp((k - 0.4) / 0.6); fly((k * T.white) / all); }, k => k);
   S.ghost = null;
-  const to = HOME + wrap(d0 - HOME);
-  await tween(T.zoom, k => { S.d = lerp(HOME, to, k); zoomTo(s, k, S.d); });
+  const to = HOME + wrap((d0 ?? HOME) - HOME);
+  await tween(T.zoom, k => { const e = ease(k); S.d = lerp(HOME, to, e); zoomTo(s, e, S.d); fly((T.white + k * T.zoom) / all); }, k => k);
   S.raw = S.d;
-  S.touched = false;
+  S.touched = d0 != null; // 間違えて戻ってきたときは、同じ画角の映像をそのまま見せる
   S.mode = 'turn';
   panel();
 }
 async function leave() {
   const s = spaceOf(S.open),
-    d = HOME + wrap(S.d - HOME);
+    d = HOME + wrap(S.d - HOME),
+    from = S.dr,
+    to = sidePose(s.at);
   S.mode = 'fx';
+  S.focus = false;
   panel();
-  await tween(T.zoom, k => { S.d = lerp(d, HOME, k); zoomTo(s, 1 - k, S.d); });
+  await tween(T.zoom, k => { S.d = lerp(d, HOME, k); zoomTo(s, 1 - k, S.d); S.dr = mixPose(from, to, k); });
   S.ghost = makeGhost(S.open);
   S.ghost.w = 1;
   S.ghost.a = 0;
@@ -307,11 +388,13 @@ async function leave() {
   S.view = wholeView();
 }
 
-// ---- 回す:画角の近くでは粘り、離すと吸い付く ----
+// ---- 回す:どの向きで手を離しても、いちばん近い画角に吸い付く ----
 const nearest = d => S.stops.map(s => ({ ...s, off: wrap(d - s.d) })).sort((a, b) => Math.abs(a.off) - Math.abs(b.off))[0];
 function magnet(raw) {
   const n = nearest(raw),
-    r = Math.abs(n.off) / T.pull;
+    side = n.off < 0 ? -1 : 1,
+    gap = Math.min(...S.stops.filter(s => s.k !== n.k).map(s => ((side * (s.d - n.d)) % 360 + 360) % 360)) / 2, // 隣の画角との真ん中まで
+    r = Math.abs(n.off) / Math.min(gap, T.pull);
   return r >= 1 ? raw : raw - n.off + n.off * r ** T.stick;
 }
 function turning(dt) {
@@ -327,9 +410,9 @@ function turning(dt) {
     }
     panel();
   }
-  S.clear = S.touched ? clamp(1 - Math.abs(n.off) / (T.pull * 0.9)) : 0;
-  S.look = n.k;
+  S.clear = S.touched ? clamp(1 - Math.abs(n.off) / 45) : 0;
   zoomTo(spaceOf(S.open), 1, S.d);
+  S.dr = shootPose(spaceOf(S.open));
 }
 function flash() {
   $('wrapR').classList.remove('hit');
@@ -348,6 +431,7 @@ async function walkHero(pts, speed) {
 }
 
 // ---- 繋ぐ ----
+const spring = (o, t, sec = 0.45) => { const q = clamp(t / sec); o.dz = q > 0 ? -2.4 * (1 - out(q)) : null; }; // 下からせり上がる
 async function join() {
   if (S.mode !== 'turn' || !S.stop) return;
   const id = S.open,
@@ -355,83 +439,121 @@ async function join() {
     s = spaceOf(id),
     r = connect(stage, S.st, id, stop),
     d = S.d;
-  if (r.mirror) return clash();
-  await leave();
   S.last = { id, stop };
-  const from = { at: [...s.at, 0], ang: ANG[s.dir] },
-    to = { at: [...S.st.cur.at], ang: ANG[S.st.cur.dir] },
-    route = r.route || [],
-    m = { space: s, r: { ...r, route }, at: from.at, ang: from.ang, dz: [0, ...route.map(() => null)], ghostStair: 0, idle: 1 };
+  await leave();
+  await S.home; // 次の主人公が、まだ歩いてくる途中なら待つ
+  if (r.blocked) throw new Error('置けない配置:' + r.blocked); // check.mjs が止める
+  const route = r.route || [],
+    [hx, hy] = HEAD[r.dir],
+    stair = { items: P.stair(), l: [-1, 0], dz: 0 }, // 空間に元からある階段
+    m = { space: s, r, at: [...s.at, 0], ang: ANG[s.dir], idle: 1, parts: [{ items: P.road(0), l: [0, 0], dz: 0 }, { items: P.tower(s.side), l: [-1, 0], dz: 0 }, stair] },
+    grow = [],
+    add = (items, l) => { const o = { items, l, dz: null }; m.parts.push(o); grow.push(o); };
+  // 続きの道。正しい向きなら、撮った続きが受け皿か箱庭の壁まで。左右が逆なら、空間は反対を向いて置かれ、人が来る側の道が伸びる
+  if (r.mirror) {
+    if (!r.up) add(P.road(1), [-1, 0]);
+    for (let i = 1; i < 4; i++) add(P.road(i), [i, 0]);
+  } else route.slice(r.up ? 1 : 0).forEach((c, i) => { const n = i + (r.up ? 1 : 0); add(c.up ? P.stair() : P.road(n + 1), [-1 - n, 0, c.up ? n : 0]); });
+  const from = { at: m.at, ang: m.ang },
+    turn = ANG[r.dir] + (r.mirror ? 180 : 0),
+    to = { at: r.mirror ? [r.entry[0] + hx, r.entry[1] + hy, r.entry[2] + (r.up ? -1 : 0)] : [...r.entry], ang: m.ang + wrap(turn - m.ang) };
   S.moving = m;
   await tween(0.25, k => { m.idle = 1 - k; });
-  const fly = (a, b) => tween(T.land, k => { m.at = [...mix(a.at, b.at, k)]; m.at[2] += Math.sin(k * Math.PI) * 0.9; m.ang = lerp(a.ang, b.ang, k); });
-  await fly(from, to);
-  if (r.blocked) {
-    await shake(m, to);
-    await fly(to, from);
-    await tween(0.25, k => { m.idle = k; });
-    S.moving = null;
-    return enter(id, d);
-  }
+  flyTo(sidePose([to.at[0], to.at[1], r.entry[2] + 1.2]), T.land); // 人にかぶらないよう、少し上から見守る
+  await tween(T.land, k => { m.at = mix(from.at, to.at, k); m.at[2] += Math.sin(k * Math.PI) * 0.9; m.ang = lerp(from.ang, to.ang, k); });
+  m.ang = turn;
   // 想像した続きが、手前から順に本当になる。隠れていた階段は沈む
-  if (r.up) m.ghostStair = null;
-  const n = route.length,
-    rise = 0.09 * n + 0.45;
+  const rise = 0.09 * grow.length + 0.45;
   await tween(rise, k => {
-    route.forEach((_, i) => { const q = clamp((k * rise - i * 0.09) / 0.45); m.dz[i + 1] = r.up && i === 0 ? 0 : q > 0 ? -2.4 * (1 - out(q)) : null; });
-    if (m.ghostStair != null) m.ghostStair = -3.4 * clamp((k * rise) / 0.5) ** 2;
+    grow.forEach((o, i) => spring(o, k * rise - i * 0.09));
+    if (!r.up) stair.dz = -3.4 * clamp((k * rise) / 0.5) ** 2;
   }, k => k);
-  m.ghostStair = null;
-  const pts = routePoints({ ...r, route });
-  if (r.ok) {
-    S.history.push({ st: S.st, placed: [...S.placed], hero: { ...S.hero }, left: S.left });
-    S.placed.push(m);
-    S.moving = null;
-    S.st = r.next;
-    measure();
-    await walkHero([...pts, ...pathPoints(r.join).slice(1)], T.walk);
-    if (r.goal) return clear();
-    S.left = r.join.id;
-    S.mode = 'whole';
-    return panel();
+  if (!r.up) stair.dz = null;
+  if (r.mirror) await meet(m);
+  else {
+    const pts = routePoints({ ...r, route });
+    if (r.ok) {
+      const more = [...pts, ...pathPoints(r.join).slice(1)];
+      S.history.push({ st: S.st, placed: [...S.placed], left: S.left, path: S.path, dir: S.hero.dir });
+      S.placed.push(m);
+      S.moving = null;
+      S.st = r.next;
+      S.path = [...S.path, ...more];
+      measure();
+      await walkHero(more, T.walk);
+      if (r.goal) return clear();
+      S.left = r.join.id;
+      S.mode = 'whole';
+      flyTo(roadPose(S.left));
+      return panel();
+    }
+    await walkHero(pts, T.walk * 1.4);
+    hitWall(pts.at(-1), r.dir);
   }
-  // 届かなかった:先まで行って止まり、先の方から崩れる。主人公は戻る
-  const h0 = { ...S.hero };
-  await walkHero(pts, T.walk * 1.4);
-  await shake(m, to, 0.35);
-  navigator.vibrate?.([20, 40, 20]);
-  const backPts = [...pts].reverse(),
-    falls = [];
-  falls.push(walkHero(backPts, Math.max(T.walk, lengthOf(pts) / (T.fall * 0.75))));
-  falls.push(tween(T.fall, k => { route.forEach((_, i) => { const q = clamp((k - ((n - 1 - i) / n) * 0.6) / 0.4); m.dz[i + 1] = r.up && i === 0 ? 0 : q >= 1 ? null : -3.6 * q * q; }); }, k => k));
-  await Promise.all(falls);
-  Object.assign(S.hero, { p: h0.p, dir: h0.dir });
-  if (!r.up) {
-    m.ghostStair = -2.4;
-    await tween(0.25, k => { m.ghostStair = -2.4 * (1 - out(k)); });
-  } else m.ghostStair = 0;
-  m.dz = [0];
-  m.r = { ...r, route: [] };
-  await fly(to, from);
-  await tween(0.25, k => { m.idle = k; });
+  await collapse(m, S.hero.p);
+  // 空間は元の場所へ戻り、次の主人公がスタートから来る
   S.moving = null;
+  S.rise = { id, z: -3 };
+  S.home = walkHero(S.path, Math.max(T.walk, lengthOf(S.path) / 3));
+  S.hero.gone = false;
+  flyTo(sidePose(s.at), 0.6);
+  await tween(0.6, k => { S.rise.z = -3 * (1 - out(k)); }, k => k);
+  S.rise = null;
+  await wait(0.7);
   return enter(id, d);
 }
-const shake = (m, at, sec = 0.4) => tween(sec, k => { const w = Math.sin(k * Math.PI * 6) * 0.05 * (1 - k); m.at = [at.at[0] + w, at.at[1] - w, at.at[2]]; }, k => k);
-// 映像の左右が逆:2つの映像の矢印がぶつかる
-async function clash() {
-  S.mode = 'fx';
-  S.clash = true;
-  panel();
-  const f = formOf(spaceOf(S.open), S.stop);
-  $('dirL').textContent = S.st.cur.lr === 'L' ? '←' : '→';
-  $('dirR').textContent = f.lr === 'L' ? '←' : '→';
-  $('cams').classList.add('clash');
-  await wait(1.1);
-  $('cams').classList.remove('clash');
-  S.clash = false;
-  S.mode = 'turn';
-  panel();
+// 映像の左右が逆:主人公と、映像の人が、向かい合って歩いてきてぶつかる
+async function meet(m) {
+  const up = m.parts[2].dz != null,
+    at = x => toWorld([x, 0.5, up ? Math.max(0, -x) : 0], m),
+    dir = [-Math.cos(m.ang * D), -Math.sin(m.ang * D)],
+    from = 3.8,
+    e = (S.extra = { who: 'other', p: at(from), dir, dist: 0, walking: true }),
+    h = S.hero,
+    p0 = h.p,
+    sec = 4 / Math.max(2, T.walk);
+  h.dir = dir.map(v => -v);
+  await tween(sec, k => {
+    const x = lerp(from, -0.32, k),
+      q = clamp((k - 0.8) / 0.2); // 主人公は、相手が近づいてから踏み出す
+    e.p = at(x);
+    e.dist = from - x;
+    h.walking = q > 0;
+    h.p = q ? at(lerp(-1, -0.68, q)) : p0;
+    h.dist = q * 0.4;
+  }, k => k);
+  navigator.vibrate?.(30);
+  S.spark = { p: at(-0.5), t: 0 };
+  tween(0.5, k => { S.spark.t = k; }, out).then(() => (S.spark = null));
+  // はね返って、尻もちの間
+  await tween(0.28, k => {
+    const hop = Math.sin(k * Math.PI) * 0.16;
+    e.p = at(-0.32 + 0.24 * k);
+    h.p = at(-0.68 - 0.24 * k);
+    e.p[2] += hop;
+    h.p[2] += hop;
+  }, out);
+}
+// 箱庭の壁に当たった
+function hitWall(p, dir) {
+  S.wall = { p, dir, t: 0 };
+  tween(1.1, k => { S.wall.t = k; }, k => k).then(() => (S.wall = null));
+}
+// 空間ごと崩れる。c に近い所から順に。乗っている人も落ちる
+async function collapse(m, c) {
+  navigator.vibrate?.([20, 40, 20]);
+  const at = [...m.at];
+  await tween(0.38, k => { const w = Math.sin(k * Math.PI * 6) * 0.06 * (1 - k * 0.5); m.at = [at[0] + w, at[1] - w, at[2]]; }, k => k);
+  m.at = at;
+  const list = m.parts.filter(o => o.dz != null).map(o => ({ o, d: Math.hypot(...toWorld([o.l[0] + 0.5, o.l[1] + 0.5], m).map((v, i) => (i < 2 ? v - c[i] : 0))) })),
+    far = Math.max(1, ...list.map(x => x.d)),
+    people = [S.hero, S.extra].filter(Boolean).map(h => ({ h, z: h.p[2], a: Math.atan2(h.dir[1], h.dir[0]), d0: h.dist }));
+  await tween(T.fall, k => {
+    for (const { o, d } of list) { const q = clamp((k - (d / far) * 0.45) / 0.55); o.dz = q >= 1 ? null : -5 * q * q; }
+    for (const { h, z, a, d0 } of people) { const q = clamp((k - 0.06) / 0.8), w = a + q * q * 5; h.p = [h.p[0], h.p[1], z - 6 * q * q]; h.dir = [Math.cos(w), Math.sin(w)]; h.walking = true; h.dist = d0 + k * T.fall * 6; if (q >= 1) h.gone = true; }
+  }, k => k);
+  S.extra = null;
+  Object.assign(S.hero, { gone: true, walking: false, dist: 0, p: S.path[0] });
 }
 async function clear() {
   const [x, y] = stage.goal.end,
@@ -446,14 +568,16 @@ async function clear() {
 function undo() {
   const h = S.history.pop();
   if (!h) return;
-  Object.assign(S, { st: h.st, placed: h.placed, left: h.left, hero: { ...h.hero, walking: false } });
+  tweens = [];
+  S.home = Promise.resolve();
+  Object.assign(S, { st: h.st, placed: h.placed, left: h.left, path: h.path, hero: { p: h.path.at(-1), dir: h.dir, dist: 0 }, dr: roadPose(h.left) });
   measure();
   panel();
 }
 
 // ---- 映像 ----
 function video(cv, kind, now) {
-  const n = Math.round(cv.clientWidth * dpr) || 200;
+  const n = vidPx;
   if (cv.width !== n) cv.width = cv.height = n;
   const c = cv.getContext('2d');
   if (!kind) {
@@ -487,9 +611,9 @@ function video(cv, kind, now) {
   } else {
     const s = spaceOf(kind.space),
       q = { at: [0, 0, 0], ang: 0 };
-    list = spaceItems(s, q, { back: 5, up: 4 }).map(it => ({ ...it, edge: undefined, grey: 0 }));
-    people = walkers(s, q, { back: 5, up: 4 }, 'other', false);
-    cam = camOf(s.side, kind.stop);
+    list = [...coreItems(s, q), ...extItems(q, { back: 5, up: 4 }).map(it => ({ ...it, edge: undefined }))];
+    people = walkers(q, { back: 5, up: 4 }, false);
+    cam = kind.cam || camOf(s.side, kind.stop);
   }
   R.draw([...list, ...people], { vp: perspective(cam), viewport: [0, 0, n, n], clear: [1, 1, 1, 1], look: { ...look(true), shadow: 0, shadowWalk: 0 } }); // 影の地図は箱庭の物なので、映像では使わない
   c.drawImage(glc, 0, glc.height - n, n, n, 0, 0, n, n);
@@ -507,7 +631,7 @@ function videos(now) {
   if (now - vidT < 1000 / 24) return; // 2つの枠を交代で、毎秒12コマずつ
   vidT = now;
   if (vid++ & 1) return video(cvL, S.mode === 'done' ? null : { road: S.left }, now);
-  if (S.open && (S.mode === 'turn' || S.clash) && S.clear > 0) return video(cvR, { space: S.open, stop: S.look, clear: S.stop ? 1 : S.clear }, now);
+  if (S.open && S.mode === 'turn' && S.clear > 0) return video(cvR, { space: S.open, cam: camNow(spaceOf(S.open)), clear: S.stop ? 1 : S.clear }, now);
   if (S.mode === 'fx' && S.last) return video(cvR, { space: S.last.id, stop: S.last.stop, clear: 1 }, now);
   video(cvR, null, now);
 }
@@ -522,47 +646,88 @@ const rectOf = (s, v) => {
   return [Math.min(...x) - 5, Math.min(...y) - 5, Math.max(...x) + 5, Math.max(...y) + 5];
 };
 function marks(v) {
-  const hint = stage.hint.find(id => !S.st.used.includes(id)),
-    pulse = 0.5 + 0.5 * Math.sin(S.time * 5);
-  for (const s of idle()) {
-    const [x0, y0, x1, y1] = rectOf(s, v),
-      on = s.id === hint && T.guide,
-      k = on ? pulse * 4 : 0,
-      l = 11;
-    g.strokeStyle = on ? NEXT : INK;
-    g.lineWidth = on ? 3 : 1.8;
-    g.lineCap = 'round';
-    g.beginPath();
-    for (const [x, y, sx, sy] of [[x0 - k, y0 - k, 1, 1], [x1 + k, y0 - k, -1, 1], [x1 + k, y1 + k, -1, -1], [x0 - k, y1 + k, 1, -1]]) {
-      g.moveTo(x + sx * l, y);
-      g.lineTo(x, y);
-      g.lineTo(x, y + sy * l);
-    }
-    g.stroke();
-  }
-  // 次に届かせたい道の入口
+  // 次に届かせたい受け皿
   if (!T.guide) return;
   const used = S.placed.map(p => p.r.join.id),
     t = targets(stage).find(t => !used.includes(t.id));
   if (!t) return;
-  const [x, y] = t.cells[0],
-    poly = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => v.pr([x + a, y + b, t.z + 0.02])),
-    top = v.pr([x + 0.5, y + 0.5, t.z + 0.75 + pulse * 0.14]);
-  g.beginPath();
-  poly.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p)));
-  g.closePath();
-  g.globalAlpha = 0.18 + pulse * 0.3;
-  g.fillStyle = NEXT;
-  g.fill();
-  g.globalAlpha = 1;
-  g.beginPath();
-  g.moveTo(top[0] - 8, top[1] - 9);
-  g.lineTo(top[0], top[1]);
-  g.lineTo(top[0] + 8, top[1] - 9);
-  g.strokeStyle = NEXT;
-  g.lineWidth = 3;
-  g.lineJoin = 'round';
-  g.stroke();
+  const [hx, hy] = HEAD[t.in],
+    [x, y] = t.cells[0],
+    pulse = 0.5 + 0.5 * Math.sin(S.time * 5),
+    top = v.pr([x + 0.5 - hx * 0.7, y + 0.5 - hy * 0.7, t.z + 0.75 + pulse * 0.14]);
+  for (const [w, color] of [[7, WHITE], [3, NEXT]]) {
+    g.beginPath();
+    g.moveTo(top[0] - 8, top[1] - 9);
+    g.lineTo(top[0], top[1]);
+    g.lineTo(top[0] + 8, top[1] - 9);
+    g.strokeStyle = color;
+    g.lineWidth = w;
+    g.lineJoin = g.lineCap = 'round';
+    g.stroke();
+  }
+}
+// 箱庭の壁(当たった所だけ、波のように見える)と、ぶつかった印
+function impacts(v) {
+  if (S.wall) {
+    const { p, dir, t } = S.wall,
+      e = dir === 'x' ? [0, 1] : [1, 0],
+      at = (a, b) => v.pr([p[0] + e[0] * a, p[1] + e[1] * a, p[2] + 0.4 + b]),
+      n = 5,
+      st = 0.45;
+    g.strokeStyle = NEXT;
+    g.lineWidth = 2;
+    for (let i = -n; i <= n; i++) for (let j = -n; j < n; j++) for (const flip of [0, 1]) {
+      const a = [i * st, j * st],
+        b = [i * st, (j + 1) * st],
+        r = Math.hypot(i, j + 0.5) / n,
+        w = clamp(1 - Math.abs(r - out(t) * 1.1) * 2.4) * (1 - t);
+      if (w < 0.03 || r > 1) continue;
+      g.globalAlpha = w;
+      g.beginPath();
+      g.moveTo(...(flip ? at(a[1], a[0]) : at(...a)));
+      g.lineTo(...(flip ? at(b[1], b[0]) : at(...b)));
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  if (S.spark) {
+    const [x, y] = v.pr([S.spark.p[0], S.spark.p[1], S.spark.p[2] + 0.45]),
+      t = S.spark.t;
+    g.strokeStyle = NEXT;
+    g.lineWidth = 3.5 * (1 - t) + 0.5;
+    g.lineCap = 'round';
+    g.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2,
+        c = Math.cos(a),
+        n = Math.sin(a);
+      g.moveTo(x + c * (8 + 16 * t), y + n * (8 + 16 * t));
+      g.lineTo(x + c * (14 + 24 * t), y + n * (14 + 24 * t));
+    }
+    g.stroke();
+  }
+}
+// 回す画面の、撮る範囲。ドローンから出る4本の線と、見る点の所に立つ枠。映像に映るのは、この枠の中
+let frameMesh;
+function frustum(s, q, dr) {
+  if (!T.frame || S.grid < 0.6) return [];
+  const c = camNow(s),
+    eye = toWorld(c.eye, q),
+    tar = toWorld(c.target, q),
+    k = clamp((S.grid - 0.6) / 0.4),
+    f = tar.map((v, i) => v - eye[i]),
+    l = Math.hypot(...f),
+    n = f.map(v => v / l),
+    r0 = Math.hypot(n[0], n[1]),
+    r = [-n[1] / r0, n[0] / r0, 0],
+    u = [-r[1] * n[2], r[0] * n[2], r[1] * n[0] - r[0] * n[1]].map(v => -v),
+    h = Math.tan((c.fov * D) / 2) * l * k,
+    col = S.stop ? NEXT : '#8a857a',
+    P4 = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => tar.map((v, i) => v + r[i] * a * h + u[i] * b * h)),
+    w = S.stop ? 0.035 : 0.024;
+  const list = P4.flatMap((p, i) => [[p, P4[(i + 1) % 4], w, col], [dr.p, p, 0.011, col]]);
+  frameMesh = P.beams(list, frameMesh);
+  return [{ mesh: frameMesh }];
 }
 
 // ---- 毎コマ ----
@@ -608,15 +773,19 @@ function step(dt, now) {
     }
     const s = spaceOf(S.open),
       q = { at: [0, 0, 0], ang: ANG[s.dir] },
-      k = S.grid,
-      z = lerp(1.25, S.look === 'hide' ? 0.95 : S.look === 'show' ? 1.75 : 1.45, S.clear || 0);
-    S.droneZ = lerp(S.droneZ ?? 1.25, k ? z : 1.25, 0.12);
-    lastView = shot(spaceItems(s, q, S.near), [...walkers(s, q, S.near, 'other'), ...drone([0.5, 0.5], S.d, lerp(1.15, 2.6, k), S.droneZ)], S.view, { hex: SMALL.hex, grid: k, key: S.mode === 'turn' && `turn${no}${s.id}` });
+      dr = { ...S.dr, p: [S.dr.p[0] - s.at[0], S.dr.p[1] - s.at[1], S.dr.p[2]] };
+    lastView = shot([...coreItems(s, q), ...extItems(q, S.near)], [...walkers(q, S.near), ...drone(dr), ...frustum(s, q, dr)], S.view, { hex: SMALL.hex, grid: S.grid, key: S.mode === 'turn' && `turn${no}${s.id}` });
     blit(g);
   } else {
     drawWhole();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (S.mode === 'whole') marks(lastView);
+    if (S.mode === 'whole') {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      highlights();
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      marks(lastView);
+    }
+    impacts(lastView);
   }
 }
 
@@ -627,6 +796,7 @@ function panel() {
   $('undo').disabled = !(turn || (S.mode === 'whole' && S.history.length));
   $('wrapR').classList.toggle('empty', !turn && S.mode !== 'fx');
   $('hintTurn').toggleAttribute('hidden', !turn || S.touched);
+  $('cams').classList.toggle('pick', S.focus);
   $('ui').hidden = S.mode === 'done';
   $('done').hidden = S.mode !== 'done';
 }
@@ -659,8 +829,7 @@ const release = e => {
   drag = null;
   if (S.mode === 'turn' && S.touched) {
     if (performance.now() - d.t < 80) S.raw += Math.max(-60, Math.min(60, d.v * 160)); // 払うと、少し先まで回る
-    const n = nearest(S.raw);
-    if (Math.abs(n.off) < T.pull) S.raw -= n.off;
+    S.raw -= nearest(S.raw).off;
     return;
   }
   if (S.mode !== 'whole' || Math.abs(e.clientX - d.x0) > 12) return;
@@ -685,12 +854,18 @@ async function back() {
   await leave();
   S.mode = 'whole';
   panel();
+  flyTo(roadPose(S.left));
 }
 $('go').onclick = join;
 $('undo').onclick = back;
 $('again').onclick = () => load(no);
 
 // ---- 調整 ----
+const markAs = n => {
+  S.mark = n;
+  $('mark').firstChild.textContent = 'AB'[n - 1];
+};
+$('mark').onclick = () => markAs(3 - S.mark);
 function sheet() {
   $('rows').innerHTML = '';
   for (const [k, [name, , lo, hi, st]] of Object.entries(TUNE)) {
@@ -731,14 +906,16 @@ $('init').onclick = () => {
 
 addEventListener('resize', resize);
 resize();
-load(new URLSearchParams(location.search).get('stage') || 2);
+const ask = new URLSearchParams(location.search);
+load(ask.get('stage') || 2);
+markAs(ask.get('mark') === 'B' ? 2 : 1);
 // 自動の確かめと、撮影のための入口
 window.__angle = {
   S,
   T,
   ready: true,
   rate: v => (S.rate = v),
-  state: () => ({ mode: S.mode, open: S.open, stop: S.stop, used: S.st.used, d: S.d, hero: S.hero.p, moving: !!S.moving, busy: tweens.length, fps: Math.round(fps) }),
+  state: () => ({ mode: S.mode, open: S.open, stop: S.stop, used: S.st.used, d: S.d, hero: S.hero.p, moving: !!S.moving, gone: !!S.hero.gone, busy: tweens.length, fps: Math.round(fps) }),
   at: id => {
     const [x0, y0, x1, y1] = rectOf(spaceOf(id), lastView),
       r = box.getBoundingClientRect();

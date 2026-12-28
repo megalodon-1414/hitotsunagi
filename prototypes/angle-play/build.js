@@ -3,7 +3,7 @@
 import { createScene, perspective, look as look0, ID } from '../match-stage/scene.js';
 import { build } from '../../src/bridge/rule.js';
 import { meshOf, bushMesh, droneMesh, gridPlane, isTop, STRIDE } from '../../src/bridge/mesh.js';
-import { V, LG, HH, OTHER } from '../../src/view/play3d/config.js';
+import { V, LG, HH, OTHER, rgb } from '../../src/view/play3d/config.js';
 import { heroParts, heroPose, heroBake, heroWalkFrames, walkFrame } from '../../src/character/hero.js';
 import { HEAD } from './rules.js';
 
@@ -28,6 +28,13 @@ export function edgeWorld([x, y, dx, dy], q) {
   return [p[0], p[1], dx * c - dy * s, dx * s + dy * c];
 }
 
+// 道の先へ向かって、地の色へ溶かす。p の所の溶け具合が v、そこから向き dir へ len マス先で溶けきる(空間の中の場所と向き)
+export function fadeEdge([x, y], dir, len, v, q) {
+  const g = (1 - v) / Math.max(0.2, len),
+    b = v / Math.max(0.001, g);
+  return edgeWorld([x - dir * b, y, dir * g, 0], q);
+}
+
 // 映像のカメラ(原点の空間、side 'L')。hide 塔ごし/show 斜め後ろ/rev 反対側
 const CAMS = {
   hide: { eye: [-0.5, 6.5, 0.9], target: [-0.5 + 6 * Math.tan(11 * D), 0.5, 0.45], fov: 30 },
@@ -44,6 +51,24 @@ export const angleOf = (side, stop, ang) => {
   const c = camOf(side, stop);
   return Math.atan2(c.eye[1] - c.target[1], c.eye[0] - c.target[0]) / D + ang;
 };
+// 止まる画角の間も、カメラはなめらかに動く。d は箱庭での向き(度)、stops は [{ k, d }]。返すのは、空間の中でのカメラ
+export function camAt(side, stops, d, ang) {
+  const turn = v => ((v % 360) + 360) % 360,
+    list = stops.map(s => ({ ...s, ahead: turn(s.d - d) })).sort((a, b) => a.ahead - b.ahead),
+    b = list[0],
+    a = list.at(-1),
+    span = 360 - a.ahead + b.ahead,
+    t = span ? (360 - a.ahead) / span : 0,
+    k = b.ahead === 0 ? 1 : t * t * (3 - 2 * t),
+    A = camOf(side, a.k),
+    C = camOf(side, b.k),
+    mixed = (u, v) => u + (v - u) * k,
+    far = c => Math.hypot(c.eye[0] - c.target[0], c.eye[1] - c.target[1]),
+    target = A.target.map((v, i) => mixed(v, C.target[i])),
+    r = mixed(far(A), far(C)),
+    w = (d - ang) * D;
+  return { eye: [target[0] + Math.cos(w) * r, target[1] + Math.sin(w) * r, mixed(A.eye[2], C.eye[2])], target, fov: mixed(A.fov, C.fov) };
+}
 export const ANG = { x: 0, y: 90 }; // 歩く向きごとの、空間を回す角度
 
 // 箱庭のカメラ。az は、いつもの向きから回した角度(ラジアン)。c は画面の真ん中に来る点、sc は1マスの大きさ(画素)
@@ -101,14 +126,59 @@ export function createBuild(R) {
       return [box('deck', x0, x1, 0, 1, t - 0.35, t), box('rail', x0, x1, 0, 0.0625, t, t + 0.1875), box('rail', x0, x1, 0.9375, 1, t, t + 0.1875)];
     }).flat();
 
+  // 光も影も付かない、平らな色の棒。[始まり, 終わり, 太さ, 色]
+  const beams = (list, old) => {
+    const o = [],
+      face = (a, b, c, d, col) => [a, b, c, a, c, d].forEach(p => o.push(...p, 0, 0, 1, ...col, 0, 0, 5));
+    for (const [a, b, w, hex] of list) {
+      const col = rgb(hex),
+        f = b.map((v, i) => v - a[i]),
+        l = Math.hypot(...f) || 1,
+        n = f.map(v => v / l),
+        r0 = Math.abs(n[2]) > 0.9 ? [1, 0, 0] : [-n[1], n[0], 0],
+        rl = Math.hypot(...r0),
+        r = r0.map(v => (v / rl) * w),
+        u = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]],
+        c = (p, i, j, e) => p.map((v, k) => v + r[k] * i + u[k] * j + n[k] * e * w),
+        ring = (p, e) => [c(p, 1, 1, e), c(p, -1, 1, e), c(p, -1, -1, e), c(p, 1, -1, e)],
+        A = ring(a, -1),
+        B = ring(b, 1);
+      for (let i = 0; i < 4; i++) face(A[i], A[(i + 1) % 4], B[(i + 1) % 4], B[i], col);
+      face(...A, col);
+      face(...B, col);
+    }
+    return R.mesh(new Float32Array(o), old);
+  };
+  const DOCK = ['#e0412f', '#b52f20', '#8f2418'];
+
   const P = {
+    // 受け皿:道の入口(-x へ歩く向きで、原点のマスの +x の辺)に立つ。道の下へ張り出した皿と、両脇の柱
+    dock: () =>
+      solid('dock', () => {
+        const d = (x0, x1, y0, y1, z0, z1) => ({ kind: 'box', part: 'door', col: DOCK, b: { x0, x1, y0, y1, z0: LG + z0, z1: LG + z1 } });
+        return [d(0.94, 1.32, -0.14, 1.14, -0.5, -0.38), d(0.94, 1.32, -0.14, -0.04, -0.5, 0.06), d(0.94, 1.32, 1.04, 1.14, -0.5, 0.06), d(0.94, 1.06, -0.14, -0.02, 0.06, 0.46), d(0.94, 1.06, 1.02, 1.14, 0.06, 0.46)];
+      }),
+    // 撮れる場所の形だけ(縁取りに使う。足は入れない)
+    plate: side => [
+      { items: P.road(0).slice(0, 1), l: [0, 0] },
+      { items: P.stair().slice(0, 1), l: [-1, 0] },
+      { items: solid('head' + side, () => [box('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, -0.3, TOWER)]).slice(1, 2), l: [-1, 0] },
+    ],
+    beams,
     grid: R.mesh(gridPlane(0.004, [-6, 6, -6, 6])),
     // 道1マス(-x へ歩く向き)。n は、アーチの継ぎ目を続けるための番号
     road: n => solid('road' + (n & 1), () => roadItems([[n & 1, 0]], { axis: 'x' }), [n & 1, 0]),
     stair: () => solid('stair', stairItems),
     tower: side => solid('tower' + side, () => [box('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, -LG, TOWER, { seed: 9, col: WCOL })]),
-    // 盤面の道の1マス。links は繋がる辺
-    cell: (links, [x, y]) => solid('cell' + links + (x & 1) + (y & 1), () => roadItems([[x & 1, y & 1]], { links }), [x & 1, y & 1]),
+    // 盤面の道の1マス。links は繋がる辺。float は、足が無く、浮いている(下を道が通れる)
+    cell(links, [x, y], float) {
+      const i = x & 1,
+        j = y & 1,
+        road = () => roadItems([[i, j]], { links });
+      if (!float) return solid('cell' + links + i + j, road, [i, j]);
+      const lump = ([x0, x1, y0, y1, a, b]) => box('pier', i + x0, i + x1, j + y0, j + y1, -0.16 - b, -0.16 - a, { seed: 3 });
+      return solid('float' + links + i + j, () => [...road().filter(isTop), ...[[0.04, 0.96, 0.04, 0.96, 0, 0.2], [0.1, 0.6, 0.12, 0.66, 0.2, 0.62], [0.46, 0.92, 0.4, 0.9, 0.2, 0.44]].map(lump)], [i, j]);
+    },
     end: (up, x, y, z) => M.end(up, { m: ID.m, t: [x, y, z] }),
     // ドローン(原点に浮き、-x を見る)。羽根は別の立体
     drone() {
