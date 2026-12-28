@@ -1,5 +1,6 @@
 // 決まりの計算(画面なし)。スケッチの「平らな箱庭」の上で、型を読み取り、繋いだ結果を計算する。
-// 決定:0039(スタートから順に)、0045(向きが合えば繋がる。壁の映るカットは道の先、映らないカットは隣)。
+// 決定:0039(スタートから順に)、0045(向きが合えば繋がる。壁の映るカットは道の先、映らないカットは隣)、
+//   0048・0052(繋がるかは、映像での向きで決める。箱庭での向きが違えば、後の空間を縦の軸のまわりに90度ずつ回して置く)。
 // 座標:マス (a,b) は、半分刻みの点 (i,j) では 2a〜2a+2, 2b〜2b+2 の四角。点・矢印・カメラは半分刻み(2倍した整数)。
 // 普通の <script> でも import でも読める形にしてある(globalThis.HitoRules)。
 (() => {
@@ -12,6 +13,32 @@
   const H_NAME = { '1,0': '右下へ', '-1,0': '左上へ', '0,1': '左下へ', '0,-1': '右上へ', '-1,-1': '上へ', '1,1': '下へ',
     '-2,-1': '階段で左上へ上る', '-1,-2': '階段で右上へ上る', '2,1': '階段で右下へ下りる', '1,2': '階段で左下へ下りる' };
   const isAxis = h => (h[0] === 0) !== (h[1] === 0);
+
+  // ---- 高さと、映像での向き ----
+  // 平らな箱庭の動き (di, dj) が、高さをどれだけ変えるか(半分刻み)。上下と階段は、見た目では左上(-1,-1)へ1つずれるのが高さ1つ分
+  const riseOf = ([di, dj]) => di < 0 && dj < 0 ? Math.min(-di, -dj) : di > 0 && dj > 0 ? -Math.min(di, dj) : 0;
+  const levelOf = h => { const r = riseOf(h); return [h[0] + r, h[1] + r]; };   // 向きから高さの分を抜いた、水平の向き(上下だけなら 0,0)
+  // 映像での向き:view は、空間の真ん中から見たカメラの側。無ければ手前 [1,1](0053)。lr は 右 1・左 -1・真っ直ぐ奥か手前 0、ud は梯子などの上 1・下 -1
+  const VIEW = [1, 1];
+  const videoOf = (h, view) => { if (isVert(h)) return { lr: 0, ud: Math.sign(riseOf(h)) }; const l = levelOf(h), v = view || VIEW; return { lr: Math.sign(l[0] * v[1] - l[1] * v[0]), ud: 0 }; };
+  // 出ていく向き a と、入ってくる向き b が、映像で食い違わないか。歩きと階段は左右、梯子は上下。真っ直ぐ奥・手前は、左右のどちらとも食い違わない(0052)
+  const videoFits = (a, b) => a.ud || b.ud ? a.ud === b.ud : !a.lr || !b.lr || a.lr === b.lr;
+  const videoName = v => v.ud ? (v.ud > 0 ? '上へ' : '下へ') : v.lr ? (v.lr > 0 ? '右へ' : '左へ') : '奥か手前へ';
+  const turn = ([x, y], k) => { for (let i = 0; i < k; i++) [x, y] = [-y, x]; return [x, y]; };
+  const turnH = (h, k) => { const r = riseOf(h), l = turn(levelOf(h), k); return [l[0] - r, l[1] - r]; };
+  // 水平の向き from を to に揃えるのに、90度を何回回すか(どちらかが上下だけなら、回さない)
+  const turnsTo = (from, to) => { const a = levelOf(from), b = levelOf(to); if (!(a[0] || a[1]) || !(b[0] || b[1])) return 0; for (let k = 0; k < 4; k++) if (same(turn(a, k), b)) return k; return 0; };
+
+  // 道筋に高さを付ける:平らな点の列 → [x, y, z](半分刻み。入口の高さが 0)
+  const lift = path => { let z = 0; return path.map((p, i) => { if (i) z += riseOf([p[0] - path[i - 1][0], p[1] - path[i - 1][1]]); return [p[0] + z, p[1] + z, z]; }); };
+  // 道筋が通る床:[{ a, b, z, dir }](マスの単位。a・b・z は高さのある箱庭での場所。dir は、平らな床なら null、階段なら上る向き)
+  function floorsOf(path) { const pts = lift(path), out = [];
+    for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i], n = Math.max(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])); if (!n) continue;
+      const d = [(q[0] - p[0]) / n, (q[1] - p[1]) / n, (q[2] - p[2]) / n];
+      for (let k = 0; k < n; k++) { const a = Math.floor((p[0] + d[0] * (k + .5)) / 2), b = Math.floor((p[1] + d[1] * (k + .5)) / 2), z = Math.min(p[2] + d[2] * k, p[2] + d[2] * (k + 1)) / 2, was = out.find(f => f.a === a && f.b === b);
+        if (was) was.z = Math.min(was.z, z); else out.push({ a, b, z, dir: d[2] ? [d[0] * d[2], d[1] * d[2]] : null }); } }
+    return out; }
+
   const headingName = h => h ? (H_NAME[key(...h)] || '斜め') : '?';
 
   const inBox = (n, a, b) => a >= -(n - 1) && a <= n - 1 && b >= -(n - 1) && b <= n - 1 && a - b <= n - 1 && a - b >= -(n - 1);
@@ -29,6 +56,7 @@
     const types = (st.spaces || []).map((sp, id) => {
       const t = { id, kind: sp.kind || '', note: sp.note || '', cells: sp.cells, base: baseCells(sp.cells), cams: sp.cams || [], problems: [],
         init: sp.init ? { da: sp.init.da | 0, db: sp.init.db | 0 } : null };   // 初期配置(絵の場所からのずれ。マスの数)。無ければ、まだ箱庭に置いていない
+      t.solid = t.base;
       const mine = solids.filter((a, k) => !used.has(k) && a.pts.every(p => onSpace(p, sp.cells)) && (used.add(k), true));
       if (!mine.length) { t.problems.push('実線が無い(中の動きを実線で描く)'); return t; }
       // 1本に繋ぐ
@@ -43,15 +71,28 @@
       t.outH = outA ? dirOf(outA.pts[0], outA.pts[1]) : dirOf(path[path.length - 2], path[path.length - 1]);
       t.wallAuto = !same(t.inH, t.outH);                      // 向きが変わるカットは、壁が映っていると見なす(直せる)
       t.wall = typeof sp.wall === 'boolean' ? sp.wall : t.wallAuto;
+      t.view = sp.view || VIEW; t.inV = videoOf(t.inH, t.view); t.outV = videoOf(t.outH, t.view);   // 映像での向き(カメラは空間と一緒に回るので、置き方では変わらない)
+      t.floors = floorsOf(path); t.solid = solidOf(t);
       t.road = isVert(t.outH) ? 'ladder' : isAxis(t.outH) ? 'walk' : 'stairs';   // 出口の向きで決める
       return t;
     });
     // スタート:スタートのマスから出る矢印
     const E = ends(st), start = { cell: E.start, problems: [] };
     const sa = arrows.find(a => inCell(a.pts[0], E.start) && !types.some(t => t.path && t.path.some(p => eq(p, a.pts[0]))));
-    if (sa) { start.pt = sa.pts[0]; start.h = dirOf(sa.pts[0], sa.pts[1]); } else start.problems.push('スタートのマスから出る矢印が無い');
-    return { types, start, goal: E.goal };
+    if (sa) { start.pt = sa.pts[0]; start.h = dirOf(sa.pts[0], sa.pts[1]); start.v = videoOf(start.h); } else start.problems.push('スタートのマスから出る矢印が無い');
+    // ゴール:ゴールのマスに入る矢印。入る向きは決まっていて、回せない(0017、0052)
+    const goalH = arrows.filter(a => inCell(a.pts[a.pts.length - 1], E.goal)).map(a => dirOf(a.pts[a.pts.length - 2], a.pts[a.pts.length - 1]))[0] || null;
+    return { types, start, goal: E.goal, goalH };
   }
+  // 空間が占めるマス(平らな箱庭):床の下と、人物が歩く平らな床(0015)。階段の先の踊り場は、見た目では床の下と別のマスに来る
+  function solidOf(t) { const m = new Map(t.base.map(c => [key(...c), c])); for (const f of t.floors) if (!f.dir) m.set(key(f.a - f.z, f.b - f.z), [f.a - f.z, f.b - f.z]); return [...m.values()]; }
+  // 型 t を、入口のまわりに90度を k 回回した型。映像での向きは変わらない
+  function turned(t, k) { if (!k) return t;
+    const [ex, ey] = t.entry, low = Math.min(...lift(t.path).map(p => p[2])), baseKeys = new Set(t.base.map(c => key(...c)));
+    const pt = (i, j, z) => { const [x, y] = turn([i + z - ex, j + z - ey], k); return [x + ex - z, y + ey - z]; };
+    const cell = c => { let n = 0; while (n < 32 && !baseKeys.has(key(c[0] + n, c[1] + n))) n++; const [i, j] = pt(2 * c[0] + 1, 2 * c[1] + 1, low + 2 * n); return [(i - 1) / 2, (j - 1) / 2]; };
+    const path = lift(t.path).map(([x, y, z]) => pt(x - z, y - z, z)), o = { ...t, path, exit: path[path.length - 1], inH: turnH(t.inH, k), outH: turnH(t.outH, k), base: t.base.map(cell), cells: t.cells.map(cell), cams: t.cams.map(c => pt(c[0], c[1], 0)), floors: t.floors.map(f => { const [i, j] = turn([2 * f.a + 1 - ex, 2 * f.b + 1 - ey], k); return { ...f, a: (i + ex - 1) / 2, b: (j + ey - 1) / 2, dir: f.dir && turn(f.dir, k) }; }) };   // 床は、マスの線に乗るとは限らない(置いた所で合う)
+    o.solid = solidOf(o); return o; }
 
   // ---- 繋ぐ ----
   // 道が1歩進むときに通るマス。梯子(上・下)は、梯子が立つマス。ほかは、1歩の 1/4 と 3/4 の点があるマス。
@@ -79,13 +120,13 @@
   }
   const isGoal = (w, c) => c[0] === w.goal[0] && c[1] === w.goal[1];
 
-  // 型 t を、入口が点 e に来るように置いたときの、床のマス(置けないときは理由)
+  // 型 t を、入口が点 e に来るように置いたときの、占めるマス(置けないときは理由)
   function fit(w, t, e) {
     const di = e[0] - t.entry[0], dj = e[1] - t.entry[1];
-    if (di % 2 || dj % 2) return { why: '入口の位置が、マスの線と合わない' };
-    const mv = c => [c[0] + di / 2, c[1] + dj / 2], base = t.base.map(mv);
-    for (const c of base) { const why = cellBlock(w, c); if (why) return { why }; if (isGoal(w, c) || (c[0] === w.start[0] && c[1] === w.start[1])) return { why: 'スタート・ゴールのマス' }; }
-    return { di, dj, base, cells: t.cells.map(mv) };
+    const mv = c => [c[0] + di / 2, c[1] + dj / 2], base = t.base.map(mv), solid = t.solid.map(mv);
+    if (!solid.flat().every(Number.isInteger)) return { why: '入口の位置が、マスの線と合わない' };   // 回した型は、置いた所で初めてマスに合う
+    for (const c of solid) { const why = cellBlock(w, c); if (why) return { why }; if (isGoal(w, c) || (c[0] === w.start[0] && c[1] === w.start[1])) return { why: 'スタート・ゴールのマス' }; }
+    return { di, dj, base, solid, cells: t.cells.map(mv) };
   }
 
   // 出口の点 p から向き h へ、道を限界まで伸ばす(予定の道)。ゴールのマスに入ったら、そこで終わり
@@ -107,14 +148,16 @@
     const out = { steps, ok: true, goal: false, preview: null, world: w };
     if (!start.pt) { out.ok = false; out.reason = start.problems[0]; return out; }
     // まだ繋いでいないカメラ空間は、初期配置の場所で、道を止める物になる(0039)。繋いだら、そこからは消える
-    out.waiting = types.filter(t => t.init && !order.includes(t.id)).map(t => ({ id: t.id, base: t.base.map(c => [c[0] + t.init.da, c[1] + t.init.db]) }));
+    out.waiting = types.filter(t => t.init && !order.includes(t.id)).map(t => ({ id: t.id, base: t.solid.map(c => [c[0] + t.init.da, c[1] + t.init.db]) }));
     for (const x of out.waiting) for (const c of x.base) w.taken.set(key(...c), 'まだ使っていないカメラ空間');
-    let p = start.pt, h = start.h, road = 'walk';
+    let p = start.pt, h = start.h, v = start.v, road = 'walk';   // h 箱庭での向き、v 映像での向き
     for (const id of order) {
-      const t = types[id], step = { id, ok: false };
+      const t0 = types[id], step = { id, ok: false };
       steps.push(step);
-      if (!t || !t.path) { step.reason = '型が読み取れていない'; out.ok = false; break; }
-      if (!same(t.inH, h)) { step.reason = `向きが合わない(前の出口は「${headingName(h)}」、このカットの入口は「${headingName(t.inH)}」)`; out.ok = false; break; }
+      if (!t0 || !t0.path) { step.reason = '型が読み取れていない'; out.ok = false; break; }
+      if (!videoFits(v, t0.inV)) { step.reason = `映像での向きが合わない(前の出口は「${videoName(v)}」、このカットの入口は「${videoName(t0.inV)}」)`; out.ok = false; break; }
+      if (riseOf(h) && !isVert(h) && !riseOf(t0.inH)) { step.reason = '階段の先に、平らなマスが要る(0025。階段から平らな映像への繋ぎは、まだ無い)'; out.ok = false; break; }
+      const rot = turnsTo(t0.inH, h), t = turned(t0, rot);   // 映像では繋がるのに、箱庭での向きが違うときは、回して置く
       let k = 0, f = fit(w, t, p);
       if (f.why) { step.reason = `すぐ隣に置けない(${f.why})`; out.ok = false; break; }
       const roadPts = [p], used = []; let stopWhy = t.wall ? null : '壁の映らないカットなので、すぐ隣';
@@ -127,22 +170,25 @@
         used.push(...cs); roadPts.push(e2); f = f2; k++;
       }
       for (const c of used) w.taken.set(key(...c), '道');
-      for (const c of f.base) w.taken.set(key(...c), 'カメラ空間');
+      for (const c of f.solid) w.taken.set(key(...c), 'カメラ空間');
       const mvp = q => [q[0] + f.di, q[1] + f.dj];
       Object.assign(step, { ok: true, k, stopWhy, base: f.base, cells: f.cells, path: t.path.map(mvp), cams: t.cams.map(mvp), roadIn: roadPts, roadKind: road,
-        asDrawn: f.di === 0 && f.dj === 0 });
-      p = mvp(t.exit); h = t.outH; road = t.road;
+        rot, inH: t.inH, outH: t.outH, roadH: h, asDrawn: !rot && f.di === 0 && f.dj === 0 });
+      p = mvp(t.exit); h = t.outH; v = t.outV; road = t.road;
     }
-    if (out.ok) { out.preview = Object.assign(extend(w, p, h), { kind: road }); out.goal = out.preview.goal; }
+    if (out.ok) { out.preview = Object.assign(extend(w, p, h), { kind: road }); out.goal = out.preview.goal;
+      // ゴールは回せないので、映像での向きと、箱庭での向きの両方が合わないと、着いたことにしない(0052)
+      if (out.goal && derived.goalH && !(same(h, derived.goalH) && videoFits(v, videoOf(derived.goalH)))) { out.goal = out.preview.goal = false; out.preview.why = 'ゴールへ入る向きが合わない'; } }
     return out;
   }
 
   // 並べ方を全部試す。ゴールに着いた順と、行き止まりになった順
   function allOrders(st, derived) {
-    const n = derived.types.length, solutions = [], deadEnds = [];
+    const n = derived.types.length, solutions = [], deadEnds = []; let turns = false;   // turns:どこかで、空間を回して置くことがあるか
     const rec = order => {
       const r = simulate(st, derived, order);
       if (!r.ok) return false;
+      if (r.steps.some(s => s.rot)) turns = true;
       if (r.goal) { solutions.push({ order: order.slice(), all: order.length === n, asDrawn: r.steps.every(s => s.asDrawn) }); return true; }
       let any = false;
       for (let id = 0; id < n; id++) if (!order.includes(id)) { order.push(id); if (rec(order)) any = true; order.pop(); }
@@ -151,14 +197,14 @@
       return any;
     };
     if (derived.start.pt) rec([]);
-    return { solutions, deadEnds };
+    return { solutions, deadEnds, turns };
   }
 
   // 初期配置の確かめ。箱庭の外、建物・水、スタート・ゴール、ほかの初期配置との重なり
   function checkInit(st, derived) {
     const w = newWorld(st), seen = new Map(), out = [];
     for (const t of derived.types) { if (!t.init) continue;
-      for (const c0 of t.base) { const c = [c0[0] + t.init.da, c0[1] + t.init.db];
+      for (const c0 of t.solid) { const c = [c0[0] + t.init.da, c0[1] + t.init.db];
         const why = cellBlock(w, c) || (isGoal(w, c) || (c[0] === w.start[0] && c[1] === w.start[1]) ? 'スタート・ゴールのマス' : null) || (seen.has(key(...c)) ? `${seen.get(key(...c)) + 1} と重なる` : null);
         if (why) out.push({ id: t.id, why }); seen.set(key(...c), t.id); } }
     return out;
@@ -168,7 +214,7 @@
   // 壁(建物・箱庭の端)で止まった先には、ドアができる(0047)。
   function initRoads(st, derived) {
     const w = newWorld(st), placed = derived.types.filter(t => t.init && t.path);
-    for (const t of placed) for (const c of t.base) w.taken.set(key(c[0] + t.init.da, c[1] + t.init.db), 'ほかのカメラ空間');
+    for (const t of placed) for (const c of t.solid) w.taken.set(key(c[0] + t.init.da, c[1] + t.init.db), 'ほかのカメラ空間');
     const kindOf = h => isVert(h) ? 'ladder' : isAxis(h) ? 'walk' : 'stairs';
     const run = (p, h) => { const pts = [p]; let q = p, why = null;
       for (let guard = 0; guard < 64 && !why; guard++) { for (const c of roadCells(q, h)) { why = cellBlock(w, c) || (isGoal(w, c) ? 'ゴール' : (c[0] === w.start[0] && c[1] === w.start[1]) ? 'スタート' : null); if (why) break; }
@@ -177,5 +223,5 @@
     return placed.map(t => { const mv = q => [q[0] + 2 * t.init.da, q[1] + 2 * t.init.db];
       return { id: t.id, back: run(mv(t.entry), [-t.inH[0], -t.inH[1]]), fwd: run(mv(t.exit), t.outH) }; });
   }
-  globalThis.HitoRules = { initRoads, checkInit, deriveTypes, simulate, allOrders, headingName, baseCells, roadCells };
+  globalThis.HitoRules = { initRoads, checkInit, deriveTypes, simulate, allOrders, headingName, baseCells, roadCells, riseOf, levelOf, lift, videoOf };
 })();

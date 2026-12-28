@@ -1,7 +1,8 @@
 // 箱庭:空間・道・階段の立体を作り、風景として描く
 import { meshOf, bushMesh, isTop, droneMesh } from '../../bridge/mesh.js';
 import { build } from '../../bridge/rule.js';
-import { FX, V, LG, S2, RT, RH, X0, CUT, nameOf, HVEC, rgb, TONE, stairEdge, toneCss, PAT, G } from './config.js';
+import { FX, V, LG, S2, RT, RH, X0, CUT, nameOf, HVEC, rgb, TONE, stairEdge, toneCss, PAT, G, CAMT } from './config.js';
+import { levelOf, riseOf } from '../../rules/index.js';
 import { S, ent, bx, g, glc, grain, P2, toBox } from './state.js';
 
 // ---- 立体 ----
@@ -22,20 +23,91 @@ function part(items, extra = [], old = {}) {
   };
 }
 
-function makeEnt(key, kind, cell, inH, outH, items, extra) {
-  const e = { key, kind, ref: cell.slice(), pos: cell.slice(), slide: null, inH, outH, m: part(items, extra) };
-  // カメラ(浮かぶ球):空間の手前の角から、もう1つ手前の交点。低く浮き、プロペラは下。(仮。カメラごとの置き場所は、後でステージのデータに持たせる)
-  const d = [2, 2, 0.2, 'down']; // 箱庭の枠の外(余白)へ出てもよい
-  const info = droneMesh({
-    color: V.cam.color,
-    size: V.cam.size,
-    base: [cell[0] + d[0], cell[1] + d[1]],
-    z: LG + d[2],
-    target: [cell[0] + 0.5, cell[1] + 0.5, LG + 0.2],
-    prop: d[3],
+// 床の一覧(floors)から、橋の部品を作る。c は床の場所の原点のマス。平らな床は橋の1マス、階段は橋の1マスの上に段を重ねる
+//   links(f, i) は、その床が繋がる向き。階段の下のアーチは、いつも1マスに1つ
+const NAMES = v => [nameOf(v), nameOf([-v[0], -v[1]])];
+export function floorItems(floors, c, links = null, period = 1) {
+  return floors.flatMap((f, i) => {
+    const x = c[0] + f.a,
+      y = c[1] + f.b,
+      H = LG + f.z;
+    if (!f.dir) return build({ theme: 'arch', H, cells: [{ x, y }], links: links(f, i) }, { period });
+    const base = build({ theme: 'arch', H, cells: [{ x, y }], links: NAMES(f.dir) }, { period: 1 }).filter(it => it.part !== 'rail' && it.part !== 'post');
+    return [...base, ...stepItems(x, y, H, f.dir)];
   });
-  e.cam = { info, body: S.R.mesh(info.data), prop: S.R.mesh(info.prop) };
+}
+
+// 階段1マス分の段(1マスで高さ1、8段)。手すりは段ごと。段の立ち上がりには、石の色の面を付ける(段が見えるように)
+function stepItems(x, y, H, up) {
+  const out = [],
+    n = 8,
+    // u は上る向きに進んだ長さ(0〜1)、w は横
+    B = (part, u0, u1, w0, w1, z0, z1) => {
+      const m = up[0] + up[1] > 0 ? [u0, u1] : [1 - u1, 1 - u0],
+        b = up[0] ? { x0: x + m[0], x1: x + m[1], y0: y + w0, y1: y + w1 } : { x0: x + w0, x1: x + w1, y0: y + m[0], y1: y + m[1] };
+      out.push({ kind: 'box', part, b: { ...b, z0, z1 } });
+    };
+  for (let i = 0; i < n; i++) {
+    const u0 = i / n,
+      u1 = (i + 1) / n,
+      z = H + u1;
+    B('deck', u0, u1, 0, 1, H, z);
+    B('rail', u0 - 0.004, u0 + 0.02, RT, 1 - RT, z - 1 / n, z - 0.004);
+    for (const w of [0, 1 - RT]) B('rail', u0, u1, w, w + RT, z, z + RH);
+  }
+  return out;
+}
+
+// カメラ(浮かぶ球)の置き場所と画角。空間の床の真ん中から、カメラの側(view。無ければ手前)へ離した、マス目の交点。低く浮き、プロペラは下(仮)
+//   1マスの空間:手前の角から、もう1つ手前の交点。階段の空間:床が2マス分あるので、さらに離して、少し高く、画角を狭める
+function camOf(cell, floors, view) {
+  const n = floors.length,
+    mid = k => floors.reduce((v, f) => v + f[k], 0) / n + 0.5,
+    tall = floors.some(f => f.dir),
+    m = [cell[0] + mid('a'), cell[1] + mid('b')],
+    h = tall ? floors.reduce((v, f) => v + f.z + (f.dir ? 0.5 : 0), 0) / n : 0, // 床の高さの真ん中
+    far = tall ? CAMT.far : 1.5,
+    snap = v => (view[0] * view[1] > 0 ? Math.floor(v + 0.5) : v);
+  return {
+    base: [snap(m[0] + view[0] * far), snap(m[1] + view[1] * far)],
+    z: tall ? h + CAMT.z : 0.2,
+    target: [m[0], m[1], LG + (tall ? h / 2 + CAMT.look : 0.2)],
+    fov: tall ? CAMT.fov : V.video.fov,
+  };
+}
+
+// 映像にだけ映す、空間の前後の道1マスずつ(先は白へ溶ける)。箱庭の道は使わない:どこに置いても、映像は変わらない(0038)
+function viaItems(cell, floors, shape, inH, outH) {
+  const path = shape ? shape.path : [[0.5, 0.5, 0]],
+    out = [];
+  const add = (h, p, k) => {
+    // p から向き h へ(k=1)、または h で p へ来る(k=-1)1マス
+    const l = levelOf(h),
+      up = riseOf(h) * k,
+      q = shape ? p : [0.5 + (l[0] * k) / 2, 0.5 + (l[1] * k) / 2, 0];
+    out.push({ a: Math.floor(q[0] + (l[0] * k) / 2), b: Math.floor(q[1] + (l[1] * k) / 2), z: q[2] + Math.min(0, up), dir: up ? [l[0] * k * up, l[1] * k * up] : null, l });
+  };
+  if (inH) add(inH, path[0], -1);
+  if (outH) add(outH, path[path.length - 1], 1);
+  return floorItems(out, cell, f => NAMES(f.l));
+}
+
+function makeEnt(key, kind, cell, inH, outH, items, extra, shape) {
+  const floors = shape ? shape.floors : [{ a: 0, b: 0, z: 0, dir: null }];
+  const e = { key, kind, ref: cell.slice(), pos: cell.slice(), slide: null, inH, outH, floors, shape, m: part(items, extra), via: part(tag(viaItems(cell, floors, shape, inH, outH)), []) };
+  const c = camOf(cell, floors, shape ? shape.view : [1, 1]); // 箱庭の枠の外(余白)へ出てもよい
+  const info = droneMesh({ color: V.cam.color, size: V.cam.size, base: c.base, z: LG + c.z, target: c.target, prop: 'down' });
+  e.cam = { info, fov: c.fov, body: S.R.mesh(info.data), prop: S.R.mesh(info.prop) };
   return e;
+}
+
+// 道を止める建物(ステージの blocks):道の面から1マス立ち上がる、飾りのない石の塔(仮)。足は橋と同じように下へ溶ける
+export function makeBlocks() {
+  const items = S.L.blocks.flatMap(([x, y]) => {
+    const box = (part, d, z0, z1) => ({ kind: 'box', part, b: { x0: x + d, x1: x + 1 - d, y0: y + d, y1: y + 1 - d, z0: LG + z0, z1: LG + z1 } });
+    return [box('pier', 0.06, -LG, 0.86), box('deck', 0.02, 0.86, 1)];
+  });
+  return items.length ? part(tag(items, 6.1)) : null;
 }
 
 function stairMesh(up, seed) {
@@ -120,21 +192,13 @@ export function makeEnts() {
   );
   out[0].stair = stairOf(sc, false);
   for (const sp of S.L.spaces) {
-    if (!sp.opt) continue;
-    const t = T.types[sp.id],
-      links = [nameOf([-t.inH[0], -t.inH[1]]), nameOf(t.outH)];
-    out.push(
-      makeEnt(
-        sp.id,
-        'space',
-        sp.init,
-        t.inH,
-        t.outH,
-        tag(build({ theme: 'arch', H: LG, cells: cellsOf(sp.init), links }, { period: 1 }), 1.7 + sp.id * 2.1),
-        [],
-        [sp.home],
-      ),
-    );
+    if (!sp.shape) continue;
+    const t = sp.shape,
+      fl = t.floors,
+      // 床が繋がる向き:前後の床と、入口・出口の側
+      to = (f, q, h) => (q ? nameOf([q.a - f.a, q.b - f.b]) : nameOf(levelOf(h))),
+      links = (f, i) => [to(f, fl[i - 1], [-t.inH[0], -t.inH[1]]), to(f, fl[i + 1], t.outH)];
+    out.push(makeEnt(sp.id, 'space', sp.init, t.inH, t.outH, tag(floorItems(fl, sp.init, links), 1.7 + sp.id * 2.1), [], t));
   }
   const gh = HVEC[S.L.goal.opt.din] || [0, -1],
     gl = nameOf([-gh[0], -gh[1]]),
@@ -179,7 +243,7 @@ export function buildRoads() {
   S.ext = {};
   for (const c of S.st.roads) {
     const p = cur && cur.cells[cur.cells.length - 1];
-    if (!cur || cur.own !== c.own || cur.v[0] !== c.v[0] || cur.v[1] !== c.v[1] || Math.abs(p.x - c.x) + Math.abs(p.y - c.y) !== 1) {
+    if (!cur || cur.own !== c.own || cur.v[0] !== c.v[0] || cur.v[1] !== c.v[1] || p.x + c.v[0] !== c.x || p.y + c.v[1] !== c.y) {
       cur = { own: c.own, v: c.v, cells: [], fade: false };
       runs.push(cur);
     }
@@ -189,21 +253,19 @@ export function buildRoads() {
   S.roads = runs.map((r, i) => {
     const cells = r.cells.map(c => ({ x: c.x, y: c.y })),
       last = cells[cells.length - 1],
+      up = r.cells[0].up, // 階段の道の、上る向き。平らなら null
+      l = levelOf(r.v),
+      tip = c => [l[0] > 0 ? c.x : l[0] < 0 ? c.x + 1 : 0, l[1] > 0 ? c.y : l[1] < 0 ? c.y + 1 : 0, l[0], l[1]], // そのマスの、進む向きの始まりの辺から溶ける
       mine = r.own === 'hero';
-    let edge = null;
-    if (r.fade && mine)
-      edge = [r.v[0] > 0 ? last.x : r.v[0] < 0 ? last.x + 1 : 0, r.v[1] > 0 ? last.y : r.v[1] < 0 ? last.y + 1 : 0, r.v[0], r.v[1]];
-    else if (r.fade) {
-      for (let k = 1; k <= 3; k++) cells.push({ x: last.x + r.v[0] * k, y: last.y + r.v[1] * k });
-      const e = cells[cells.length - 1];
-      edge = [r.v[0] > 0 ? e.x : r.v[0] < 0 ? e.x + 1 : 0, r.v[1] > 0 ? e.y : r.v[1] < 0 ? e.y + 1 : 0, r.v[0], r.v[1]];
-    } // 余白へ3マス続き、先が溶ける
-    if (!mine) {
-      const e = ent(r.own);
-      if (e) (S.ext[r.own] = S.ext[r.own] || {})[e.outH && r.v[0] === e.outH[0] && r.v[1] === e.outH[1] ? 'fwd' : 'back'] = { cells, edge };
-    }
-    S.pool[i] = part(tag(build({ theme: 'arch', H: LG, cells, axis: r.v[0] ? 'x' : 'y' }, { period: V.period })), [], S.pool[i]);
-    return { m: S.pool[i], edge, own: r.own, id: r.own + ':' + cells.map(c => c.x + ',' + c.y).join(';'), z: 0 };
+    if (r.fade && !mine) for (let k = 1; k <= 3; k++) cells.push({ x: last.x + r.v[0] * k, y: last.y + r.v[1] * k }); // 余白へ3マス続き、先が溶ける
+    const edge = r.fade ? tip(cells[cells.length - 1]) : null;
+    if (!mine && ent(r.own)) (S.ext[r.own] = S.ext[r.own] || {})[r.cells[0].back ? 'back' : 'fwd'] = { cells, edge, near: r.cells.map(c => c.near) };
+    // 平らな道は、続いた橋。階段の道は、1マスごとに高さ 0 から始まる段(見た目では、ひと続きの階段になる)
+    const items = up
+      ? cells.flatMap(c => floorItems([{ a: 0, b: 0, z: 0, dir: up }], [c.x, c.y]))
+      : build({ theme: 'arch', H: LG, cells, axis: r.v[0] ? 'x' : 'y' }, { period: V.period });
+    S.pool[i] = part(tag(items), [], S.pool[i]);
+    return { m: S.pool[i], edge, own: r.own, id: r.own + (up ? ':up' : ':') + cells.map(c => c.x + ',' + c.y).join(';'), z: 0 };
   });
   if (S.phase !== 'clear' && S.phase !== 'done') {
     const g = ent('goal'),
@@ -265,7 +327,7 @@ export function lookOf(now, dpr) {
   };
 }
 
-// いま描く立体の一覧:上の面、足、茂み、カメラ(ドローン)
+// いま描く立体の一覧:上の面、足、茂み、カメラ(ドローン)。own は、1つの空間の映像に映る物
 export function sceneOf(now) {
   const Z = [0, 0, -LG],
     offs = S.ents.map(e => [e.pos[0] - e.ref[0], e.pos[1] - e.ref[1], -LG]);
@@ -280,6 +342,12 @@ export function sceneOf(now) {
   const stairs = S.ents
     .filter(e => e.stair)
     .map(({ stair: t }) => ({ mesh: t.mesh, off: [t.at[0], t.at[1], -LG], rot: t.rot, edge: stairEdge(t) }));
+  const own = e => {
+    const off = offs[S.ents.indexOf(e)];
+    return ['top', 'legs', 'bush'].flatMap(k => [e.m, e.via].map(m => ({ mesh: m[k], off, texO: off }))).concat(
+      e.stair ? [{ mesh: e.stair.mesh, off: [e.stair.at[0], e.stair.at[1], -LG], rot: e.stair.rot, edge: stairEdge(e.stair) }] : [],
+    );
+  }; // 空間 e の映像に映る物
   const cams = S.ents.flatMap((e, i) => {
     if (S.fx && FX.kind === 'a' && e === S.fx.e && S.fx.stage === G.fly) return []; // 案 a では、飛んでいる間は消える
     const up = e.flyT && now > e.flyT ? ((now - e.flyT) / 1000) ** 2 * 10 : 0; // クリアでは、上へ飛んでいく
@@ -293,11 +361,13 @@ export function sceneOf(now) {
       { mesh: e.cam.prop, off: [hub[0] + o[0], hub[1] + o[1], hub[2] + o[2] + bob], rot: [Math.cos(sp), Math.sin(sp)] },
     ];
   });
+  const blocks = k => (S.M.blocks ? [{ mesh: S.M.blocks[k], off: Z, texO: Z }] : []);
   return {
-    top: [...entParts('top'), ...roadParts('top'), ...stairs],
-    legs: [...entParts('legs'), ...roadParts('legs')],
-    bush: [...entParts('bush'), ...roadParts('bush')],
+    top: [...entParts('top'), ...roadParts('top'), ...blocks('top'), ...stairs],
+    legs: [...entParts('legs'), ...roadParts('legs'), ...blocks('legs')],
+    bush: [...entParts('bush'), ...roadParts('bush'), ...blocks('bush')],
     cams,
+    own,
   };
 }
 

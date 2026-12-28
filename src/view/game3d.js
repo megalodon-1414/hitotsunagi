@@ -2,7 +2,7 @@
 // ・決まりの計算は src/rules、ステージを遊べる形に直すのは level.js(どちらも画面なし)
 // ・中身は play3d/ に、役割ごとに分けてある(src/README.md)。ここは、始める所、操作、毎コマの順番だけ
 // ・箱庭の場所は見た目の場所。歩く面を高さ 0 に置き、足は下へ伸ばして地の色に溶かす。六角形の外は見せない
-// ・まだ無いこと:繋がらないときの見せ方、カメラごとの置き場所、高さのあるステージ
+// ・まだ無いこと:繋がらないときの見せ方、カメラごとの置き場所、梯子など真上・真下の動き、回して置く繋ぎ
 import { orthoVP, createRenderer } from '../bridge/gl.js';
 import { gridPlane } from '../bridge/mesh.js';
 import { SUN } from '../bridge/paint.js';
@@ -12,7 +12,7 @@ import { K } from '../camera-space/base.js';
 import { heroWalkFrames } from '../character/hero.js';
 import { buildLevel, stateOf } from './level.js';
 import { OTHER, PAT, V, mixHex, INTRO, HH } from './play3d/config.js';
-import { lookOf, sceneOf, drawGarden, makeEnts } from './play3d/garden.js';
+import { lookOf, sceneOf, drawGarden, makeEnts, makeBlocks } from './play3d/garden.js';
 import { fxStep, fxHero, fxMarks, fxSwell } from './play3d/join.js';
 import { marks } from './play3d/marks.js';
 import { setPat } from './play3d/panel.js';
@@ -165,6 +165,7 @@ try {
   S.M.other = heroWalkFrames(OTHER, HH, 16).map(d => S.R.mesh(d));
   S.M.grid = S.R.mesh(gridPlane(0.004, [-S.N, S.N, -S.N, S.N]));
   S.ents = makeEnts();
+  S.M.blocks = makeBlocks();
   S.walkD = -INTRO;
   if (S.L.problems.length) {
     elMsg.textContent = 'このステージは、まだ遊べません:' + S.L.problems.join(' / ');
