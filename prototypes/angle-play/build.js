@@ -3,7 +3,7 @@
 import { createScene, perspective, look as look0, ID } from '../match-stage/scene.js';
 import { build } from '../../src/bridge/rule.js';
 import { meshOf, bushMesh, droneMesh, gridPlane, isTop, STRIDE } from '../../src/bridge/mesh.js';
-import { V, LG, HH, OTHER, rgb } from '../../src/view/play3d/config.js';
+import { V, S2, LG, HH, OTHER, rgb } from '../../src/view/play3d/config.js';
 import { heroParts, heroPose, heroBake, heroWalkFrames, walkFrame } from '../../src/character/hero.js';
 import { HEAD } from './rules.js';
 
@@ -86,6 +86,8 @@ export function viewOf({ az = 0, c, sc }, W, H) {
   };
   return { vp, pr };
 }
+// p にいる物を、全体に v だけ(0〜1)地の色へ溶かす
+export const fadeAll = (p, v) => [p[0] - v * 100, p[1], 0.01, 0];
 export { perspective };
 export const look = (video, hex = 6) => {
   const l = look0(video);
@@ -164,21 +166,8 @@ export function createBuild(R) {
     }
     return o;
   };
-  const DOCK = ['#e0412f', '#b52f20', '#8f2418'];
 
   const P = {
-    // 受け皿:道の入口(-x へ歩く向きで、原点のマスの +x の辺)に立つ。道の下へ張り出した皿と、両脇の柱
-    dock: () =>
-      solid('dock', () => {
-        const d = (x0, x1, y0, y1, z0, z1) => ({ kind: 'box', part: 'door', col: DOCK, b: { x0, x1, y0, y1, z0: LG + z0, z1: LG + z1 } });
-        return [d(0.94, 1.32, -0.14, 1.14, -0.5, -0.38), d(0.94, 1.32, -0.14, -0.04, -0.5, 0.06), d(0.94, 1.32, 1.04, 1.14, -0.5, 0.06), d(0.94, 1.06, -0.14, -0.02, 0.06, 0.46), d(0.94, 1.06, 1.02, 1.14, 0.06, 0.46)];
-      }),
-    // 撮れる場所の形だけ(縁取りに使う。足は入れない)
-    plate: side => [
-      { items: P.road(0).slice(0, 1), l: [0, 0] },
-      { items: P.stair().slice(0, 1), l: [-1, 0] },
-      { items: solid('head' + side, () => [box('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, -0.3, TOWER)]).slice(1, 2), l: [-1, 0] },
-    ],
     beams,
     // 回り舞台:撮れる場所の下の、丸い台。押すと回せることを、物の形で示す
     turntable: side => {
@@ -257,6 +246,12 @@ export function pathPoints(road) {
   });
   return pts;
 }
+// 階段(始まり・終わり)を通る道筋。画面の下から上がってきて、画面の上へ出ていく
+const slope = ({ end: [x, y], z }, n) => [x + 0.5 - S2 * n, y + 0.5 - S2 * n, z + Math.sign(n) * Math.max(0, Math.abs(n) - 0.75)];
+export const climbIn = road => [-3.4, -0.75, 0].map(n => slope(road, n));
+export const climbOut = road => [0, 0.75, 3.4].map(n => slope(road, n));
+// 階段の端で、地の色へ溶かす(up は、ゴールの階段)
+export const climbEdge = (road, up) => { const d = up ? -1 : 1, p = slope(road, -d * 1.7); return [p[0], p[1], (d * S2) / 1.8, (d * S2) / 1.8]; };
 // 各マスに入る向きと、出る向き
 export function cellDirs(road) {
   const to = (a, b) => (b[0] !== a[0] ? 'x' : 'y');

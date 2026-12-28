@@ -48,6 +48,7 @@ const PLAYERS = {
       await page.waitForFunction(k => window.__angle.state().stop === k, k, { timeout: 30000 });
     };
     await until(() => window.__angle.state().busy === 0); await page.evaluate(() => window.__angle.rate(3)); await shot('start');
+    await page.evaluate(() => { window.__angle.S.lonely = 99; }); await until(() => window.__angle.state().point === 'A' && window.__angle.state().busy === 0); await shot('point');   // 待っていると、ドローンが次の場所を示す
     await tap('A');
     for (const dx of [60, 130, 130, -90]) { await page.mouse.move(195, 300); await page.mouse.down(); await page.mouse.move(195 + dx, 300, { steps: 3 }); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForFunction(() => window.__angle.state().stop, null, { timeout: 30000 }); }   // どこで離しても、どれかの画角に止まる
     await turn('show'); await shot('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'fx'); await turning();
