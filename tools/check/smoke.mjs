@@ -26,12 +26,37 @@ const PAGES = [
   { name: 'bridge-look', file: 'prototypes/bridge-look/index.html', play: 'look', seconds: 2 },
   { name: 'bridge-3d', file: 'prototypes/bridge-3d/index.html', play: 'look3d', seconds: 2 },
   { name: 'hero', file: 'prototypes/hero/index.html', play: 'none', seconds: 3 },
+  { name: 'angle-play', file: 'prototypes/angle-play/index.html', play: 'angle', seconds: 1 },
   { name: 'bridge-set', file: 'prototypes/bridge-look/set.html', play: 'none', seconds: 2 },
 ];
 
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
 const PLAYERS = {
   none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
+  // 画角を探す試作:空間を押す → 指で回して止める → 間違えると崩れて戻る → 左右が逆だと繋がらない → 正しく繋いでゴール → もう一度
+  angle: async (page, seconds, shot) => {
+    await page.waitForFunction(() => window.__angle && window.__angle.ready);
+    const state = () => page.evaluate(() => window.__angle.state()), until = f => page.waitForFunction(f, null, { timeout: 90000 });
+    const want = async (what, f) => { const st = await state(); if (!f(st)) await page.evaluate(m => console.error(m), `画角を探す試作:${what}。今の状態 ${JSON.stringify(st)}`); };
+    const turning = () => until(() => window.__angle.state().mode === 'turn'), whole = () => until(() => window.__angle.state().mode === 'whole');
+    const tap = async id => { const [x, y] = await page.evaluate(k => window.__angle.at(k), id); await page.mouse.click(x, y); await turning(); };
+    const turn = async k => {
+      for (let i = 0; i < 8; i++) {
+        const dx = await page.evaluate(k => window.__angle.toStop(k), k); if (Math.abs(dx) < 2) break;
+        const m = Math.max(-150, Math.min(150, dx)); await page.mouse.move(195 - m / 2, 300); await page.mouse.down(); await page.mouse.move(195 + m / 2, 300, { steps: 3 }); await page.waitForTimeout(120); await page.mouse.up();
+      }
+      await page.waitForFunction(k => window.__angle.state().stop === k, k, { timeout: 30000 });
+    };
+    await until(() => window.__angle.state().busy === 0); await page.evaluate(() => window.__angle.rate(3)); await shot('start');
+    await tap('A'); await turn('show'); await shot('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'fx'); await turning();
+    await want('間違えると、崩れて、回す画面へ戻る', st => st.open === 'A' && st.used.length === 0);
+    await turn('hide'); await shot('hide'); await page.click('#go'); await whole(); await want('階段を隠すと、低い道に届く', st => st.used.join() === 'A'); await shot('low');
+    await page.click('#undo'); await want('巻き戻せる', st => st.used.length === 0); await tap('A'); await turn('hide'); await page.click('#go'); await whole();
+    await tap('B'); await turn('rev'); await page.click('#go'); await turning(); await want('左右が逆だと、繋がらない', st => st.used.length === 1 && st.open === 'B');
+    await turn('show'); await page.click('#go'); await until(() => window.__angle.state().mode === 'done'); await want('ゴールに着く', st => st.used.join() === 'A,B'); await shot('done');
+    await page.evaluate(() => window.__angle.rate(1)); await page.click('#again'); await whole(); await want('もう一度遊べる', st => st.used.length === 0);
+    await page.waitForTimeout(seconds * 1000);
+  },
   // 橋を3Dで描く実験:3つの描き方を切り替える → 空間を繋ぐ(足が消えて、着いてから現れるか)→ 回す
   look3d: async (page, seconds, shot) => {
     await page.waitForFunction(() => window.__look3d && window.__look3d.ready);
