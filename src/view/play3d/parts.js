@@ -1,10 +1,10 @@
-// 立体の部品:道、階段、塔、窓と門、スタートとゴール、人物、ドローン、平らな色の棒
+// 立体の部品:道、崩れた端とかけら、階段、塔、窓と門、スタートとゴール、人物、ドローン
 //   どれも、原点のマスに、歩く面を高さ 0 にして作り、向きと場所は描くときに付ける(pose)
 import { meshOf, bushMesh, droneMesh, isTop, STRIDE } from '../../bridge/mesh.js';
 import { SUN } from '../../bridge/paint.js';
 import { build, THEMES } from '../../bridge/rule.js';
 import { heroParts, heroPose, heroBake, heroWalkFrames, walkFrame, walkPhase, climbPhase } from '../../character/hero.js';
-import { V, LG, HH, OTHER, FRAME, S2, RT, RH, X0, CUT, TONE, rgb, mixHex } from './config.js';
+import { V, LG, HH, DRONE, OTHER, FRAME, S2, RT, RH, X0, CUT, TONE, rgb, mixHex } from './config.js';
 import { lookEdge, toWorld, turnOf } from './space.js';
 
 const TOWER = 1.6, // 塔の高さ(床から)。低いと階段がはみ出す
@@ -133,38 +133,38 @@ export function createParts(R) {
     return it;
   }
 
-  // 光も影も付かない、平らな色の棒。[始まり, 終わり, 太さ, 色]
-  function beams(list, old) {
-    const o = [],
-      face = (a, b, c, d, col) => [a, b, c, a, c, d].forEach(p => o.push(...p, 0, 0, 1, ...col, 0, 0, 5));
-    for (const [a, b, w, hex] of list) {
-      const col = rgb(hex),
-        f = b.map((v, i) => v - a[i]),
-        l = Math.hypot(...f) || 1,
-        n = f.map(v => v / l),
-        r0 = Math.abs(n[2]) > 0.9 ? [1, 0, 0] : [-n[1], n[0], 0],
-        rl = Math.hypot(...r0),
-        r = r0.map(v => (v / rl) * w),
-        u = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]],
-        c = (p, i, j, e) => p.map((v, k) => v + r[k] * i + u[k] * j + n[k] * e * w),
-        ring = (p, e) => [c(p, 1, 1, e), c(p, -1, 1, e), c(p, -1, -1, e), c(p, 1, -1, e)],
-        A = ring(a, -1),
-        B = ring(b, 1);
-      for (let i = 0; i < 4; i++) face(A[i], A[(i + 1) % 4], B[(i + 1) % 4], B[i], col);
-      face(...A, col);
-      face(...B, col);
-    }
-    return R.mesh(new Float32Array(o), old);
+  // 崩れた道の端。-x の側へ伸びて途切れる(up なら、+x の側へ)。奥(y=0)ほど長く残る
+  function brokenItems(up) {
+    const long = up ? [0.2, 0.42, 0.1, 0.36, 0.06, 0.44, 0.16, 0.3] : [0.5, 0.64, 0.32, 0.56, 0.14, 0.38, 0.02, 0.2],
+      it = [],
+      put = (part, l0, l1, y0, y1, z0, z1) => l1 > l0 && it.push(up ? cube(part, l0, l1, y0, y1, z0, z1) : cube(part, 1 - l1, 1 - l0, y0, y1, z0, z1));
+    long.forEach((l, i) => {
+      const y0 = i / 8,
+        y1 = y0 + 1 / 8;
+      put('deck', 0, l, y0, y1, -0.16, 0);
+      put('pier', 0, l * [0.75, 0.55, 0.8, 0.5][i % 4], y0, y1, -0.34, -0.16);
+      put('pier', 0, l * [0.35, 0.5, 0.2, 0.4][i % 4], y0, y1, -0.56, -0.34);
+    });
+    put('rail', 0, long[0] - 0.02, 0, RT, 0, RH);
+    put('rail', 0, long[7] - 0.05, 1 - RT, 1, 0, RH);
+    const bits = up // 宙に残ったかけら [離れ, y, 高さ, 大きさ]
+      ? [[0.52, 0.55, -0.5, 0.15], [0.7, 0.3, -0.8, 0.12], [0.42, 0.8, -0.95, 0.1], [0.62, 0.62, -1.3, 0.08]]
+      : [[0.78, 0.2, -0.12, 0.16], [0.62, 0.62, -0.2, 0.14], [1.02, 0.5, -0.4, 0.12], [0.86, 0.86, -0.62, 0.1], [1.2, 0.3, -0.75, 0.08]];
+    for (const [l, y, z, n] of bits) put('pier', l, l + n, y, y + n, z, z + n);
+    return it;
   }
+  // 崩れて落ちるかけら。マスの真ん中に置く
+  const CHUNKS = [['deck', 0.3, 0.2, 0.12], ['deck', 0.18, 0.18, 0.12], ['pier', 0.2, 0.2, 0.2], ['pier', 0.12, 0.12, 0.12], ['pier', 0.28, 0.2, 0.24], ['rail', 0.4, RT, RH]],
+    chunkItems = ([part, x, y, z]) => [cube(part, 0.5 - x / 2, 0.5 + x / 2, 0.5 - y / 2, 0.5 + y / 2, -z, 0)];
 
   const towerBox = (side, z0, more) => cube('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, z0, TOWER, more);
   const P = {
-    beams,
+    broken: up => solid('broken' + up, () => brokenItems(up)),
+    chunk: i => solid('chunk' + (i % CHUNKS.length), () => chunkItems(CHUNKS[i % CHUNKS.length])),
     // 道1マス(-x へ歩く向き)。n は、アーチの継ぎ目を続けるための番号
     road: n => solid('road' + (n & 1), () => roadItems([[n & 1, 0]], { axis: 'x' }), [n & 1, 0]),
     stair: () => solid('stair', stairItems),
     tower: side => solid('tower' + side, () => [towerBox(side, -LG, { seed: 9, col: WCOL })]),
-    towerHead: side => solid('head' + side, () => [towerBox(side, -0.3)]).slice(1, 2), // 縁取りに使う、床から上だけの塔
     // 盤面の道の1マス。links は繋がる辺。float は、足が無く、浮いている(下を道が通れる)
     cell(links, [x, y], float) {
       const i = x & 1,
@@ -182,13 +182,15 @@ export function createParts(R) {
         ...solid('endstair' + up, () => endStair(up)).map(it => ({ ...it, rot: [k, k], off: [x + 0.5, y + 0.5, z], texO: NONE, edge })),
       ];
     },
-    // ドローン(原点に浮き、-x を見る)。羽根は別の立体
-    drone() {
-      if (!cache.has('drone')) {
-        const d = droneMesh({ color: V.cam.color, size: 1.25, base: [0, 0], z: 0, target: [-1, 0, -0.35], prop: 'down' });
-        cache.set('drone', { body: R.mesh(d.data), prop: R.mesh(d.prop), hub: d.hub });
+    // ドローン(原点に浮き、-x を見る)。t はレンズの上下の傾き。羽根は別の立体で、少しずつ回した6枚
+    drone(color, t) {
+      const key = 'drone' + color + t.toFixed(2);
+      if (!cache.has(key)) {
+        const [, mid, , band] = DRONE[color],
+          d = droneMesh({ color: mid, line: band, eye: '#dbe6e6', size: 1.25, base: [0, 0], z: 0, target: [-1, 0, t], prop: 'up' });
+        cache.set(key, { body: R.mesh(d.data), props: d.props.map(p => R.mesh(p)) });
       }
-      return cache.get('drone');
+      return cache.get(key);
     },
   };
 
@@ -234,12 +236,4 @@ export const SHAPES = {
   tower: (P, s) => [[P.road(0), [0, 0]], [P.stair(), [-1, 0], 'up'], [P.tower(s.side), [-1, 0]]],
   gate: P => [...flat(P), [P.frame('gate', 'nx'), [0, 0]]],
   look: (P, s) => [...flat(P), [P.frame('window', lookEdge(s)), [0, 0]]],
-};
-// 縁取りに使う、床から上だけの形
-const tops = P => [[P.road(0).slice(0, 1), [0, 0]], [P.road(1).slice(0, 1), [-1, 0]]];
-export const PLATES = {
-  plain: P => tops(P),
-  tower: (P, s) => [[P.road(0).slice(0, 1), [0, 0]], [P.stair().slice(0, 1), [-1, 0]], [P.towerHead(s.side), [-1, 0]]],
-  gate: P => [...tops(P), [P.frame('gate', 'nx'), [0, 0]]],
-  look: (P, s) => [...tops(P), [P.frame('window', lookEdge(s)), [0, 0]]],
 };

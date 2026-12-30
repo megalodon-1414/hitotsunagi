@@ -2,13 +2,13 @@
 import { HOME, T } from './config.js';
 import { makeGhost, zoomTo } from './garden.js';
 import { ui, flash } from './panel.js';
-import { aimPose, mixPose, shootPose } from './people.js';
+import { firstStop, mixPose, shootPose, sidePose } from './people.js';
 import { see } from './play.js';
 import { angleOf } from './space.js';
 import { stopsOf } from '../../data/find/sets.js';
 import { S, clamp, ease, lerp, line, spaceOf, tween, wrap, wholeView } from './state.js';
 
-// 空間 id へ近づく。押した空間のほかが白く消え、カメラが近づく。d0 は、間違えて戻ってきたときの向き
+// 空間 id へ近づく。その空間のほかが白く消え、カメラが近づく。最初から画角に止まっていて、そのまま「繋げる」を押せる。d0 は、間違えて戻ってきたときの向き
 export async function enter(id, d0) {
   const s = spaceOf(id),
     from = S.dr,
@@ -17,17 +17,18 @@ export async function enter(id, d0) {
       S.dr = mixPose(from, shootPose(s), ease(clamp(k)));
     };
   S.tweens = S.tweens.filter(t => t.key !== 'dr');
+  S.goal = null;
+  S.vel = [0, 0, 0];
   S.mode = 'fx';
-  see(S.shots.length - 1); // 見返していたら、いちばん新しい映像へ戻す(繋ぐのは、いつもその続き)
+  if (S.see !== S.shots.length - 1 || !S.lap) see(S.shots.length - 1, true); // 見返していたら、いちばん新しい映像へ戻す(繋ぐのは、いつもその続き)
   S.ghost = { white: makeGhost(id), w: 0, a: 1 };
   S.aim = null;
   S.open = id;
   S.focus = true;
-  S.stop = null;
   S.touched = false;
-  S.clear = 0;
   S.stops = stopsOf(s).map(k => ({ k, d: angleOf(s, k) }));
   S.d = S.raw = HOME;
+  S.stop = d0 == null ? firstStop(s) : nearest(d0).k;
   zoomTo(s, 0, HOME);
   ui();
   await tween(T.white, k => {
@@ -36,7 +37,7 @@ export async function enter(id, d0) {
     dr((k * T.white) / all);
   }, line);
   S.ghost = null;
-  const to = HOME + wrap((d0 ?? HOME) - HOME);
+  const to = HOME + wrap(S.stops.find(x => x.k === S.stop).d - HOME);
   await tween(T.zoom, k => {
     const e = ease(k);
     S.d = lerp(HOME, to, e);
@@ -44,7 +45,7 @@ export async function enter(id, d0) {
     dr((T.white + k * T.zoom) / all);
   }, line);
   S.raw = S.d;
-  S.touched = d0 != null; // 間違えて戻ってきたときは、同じ画角の映像をそのまま見せる
+  S.clear = 1;
   S.mode = 'turn';
   ui();
 }
@@ -53,7 +54,7 @@ export async function leave() {
   const s = spaceOf(S.open),
     d = HOME + wrap(S.d - HOME),
     from = S.dr,
-    to = aimPose(s);
+    to = sidePose(s);
   S.mode = 'fx';
   S.focus = false;
   ui();
@@ -68,7 +69,6 @@ export async function leave() {
     S.ghost.w = 1 - clamp((k - 0.45) / 0.55);
   }, line);
   S.ghost = null;
-  S.last = S.open;
   S.open = null;
   S.view = wholeView();
 }
@@ -94,10 +94,10 @@ function magnet(raw) {
 // 毎コマ:指の動きを追いかけ、画角に合ったら止まる
 export function turning(dt) {
   const s = spaceOf(S.open),
-    want = S.touched ? magnet(S.raw) : S.raw;
+    want = magnet(S.raw);
   S.d += (want - S.d) * (1 - Math.exp(-T.spring * dt));
   const n = nearest(S.d),
-    on = S.touched && Math.abs(n.off) < 1.6 ? n.k : null;
+    on = Math.abs(n.off) < 1.6 ? n.k : null;
   if (on !== S.stop) {
     S.stop = on;
     if (on) {
@@ -106,7 +106,7 @@ export function turning(dt) {
     }
     ui();
   }
-  S.clear = S.touched ? clamp(1 - Math.abs(n.off) / 45) : 0;
+  S.clear = clamp(1 - Math.abs(n.off) / 45);
   zoomTo(s, 1, S.d);
   S.dr = shootPose(s);
 }

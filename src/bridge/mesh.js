@@ -128,8 +128,8 @@ export function cameraMesh(c) { const out = [], S = 1, LIT = [0,0,1], GLOW = [0,
   return { data:new Float32Array(out), eye:eyeK, dir:f, lamp:lampK, lampR:.024*k }; }
 
 // 浮かぶ球のカメラ(仮の形):球の本体、レンズ(白い輪と黒い筒)、ランプ、プロペラ(上か下)。柱はない
-//   c:{ color 本体の色, size 大きさの倍率, base [x,y] 浮かぶ場所(マスの交点), z 球の中心の高さ, target [x,y,z] 映したい所, prop 'up'|'down' プロペラの側, pan・tilt 向きの手直し(度) }
-//   返すもの:{ data 本体の頂点, prop プロペラの頂点(原点が軸。回して描く), hub プロペラの軸の位置, eye レンズの位置, dir 向き }
+//   c:{ color 本体の色, size 大きさの倍率, base [x,y] 浮かぶ場所(マスの交点), z 球の中心の高さ, target [x,y,z] 映したい所, prop 'up'|'down' プロペラの側, pan・tilt 向きの手直し(度), line 球を一周する線の色(あれば、球は3色に塗り分け、レンズの輪とランプは無く、羽根も一緒に傾く), eye 目の色 }
+//   返すもの:{ props 傾いた羽根の頂点6枚(line のとき), data 本体の頂点, prop プロペラの頂点(原点が軸。回して描く), hub プロペラの軸の位置, eye レンズの位置, dir 向き }
 export function droneMesh(c) { const out = [], pr = [], k = c.size || 1, r = .13*k, C0 = [c.base[0], c.base[1], c.z], LIT = [0,0,1], FLAT = [0,0,5], GLOW = [0,0,3];
   const add = (v, s, t) => [v[0]+s[0]*t, v[1]+s[1]*t, v[2]+s[2]*t], cr = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]], nm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v/l); };
   const V = (o, p, n, col, m) => o.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], m[0], m[1], m[2]);
@@ -141,17 +141,22 @@ export function droneMesh(c) { const out = [], pr = [], k = c.size || 1, r = .13
       for (const [p, nn] of [[a0,n0],[a1,n1],[b1,n1],[a0,n0],[b1,n1],[b0,n0]]) V(o, p, nn, col, m); for (const p of [p1, b0, b1]) V(o, p, d, col, m); } };   // 側面と、先の蓋
   let f = nm([c.target[0]-C0[0], c.target[1]-C0[1], c.target[2]-C0[2]]); const yaw = Math.atan2(f[1], f[0])+(c.pan || 0)*Math.PI/180, pit = Math.asin(f[2])+(c.tilt || 0)*Math.PI/180; f = [Math.cos(pit)*Math.cos(yaw), Math.cos(pit)*Math.sin(yaw), Math.sin(pit)];
   const sd = nm(cr(f, [0,0,1])), up = cr(sd, f), at = t => add(C0, f, r*t);
-  ball(out, C0, r, c.color || '#ffc21a');
-  cyl(out, at(.58), at(.76), r*.83, r*.68, '#f7f4ec');                                                    // 白い輪
+  if (!c.line) cyl(out, at(.58), at(.76), r*.83, r*.68, '#f7f4ec');                                       // 白い輪
+  ball(out, C0, r, c.color || '#ffc21a', c.line ? [0,1,1] : LIT, c.line ? 40 : 14, c.line ? 26 : 9);   // line があれば、光の向きで3色に塗り分ける(色は描くときに渡す hi・lo)
+  if (c.line) { const col = rgb(c.line), n = 40, R = r*1.045, w = r*.15, P = (i, k) => { const q = i/n*Math.PI*2; return add([C0[0]+(f[0]*Math.cos(q)+sd[0]*Math.sin(q))*R, C0[1]+(f[1]*Math.cos(q)+sd[1]*Math.sin(q))*R, C0[2]+(f[2]*Math.cos(q)+sd[2]*Math.sin(q))*R], up, k*w); };
+    for (let i = 0; i < n; i++) for (const [j, k] of [[i,-1],[i+1,-1],[i+1,1],[i,-1],[i+1,1],[i,1]]) { const p = P(j, k); V(out, p, nm([p[0]-C0[0], p[1]-C0[1], p[2]-C0[2]]), col, LIT); } }   // レンズの横から出て、球を一周する線。本体と一緒に傾く
   cyl(out, at(.7), at(1.1), r*.6, r*.54, '#1f2226');                                                      // レンズの筒
-  cyl(out, at(1.1), at(1.115), r*.4, r*.4, '#07090c', FLAT); cyl(out, add(add(at(1.115), sd, r*.13), up, r*.13), add(add(at(1.13), sd, r*.13), up, r*.13), r*.1, r*.1, '#ffffff', FLAT, 8);   // ガラスと、白い点
-  ball(out, add(C0, nm([f[0]*.5, f[1]*.5, f[2]*.5+1]), r*.98), r*.15, '#ff2a12', GLOW, 8, 6);             // ランプ
+  cyl(out, at(1.1), at(1.115), r*(c.eye ? .44 : .4), r*(c.eye ? .44 : .4), c.eye || '#07090c', FLAT, c.eye ? 20 : 12); if (c.eye) cyl(out, at(1.115), at(1.12), r*.2, r*.2, '#7fa9b8', FLAT, 16); cyl(out, add(add(at(1.115), sd, r*.13), up, r*.13), add(add(at(1.13), sd, r*.13), up, r*.13), r*.1, r*.1, '#ffffff', FLAT, 8);   // ガラスと、白い点
+  if (!c.line) ball(out, add(C0, nm([f[0]*.5, f[1]*.5, f[2]*.5+1]), r*.98), r*.15, '#ff2a12', GLOW, 8, 6);             // ランプ
   const sg = c.prop === 'down' ? -1 : 1, hub = [C0[0], C0[1], C0[2]+sg*(r+.1*k)];
-  cyl(out, [C0[0], C0[1], C0[2]+sg*r*.95], [hub[0], hub[1], hub[2]], .018*k, .018*k, '#2b2e33');
+  if (!c.line) cyl(out, [C0[0], C0[1], C0[2]+sg*r*.95], [hub[0], hub[1], hub[2]], .018*k, .018*k, '#2b2e33');
   cyl(pr, [0, 0, -.018*k], [0, 0, .018*k], .034*k, .034*k, '#2b2e33'); cyl(pr, [0, 0, .018*k], [0, 0, -.018*k], .034*k, .034*k, '#2b2e33');
   const bc = rgb('#2b2e33'); for (let b = 0; b < 4; b++) { const a = b*Math.PI/2, ca = Math.cos(a), sa = Math.sin(a), P = (u, v) => [ca*u-sa*v, sa*u+ca*v, 0], m = 12, pts = Array.from({ length:m }, (_, i) => P(.14*k+Math.cos(i/m*Math.PI*2)*.11*k, Math.sin(i/m*Math.PI*2)*.045*k)), ct = P(.14*k, 0);
     for (let i = 0; i < m; i++) for (const p of [ct, pts[i], pts[(i+1)%m]]) V(pr, p, [0,0,1], bc, FLAT); }   // 羽根4枚(平らな楕円)
-  return { data:new Float32Array(out), prop:new Float32Array(pr), hub, eye:at(1.12), dir:f }; }
+  let props = null;   // line があれば、羽根も本体と一緒に傾く。羽根の角度を少しずつ変えた6枚(4枚羽根なので、90度ぶんで一回り)
+  if (c.line) { const H = add(C0, up, r+.1*k); cyl(out, add(C0, up, r*.95), H, .018*k, .018*k, '#2b2e33');
+    props = Array.from({ length:6 }, (_, j) => { const cw = Math.cos(j*Math.PI/12), sw = Math.sin(j*Math.PI/12), o = []; for (let i = 0; i < pr.length; i += 12) { const x = pr[i]*cw-pr[i+1]*sw, y = pr[i]*sw+pr[i+1]*cw; o.push(...[0, 1, 2].map(n => H[n]+f[n]*x+sd[n]*y+up[n]*pr[i+2]), ...up, ...pr.slice(i+6, i+12)); } return new Float32Array(o); }); }
+  return { data:new Float32Array(out), prop:new Float32Array(pr), props, hub, eye:at(1.12), dir:f }; }
 
 // 扉(スタートとゴール。仮の形):マスの奥の辺(side:'nx' か 'ny')に立つ、石の枠と2枚の戸。crown は上の飾り
 //   返すもの:meshOf に渡す箱の一覧

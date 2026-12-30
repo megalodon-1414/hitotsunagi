@@ -1,17 +1,15 @@
-// 「繋げる」を押した後:2つの映像が続けて流れ、空間がドローンに運ばれて、想像した続きが本当になる(0061)。
-//   受け皿に届けば、次へ。届かなければ、箱庭の壁に当たるか、人どうしがぶつかって、道ごと崩れる
-import { snow } from '../snow.js';
+// 「繋げる」を押した後:2つの映像が続けて流れ、カメラ空間が崩れて、想像した続きの道が箱庭に生える。
+//   受け皿に届けば、主人公が渡って次へ。届かなければ、箱庭の壁に当たるか、人どうしがぶつかって、道ごと崩れる
 import { HEAD, connect, isStair } from '../../rules/find.js';
-import { FX, INK, SNOWK, T, V, toneCss } from './config.js';
+import { FX, T } from './config.js';
 import { measure, refresh } from './garden.js';
-import { leadPath, fanRects } from './marks.js';
 import { flash, ui } from './panel.js';
 import { SHAPES } from './parts.js';
-import { aimPose, flyTo, lastWalk, restPose, shotPose, sidePose, startLap, walkHero } from './people.js';
-import { clear, see } from './play.js';
+import { act, flyTo, holdOf, restPose, sendTo, shotPose, takeHero, walkHero } from './people.js';
+import { clear } from './play.js';
 import { ANG, D, pathPoints, routePoints, toLocal, toWorld } from './space.js';
-import { S, Z, box, clamp, cur, cvL, cvR, ease, g, lerp, line, main, mix, out, poseOf, rectOf, spaceOf, tween } from './state.js';
-import { enter, leave } from './turn.js';
+import { S, Z, clamp, cvL, cvR, lerp, line, out, roadOf, spaceOf, tween } from './state.js';
+import { enter, leave, nearest } from './turn.js';
 
 export const speed = () => (S.short ? 0.5 : 1) * (S.retry && S.retry === S.open ? 0.5 : 1); // 演出の長さの倍率。間違えた空間をもう一度繋ぐときは、半分
 
@@ -35,10 +33,6 @@ export function boxes(step) {
     set(pr, 0, { zIndex: 2, opacity: '' });
   }
   if (step === 'miss') for (const el of [pl, pr]) el.animate([{ translate: '0' }, { translate: '-7px' }, { translate: '6px' }, { translate: '-3px' }, { translate: '0' }], 420); // 形が重ならない
-  if (step === 'snow') {
-    pl.style.zIndex = 2;
-    set(pr, 0, { opacity: 0, transform: `translateX(${Z.W}px)` });
-  } // 真ん中の枠は、左の映像の枠になって砂嵐。右の枠は、画面の外の右で待つ
   if (step === 'home') {
     set(pl, 0.45, { transform: '' });
     set(pr, 0.45, { transform: '', opacity: '' });
@@ -46,47 +40,52 @@ export function boxes(step) {
 }
 
 export async function join() {
-  if (S.mode !== 'turn' || !S.stop) return;
+  if (S.mode !== 'turn') return;
   const id = S.open,
-    stop = S.stop,
+    stop = S.stop || nearest(S.d).k, // 回している途中で押したら、いちばん近い画角
     s = spaceOf(id),
-    d = S.d,
+    d = S.stops.find(x => x.k === stop).d,
     v = speed(),
     r = connect(S.stage, S.st, id, stop),
     { match } = S.st.cur;
   if (r.blocked) throw new Error('置けない配置:' + r.blocked); // tools/check/find.mjs が止める
-  const seg = (name, sec, f, e = line) => {
+  const seg = (name, sec, f) => {
     const fx = Object.assign(S.fx, { g: name, k: 0 });
     return tween(sec * v, k => {
       fx.k = k;
       f?.(k);
-    }, e);
+    }, line);
   };
-  S.fx = { g: 'join', k: 0, id, dim: 0, q: poseOf(s) };
+  S.fx = { g: 'join', k: 0 };
   S.recv = { space: id, stop };
   S.mode = 'fx';
   S.focus = false;
   boxes('join');
   ui();
+  // 映像が流れている間に、箱庭の全体へ戻る。箱庭は薄くしておく
+  const home = leave();
+  tween(0.5, k => (S.dim = k), undefined, 'dim');
   await seg('join', FX.join);
   await seg('a', match ? FX.a * 0.5 : FX.a);
   if (match) {
     boxes('lap');
     await seg('lap', FX.lap);
-    if (r.off) return miss();
+    if (r.off) {
+      await home;
+      return miss(id, d);
+    }
   }
   boxes('b');
   await seg('b', FX.b);
-  S.fx.g = 'snow';
-  boxes('snow');
-  const n0 = r.mirror ? 0 : firstNew(s, r),
-    grown = r.mirror ? 3 + (isStair(s) && !r.up ? 1 : 0) : r.route.length - n0,
-    here = lastWalk(T.zoom + T.white + v * (FX.sig + FX.absorb + FX.fly + FX.write + growSec(grown))); // 道ができたときに、ちょうど道の先へ着く
-  await leave();
-  await seg('sig', FX.sig);
-  await seg('absorb', FX.absorb, k => {
-    if (k >= 0.4) S.hidden = id;
-  });
+  await home;
+
+  // 映像は、終わりのコマで止まったまま薄くなり、箱庭が元の濃さに戻る
+  Object.assign(S.fx, { g: 'ruin', k: 0 });
+  boxes('home');
+  ui();
+  tween(0.35, k => (S.dim = 1 - k), undefined, 'dim');
+  const rest = takeHero();
+  await ruin(s, FX.ruin * v);
 
   // 置く場所。左右が逆なら、空間は反対を向いて置かれる
   const [hx, hy] = HEAD[r.dir],
@@ -96,32 +95,21 @@ export async function join() {
       at: r.mirror ? [r.entry[0] + hx, r.entry[1] + hy, r.entry[2] + (r.up ? -1 : 0)] : [...r.entry],
       ang: ANG[r.dir] + (r.mirror ? 180 : 0),
       parts: SHAPES[s.set](S.P, s)
-        .filter(([, , tag]) => tag !== 'entry' || r.by !== 'match') // 窓のマスでは、盤面の床を使う
-        .map(([items, l, tag]) => ({ items, l, dz: 0, up: tag === 'up' })),
+        .filter(([, , tag]) => !(tag === 'entry' && r.by === 'match') && !(tag === 'up' && !r.up)) // 窓のマスでは、盤面の床を使う。映像で隠れていた階段は、生えない
+        .map(([items, l]) => ({ items, l, dz: null })),
     };
-  S.recv = null;
-  boxes('home');
-  ui();
-  const to = sidePose([m.at[0], m.at[1], r.entry[2] + 1.2]); // 人にかぶらないよう、少し上から見守る
-  flyTo(to, FX.fly * v);
-  await seg('fly', FX.fly);
-  S.fx.q = m;
   S.moving = m;
   refresh();
-  if (r.by === 'gaze') S.extra = { who: 'other', p: toWorld([0.5, 0.5, 0], m), dir: HEAD[r.dir], dist: 0, walking: false };
-  await seg('write', FX.write);
-  await grow(m, r, seg);
-  await here;
-  if (r.by === 'gaze') await handoff();
-  if (r.ok) return arrive(m, r, stop, seg);
-
-  S.fx = null;
+  Object.assign(S.fx, { g: 'grow', k: 0 });
+  await grow(m, r, v);
   boxes();
-  S.recv = { space: id, stop };
+  if (r.by === 'gaze') await handoff();
+  if (r.ok) return arrive(m, r, stop, rest);
+
   ui();
-  if (r.mirror) await meet(m);
+  if (r.mirror) await meet(m, rest);
   else {
-    const pts = routeFrom(r);
+    const pts = routeFrom(r, rest);
     await walkHero(pts, T.walk * 1.4);
     S.wall = { p: pts.at(-1), dir: r.dir, t: 0 };
     tween(1.1, k => (S.wall.t = k), line).then(() => (S.wall = null));
@@ -131,18 +119,42 @@ export async function join() {
 }
 
 // 形が重ならない:映像が震えて、元の回す画面へ戻る。箱庭では、何も起きない
-async function miss() {
+async function miss(id, d) {
   S.fails++;
   navigator.vibrate?.([20, 40, 20]);
   boxes('miss');
   await tween(0.55, () => {});
   boxes('home');
-  await tween(0.45, () => {});
+  await tween(0.45, k => (S.dim = 1 - k), undefined, 'dim');
   boxes();
   S.fx = S.recv = null;
-  S.focus = true;
-  S.mode = 'turn';
-  ui();
+  await enter(id, d);
+}
+// カメラ空間が崩れる:撮った所が、入口から順にマスごとに落ち、かけらが散る。延びていた道は、薄れて消える(garden.js の ruinItems)
+async function ruin(s, sec) {
+  let n = 77;
+  const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647,
+    parts = SHAPES[s.set](S.P, s).map(([items, l]) => ({ items, l, dz: 0 })),
+    chunks = Array.from({ length: 60 }, (_, i) => {
+      const x = 2.4 - rnd() * 4.8;
+      return { kind: i, p: [x, rnd() * 0.9 + 0.05, x < -1 && isStair(s) ? 1 : -0.02 - rnd() * 0.5], from: 0.05 + (2.4 - x) * 0.05 + rnd() * 0.12, spin: (rnd() - 0.5) * 300, ang: rnd() * 360, dz: null };
+    });
+  S.hidden = s.id;
+  S.ruin = { s, k: 0, parts, chunks };
+  navigator.vibrate?.(20);
+  await tween(sec, k => {
+    S.ruin.k = S.fx.k = k;
+    for (const o of parts) {
+      const q = Math.max(0, (k - 0.08 - (0 - o.l[0]) * 0.14) / 0.6);
+      o.dz = q < 1.1 ? -4 * q * q : null;
+    }
+    for (const c of chunks) {
+      const q = (k - c.from) / 0.6;
+      c.dz = q > 0 && q < 1.1 ? 0.25 * Math.sin(Math.min(1, q * 3) * Math.PI) - 4.2 * q * q : null;
+      if (q > 0) c.ang += c.spin * 0.016;
+    }
+  }, line);
+  S.ruin = null;
 }
 // 見つめ合った2人の間に線が走り、主人公が、向こうの人に移る。元の人は、窓の前に残る(0046)
 async function handoff() {
@@ -157,113 +169,119 @@ async function handoff() {
   await tween(0.45, () => {});
   S.beam = null;
 }
-// 主人公が今いる所から、伸びた道の終わりまでの道筋
-function routeFrom(r) {
-  const pts = routePoints(r),
-    { p } = S.hero;
-  if (r.by !== 'walk') return [p, ...pts.slice(1)];
-  return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) > 0.01 ? [p, ...pts] : pts;
+// 主人公が今いる所から、伸びた道の終わりまでの道筋。rest は、今の道の残り
+function routeFrom(r, rest) {
+  const pts = routePoints(r);
+  if (r.by === 'gaze') return [S.hero.p, ...pts.slice(1)];
+  if (r.by === 'match') return [...rest, ...pts.slice(1)];
+  return [...rest, ...pts];
 }
-// 伸びた道のうち、置いた空間にもう含まれているマスの数と、伸びるのにかかる時間
-const firstNew = (s, r) => (r.up || !isStair(s) ? 1 : 0),
-  growSec = n => 0.09 * n + 0.45;
 
-// 想像した続きが、手前から順に、下からせり上がって本当になる。隠れていた階段は沈んで消える
-async function grow(m, r, seg) {
+// 想像した続きの道が、手前から順に、下からせり上がって本当になる。主人公の道の崩れた端は落ち、受け皿の側も、届くところで落ちる
+async function grow(m, r, v) {
   const { P } = S,
-    list = [],
-    add = (items, l) => list.push({ items, l, dz: null });
+    add = (items, l) => m.parts.push({ items, l, dz: null });
   if (r.mirror) {
     if (isStair(m.space) && !r.up) add(P.road(1), [-1, 0]);
     for (let i = 1; i < 4; i++) add(P.road(i), [i, 0]); // 左右が逆なら、相手の来る側の道が伸びる
   } else {
-    const n0 = firstNew(m.space, r);
+    const n0 = r.up || !isStair(m.space) ? 1 : 0; // 伸びた道のうち、置いた空間にもう含まれているマスの数
     r.route.slice(n0).forEach((c, i) => add(c.up ? P.stair() : P.road(n0 + i + 1), [-1 - n0 - i, 0, c.up ? n0 + i : 0]));
   }
-  m.parts.push(...list);
-  const sec = growSec(list.length),
-    gone = m.parts.filter(o => o.up && !r.up);
-  await seg('grow', sec, k => {
-    list.forEach((o, i) => {
-      const q = clamp((k * sec - i * 0.09) / 0.45);
+  // 根元に近い順。同じマスの物は、一緒に上がる
+  const order = o => (r.mirror ? o.l[0] + 1 : -o.l[0]),
+    last = Math.max(...m.parts.map(order)),
+    sec = 0.16 * last + 0.5,
+    drop = (key, t) => {
+      if (t > 0) S.shed[key] = t > 0.5 ? null : -9 * t * t;
+    };
+  await tween(sec * v, k => {
+    const t = k * sec;
+    S.fx.k = k;
+    for (const o of m.parts) {
+      const q = clamp((t - order(o) * 0.16) / 0.5);
       o.dz = q > 0 ? -2.4 * (1 - out(q)) : null;
-    });
-    for (const o of gone) o.dz = -3.4 * clamp((k * sec) / 0.5) ** 2;
-  });
-  for (const o of gone) o.dz = null;
+    }
+    if (r.by !== 'gaze') drop(S.st.place + 'out', t);
+    if (r.join) drop(r.join.id + 'in', t - Math.max(0, last - 1) * 0.16);
+  }, line);
+  if (r.by !== 'gaze') S.shed[S.st.place + 'out'] = null;
+  if (r.join) S.shed[r.join.id + 'in'] = null;
+  if (r.by === 'gaze') S.extra = { who: 'other', p: toWorld([0.5, 0.5, 0], m), dir: HEAD[r.dir], dist: 0, walking: false };
 }
 
-// 受け皿に届いた:信号が左の枠へ帰り、主人公が渡る。次のドローンが先に受け皿で待ち、着くとそれが「今」になる
-async function arrive(m, r, stop, seg) {
+// 受け皿に届いた:左の枠が、いま繋いだ映像になり、主人公が渡る。右の枠は、渡った先の道
+async function arrive(m, r, stop, rest) {
   const id = m.space.id,
     n = S.shots.length,
-    pts = routeFrom(r),
+    pts = routeFrom(r, rest),
     on = pathPoints(r.join, true),
     road = { road: r.join.id };
-  S.history.push({ st: S.st, placed: S.placed, shots: S.shots, legs: S.legs, stay: S.stay.filter(x => x.leg < S.legs.length), cam: S.cam });
+  S.history.push({ st: S.st, placed: S.placed, shots: S.shots, legs: S.legs, stay: S.stay.filter(x => x.leg < S.legs.length) });
+  const start = routePoints(r),
+    from = r.by === 'gaze' ? [S.hero.p, ...start.slice(1)] : r.by === 'match' ? [rest.at(-1), ...start.slice(1)] : Math.hypot(...rest.at(-1).map((x, i) => x - start[0][i])) > 0.01 ? [rest.at(-1), ...start] : start;
   S.placed = [...S.placed, m];
-  S.moving = S.hidden = S.retry = null;
+  S.moving = S.hidden = S.retry = S.fx = null;
+  S.shed = {};
   S.st = r.next;
-  S.legs = [...S.legs, { n, pts }, { n: n + 1, pts: on }];
+  S.legs = [...S.legs, { n, pts: from }, { n: n + 1, pts: on }];
   S.shots = [...S.shots, { space: id, stop, m }];
+  refresh();
   measure();
   S.follow = true;
   S.leg = S.legs.length;
   S.recv = road;
-  see(n);
+  S.see = n;
   flash();
   ui();
   flyTo(shotPose(road), 0.9);
-  const back = seg('back', FX.back).then(() => {
-    S.fx = null;
-    boxes();
-  });
   await walkHero(pts, T.walk);
   S.shots = [...S.shots, road];
   S.see = n + 1;
-  [S.now, S.dr] = [shotPose(road), S.now];
-  S.cam = 1 - S.cam;
   S.recv = null;
+  S.now = shotPose(road);
+  if (!r.goal) sendTo(restPose().p);
   ui();
-  if (!r.goal) flyTo(restPose());
-  await walkHero(on, T.walk);
-  await back;
+  await walkHero(on, T.walk, r.goal ? 0 : holdOf(roadOf(r.join.id)));
   if (r.goal) return clear();
   S.follow = false;
-  startLap(true);
+  act(n + 1, true);
   S.mode = 'whole';
   ui();
 }
 
 // 映像の左右が逆:主人公と、映像の人が、向かい合って歩いてきてぶつかる
-async function meet(m) {
+async function meet(m, rest) {
   const { r } = m,
     at = x => toWorld([x, 0.5, r.up ? Math.max(0, -x) : 0], m),
     step = (x, sign) => (r.up && x < 0 ? { u: sign > 0 ? -x : 0, len: 1 } : undefined),
     dir = [-Math.cos(m.ang * D), -Math.sin(m.ang * D)],
     from = 3.8,
+    hit = r.up ? -0.5 : 0.4, // ぶつかる所。階段なら、上る前
     e = (S.extra = { who: 'other', p: at(from), dir, dist: 0, walking: true }),
     h = S.hero,
-    p0 = h.p,
-    x0 = toLocal(p0, m)[0];
-  h.dir = dir.map(x => -x);
-  await tween(4 / T.walk, k => {
-    const x = lerp(from, -0.32, k),
-      q = clamp((k - 0.8) / 0.2); // 主人公は、相手が近づいてから踏み出す
+    walk = [...rest, at(hit - 0.32)],
+    sec = (from - hit - 0.32) / T.walk,
+    wait = Math.max(0, sec - 0.9); // 主人公は、相手が近づいてから踏み出す
+  tween(sec, k => {
+    const x = lerp(from, hit + 0.32, k);
     Object.assign(e, { p: at(x), dist: from - x, stair: step(x, 1) });
-    h.walking = q > 0;
-    h.p = q ? at(lerp(x0, -0.68, q)) : p0;
-    h.dist = q * 0.4;
   }, line);
+  await tween(wait, () => {});
+  const n = walk.slice(1).reduce((l, p, i) => l + Math.hypot(p[0] - walk[i][0], p[1] - walk[i][1]), 0);
+  await walkHero(walk, n / (sec - wait));
+  h.walking = true;
+  h.dir = dir.map(x => -x);
   navigator.vibrate?.(30);
-  S.spark = { p: at(-0.5), t: 0 };
+  S.spark = { p: at(hit), t: 0 };
   tween(0.5, k => (S.spark.t = k), out).then(() => (S.spark = null));
   e.stair = h.stair = undefined;
   // はね返って、尻もちの間
+  const back = toLocal(h.p, m)[0];
   await tween(0.28, k => {
     const hop = Math.sin(k * Math.PI) * 0.16;
-    e.p = at(-0.32 + 0.24 * k);
-    h.p = at(-0.68 - 0.24 * k);
+    e.p = at(hit + 0.32 + 0.24 * k);
+    h.p = at(back - 0.24 * k);
     e.p[2] += hop;
     h.p[2] += hop;
   }, out);
@@ -300,140 +318,18 @@ async function collapse(m, c) {
   S.extra = null;
   S.hero.gone = true;
 }
-// 空間は元の場所へ戻り、次の主人公がスタートから来る。同じ向きの回す画面へ戻る
+// カメラ空間は元の場所へ戻る。主人公は、繋ぐ前に止まっていた所に、また止まっている(仮)。同じ向きの、回す画面へ戻る
 async function again(s, d) {
-  S.moving = S.hidden = null;
+  S.moving = S.hidden = S.recv = S.fx = null;
+  S.shed = {};
   refresh();
   S.retry = s.id;
   S.rise = { id: s.id, z: -3 };
   S.stay = S.stay.filter(x => x.leg < S.legs.length);
-  startLap();
-  flyTo(aimPose(s), 0.6);
+  act(S.shots.length - 1, true);
+  ui();
   await tween(0.6, k => (S.rise.z = -3 * (1 - out(k))), line);
   S.rise = null;
-  await tween(0.7, () => {});
+  await tween(0.35, () => {});
   await enter(s.id, d);
-  S.recv = null;
-  ui();
-}
-
-// ---- 演出の印 ----(箱庭の上に描く)
-export function fxMarks(dt, now) {
-  const { g: name, k } = S.fx,
-    rect = !S.open && rectOf(spaceOf(S.fx.id), S.fx.q, cur.view),
-    eye = !S.open && cur.view.pr([S.dr.p[0], S.dr.p[1], S.dr.p[2]]),
-    hole = ['sig', 'absorb', 'fly', 'write', 'grow'].includes(name),
-    want = hole || ['join', 'a', 'lap', 'b'].includes(name) ? 0.55 : 0;
-  S.fx.dim += (want - S.fx.dim) * Math.min(1, dt * 8);
-  // ほかを薄くする。ドローンの周りの動きが始まったら、関わる空間とドローンの所だけ穴を開ける
-  g.save();
-  g.globalAlpha = S.fx.dim;
-  g.fillStyle = toneCss(V.bg);
-  g.beginPath();
-  g.rect(0, 0, Z.W, Z.H);
-  if (hole) {
-    if (name === 'grow') for (const [x0, y0, x1, y1] of fanRects(S.moving)) g.rect(x0, y0, x1 - x0, y1 - y0);
-    else if (!(S.hidden && !S.moving)) g.rect(rect[0] - 4, rect[1] - 4, rect[2] - rect[0] + 8, rect[3] - rect[1] + 8);
-    g.moveTo(eye[0] + 20, eye[1]);
-    g.arc(eye[0], eye[1], 20, 0, Math.PI * 2);
-  }
-  g.fill('evenodd');
-  g.restore();
-  const [X0, Y0, X1, Y1] = rect || [],
-    sn = (x0, y0, x1, y1, a = 1) => {
-      if (x1 - x0 < 1 || y1 - y0 < 1) return;
-      g.save();
-      g.globalAlpha = a;
-      g.fillStyle = toneCss(V.bg);
-      g.fillRect(x0, y0, x1 - x0, y1 - y0);
-      snow(g, x0, y0, x1 - x0, y1 - y0, SNOWK, now);
-      g.restore();
-    },
-    toEye = q => sn(lerp(X0, eye[0] - 5, q), lerp(Y0, eye[1] - 5, q), lerp(X1, eye[0] + 5, q), lerp(Y1, eye[1] + 5, q));
-  if (name === 'absorb') {
-    if (k < 0.4) sn(X0, Y0, X1, Y1, k / 0.4);
-    else toEye(ease((k - 0.4) / 0.6));
-  }
-  if (name === 'fly') sn(eye[0] - 5, eye[1] - 5, eye[0] + 5, eye[1] + 5);
-  if (name === 'write') {
-    if (k < 0.3) return toEye(1 - ease(k / 0.3));
-    const y = lerp(Y0, Y1, (k - 0.3) / 0.7);
-    sn(X0, y, X1, Y1);
-    g.fillStyle = 'rgba(255,255,255,.9)';
-    g.fillRect(X0, y - 1, X1 - X0, 2);
-  } // 書き込みの行は、白い線が上から下へ走る
-}
-
-// 信号:映像の枠の線と引出し線を、ひと続きの線とみなして、線そのものが膨らみ、その膨らみ(中身は砂嵐)が進む。いちばん上の層に描く
-//   行き(sig)は、枠の下の真ん中から左右に分かれてのぼり、上の真ん中で1つになって、ドローンまで。帰り(back)は逆
-let top = null,
-  off = null,
-  dirty = false;
-export function fxSwell(now) {
-  if (!top) {
-    top = document.createElement('canvas');
-    top.className = 'layer';
-    main.append(top);
-    off = document.createElement('canvas');
-  }
-  if (top.width !== box.width || top.height !== box.height) {
-    top.width = off.width = box.width;
-    top.height = off.height = box.height;
-  }
-  const c = top.getContext('2d'),
-    name = S.fx && S.fx.g;
-  if (dirty) c.clearRect(0, 0, top.width, top.height);
-  dirty = name === 'sig' || name === 'back';
-  if (!dirty) return;
-  const b = cvL.parentElement.getBoundingClientRect(),
-    m = main.getBoundingClientRect(),
-    [x0, x1, y0, y1] = [b.left - m.left + 1.5, b.right - m.left - 1.5, b.top - m.top + 1.5, b.bottom - m.top - 1.5],
-    xm = (x0 + x1) / 2,
-    lead = leadPath(name === 'sig' ? S.dr : S.now, cvL).reverse(),
-    len = p => p.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0),
-    sides = [x0, x1].map(x => [[xm, y1], [x, y1], [x, y0], [xm, y0]]),
-    LF = len(sides[0]),
-    SIG = 26,
-    t = name === 'sig' ? ease(S.fx.k) : 1 - ease(S.fx.k),
-    head = -SIG * 2.5 + (LF + len(lead) + SIG * 5) * t,
-    o = off.getContext('2d'),
-    area = [1e9, 1e9, -1e9, -1e9];
-  o.setTransform(1, 0, 0, 1, 0, 0);
-  o.clearRect(0, 0, off.width, off.height);
-  o.setTransform(Z.dpr, 0, 0, Z.dpr, 0, 0);
-  o.lineCap = 'round';
-  o.strokeStyle = INK;
-  const swell = (pts, from, base) => {
-    let d = from;
-    for (let i = 1; i < pts.length; i++) {
-      const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]),
-        n = Math.max(1, Math.ceil(L / 3));
-      for (let j = 0; j < n; j++) {
-        const w = 11 * Math.exp(-(((d + (L * (j + 0.5)) / n - head) / SIG) ** 2));
-        if (w < 0.4) continue;
-        const p = mix(pts[i - 1], pts[i], j / n),
-          q = mix(pts[i - 1], pts[i], (j + 1) / n);
-        o.lineWidth = base + w;
-        o.beginPath();
-        o.moveTo(...p);
-        o.lineTo(...q);
-        o.stroke();
-        area[0] = Math.min(area[0], p[0] - 9, q[0] - 9);
-        area[1] = Math.min(area[1], p[1] - 9, q[1] - 9);
-        area[2] = Math.max(area[2], p[0] + 9, q[0] + 9);
-        area[3] = Math.max(area[3], p[1] + 9, q[1] + 9);
-      }
-      d += L;
-    }
-  };
-  for (const p of sides) swell(p, 0, 3);
-  swell(lead, LF, 1.8);
-  if (area[2] < area[0]) return;
-  // 膨らみの中にだけ、粒をのせる
-  o.globalCompositeOperation = 'source-atop';
-  o.globalAlpha = 0.95;
-  snow(o, area[0], area[1], area[2] - area[0], area[3] - area[1], 1, now);
-  o.globalAlpha = 1;
-  o.globalCompositeOperation = 'source-over';
-  c.drawImage(off, 0, 0);
 }

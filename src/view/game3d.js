@@ -1,5 +1,5 @@
 // 遊べる版の入口:撮る場所を探す → 繋ぐ(0063)
-//   全体の画面で空間を押す → 近づいて、左右に回して画角を探す → 「繋げる」→ 映った続きが本当の道になる
+//   全体の画面でドローンをカメラ空間へ飛ばす → 右の映像の枠を押して近づく → 左右に回して画角を探す → 「繋げる」→ 映った続きが本当の道になる
 // ・決まりの計算は src/rules/find.js、面は src/data/find/(どちらも画面なし)
 // ・中身は play3d/ に、役割ごとに分けてある(src/README.md)。ここは、始める所、操作、毎コマの順番だけ
 // ・前の形(用意された2つの映像を選んで繋ぐ)は frozen/2026-12-28/ に残してある
@@ -7,14 +7,13 @@ import { createRenderer } from '../bridge/gl.js';
 import { rawTex } from '../bridge/texture.js';
 import { T, V, toneCss } from './play3d/config.js';
 import { drawTurn, drawWhole } from './play3d/garden.js';
-import { fxMarks, fxSwell, join } from './play3d/join.js';
-import { MARKS, frustum, highlights, impacts, leads, tags, views } from './play3d/marks.js';
-import { ui } from './play3d/panel.js';
+import { join } from './play3d/join.js';
+import { beam, fans, framing, impacts, leads, pinAt, spots } from './play3d/marks.js';
+import { live, ui } from './play3d/panel.js';
 import { createParts } from './play3d/parts.js';
-import { stepLap } from './play3d/people.js';
+import { acting, sendTo, stepDrone, stepLap } from './play3d/people.js';
 import { aim, back, load, see } from './play3d/play.js';
-import { pathPoints, toWorld } from './play3d/space.js';
-import { $, S, Z, box, cur, cvL, g, glc, groundAt, idle, lerp, poseOf, rectOf, resize, roadOf, spaceOf, stepTweens, wrap } from './play3d/state.js';
+import { $, S, Z, box, cur, cvL, cvR, g, glc, groundAt, idle, lerp, poseOf, rectOf, resize, spaceOf, stepTweens, wrap } from './play3d/state.js';
 import { enter, settle, turning } from './play3d/turn.js';
 import { drawVideos } from './play3d/video.js';
 
@@ -38,30 +37,40 @@ function frame(now) {
   stepTweens(dt);
   stepLap(dt);
   if (S.mode === 'turn') turning(dt);
+  if (S.mode === 'whole') stepDrone(dt);
+  live();
   drawVideos(now);
   g.setTransform(1, 0, 0, 1, 0, 0);
-  if (S.open) drawTurn(frustum);
+  if (S.open) drawTurn(framing);
   else drawWhole();
   g.setTransform(Z.dpr, 0, 0, Z.dpr, 0, 0);
-  if (S.mode === 'whole') {
-    highlights();
-    // しばらく何も押さないと、次を撮るドローンが、次の撮る場所を自分で示しに行く
-    S.quiet = S.aim ? 0 : S.quiet + dt;
-    if (S.quiet > T.hint) aim(S.stage.hint.find(id => !S.st.used.includes(id)));
-  }
-  if (!S.open && (!S.fx || ['back', 'clear'].includes(S.fx.g))) views();
-  if (S.fx && S.fx.id) fxMarks(dt, now);
   impacts();
+  beam();
+  if (!S.open) fans();
+  g.fillStyle = floor();
+  g.fillRect(0, Z.use - 111, Z.W, Z.H);
   leads();
-  tags();
-  fxSwell(now);
+  if (!S.open && S.mode === 'whole') spots();
+  if (S.dim > 0.01) {
+    g.globalAlpha = 0.62 * S.dim;
+    g.fillStyle = toneCss(V.bg);
+    g.fillRect(0, 0, Z.W, Z.H);
+    g.globalAlpha = 1;
+  }
+}
+// 箱庭は、映像の枠の手前で、紙の色へ消えていく
+function floor() {
+  const k = g.createLinearGradient(0, Z.use - 111, 0, Z.use - 45),
+    c = toneCss(V.bg);
+  k.addColorStop(0, c.replace('rgb(', 'rgba(').replace(')', ',0)'));
+  k.addColorStop(1, c);
+  return k;
 }
 
 // ---- 操作 ----
 let drag = null;
 box.addEventListener('pointerdown', e => {
-  drag = { x: e.clientX, x0: e.clientX, raw: S.raw, t: performance.now(), v: 0 };
-  S.quiet = 0;
+  drag = { x: e.clientX, x0: e.clientX, y0: e.clientY, raw: S.raw, t: performance.now(), v: 0 };
   try {
     box.setPointerCapture(e.pointerId);
   } catch (_) {
@@ -69,7 +78,15 @@ box.addEventListener('pointerdown', e => {
   }
 });
 box.addEventListener('pointermove', e => {
-  if (!drag || S.mode !== 'turn') return;
+  if (!drag) return;
+  if (S.mode === 'whole') {
+    // 指でなぞると、ドローンがついてくる。指で隠れないよう、少し上を飛ぶ
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 12) return;
+    drag.moved = true;
+    const r = box.getBoundingClientRect();
+    return send(e.clientX - r.left, e.clientY - r.top - 34);
+  }
+  if (S.mode !== 'turn') return;
   const dx = e.clientX - drag.x,
     t = performance.now();
   if (!dx) return;
@@ -89,39 +106,41 @@ box.addEventListener('pointerup', e => {
   if (S.mode === 'turn' && S.touched) {
     if (performance.now() - d.t < 80) S.raw += Math.max(-60, Math.min(60, d.v * 160)); // 払うと、少し先まで回る
     S.raw = settle(d.raw, S.raw); // どこで離しても、どれかの画角に止まる
-  } else if (S.mode === 'whole' && Math.abs(e.clientX - d.x0) <= 12) {
+  } else if (S.mode === 'whole' && !d.moved) {
     const r = box.getBoundingClientRect();
     tap(e.clientX - r.left, e.clientY - r.top);
   }
 });
 box.addEventListener('pointercancel', () => (drag = null));
-// 空間 id へ:ドローンが飛んで行き、撮る範囲の枠を出してから、近づく
-async function go(id) {
-  S.mode = 'fx';
-  ui();
-  if (S.aim !== id) await aim(id);
-  await enter(id);
-}
-// 全体の画面を押す:空間なら近づく。通った所なら、その映像を見返す。ほかの所なら、次を撮るドローンがそこへ飛び、近くに撮る場所があれば、そこを示す
+// 画面の点 (x, y) へ、ドローンを飛ばす。映像の枠の後ろには行かない
+const send = (x, y) => sendTo(groundAt(Math.max(16, Math.min(Z.W - 16, x)), Math.max(96, Math.min(Z.use - 70, y)), 1.4));
+// 全体の画面を押す:そこへドローンが飛ぶ。カメラ空間なら、その横へ。立っているピンなら、右の枠と同じで、近づく(仮)
 function tap(x, y) {
+  if (S.aim) {
+    const [px, py] = pinAt(spaceOf(S.aim));
+    if (Math.hypot(x - px, y - (py - 22)) < 28) return enter(S.aim);
+  }
   const mid = r => Math.hypot(x - (r[0] + r[2]) / 2, y - (r[1] + r[3]) / 2);
   const hit = idle()
-    .map(s => ({ s, r: rectOf(s, poseOf(s), cur.view) }))
-    .filter(({ r }) => x > r[0] - 12 && x < r[2] + 12 && y > r[1] - 12 && y < r[3] + 12)
+    .map(s => ({ s, r: rectOf(s, poseOf(s), cur.view), p: pinAt(s) }))
+    .filter(({ r, p }) => (x > r[0] && x < r[2] && y > r[1] && y < r[3]) || Math.hypot(x - p[0], y - p[1] + 6) < 28)
     .sort((a, b) => mid(a.r) - mid(b.r))[0];
-  if (hit) return go(hit.s.id);
-  const spots = ({ road, m }) => (road ? pathPoints(roadOf(road)) : [0.5, -0.5].map(v => toWorld([v, 0.5, 0], m))),
-    far = p => Math.hypot(...cur.view.pr(p).map((v, i) => v - [x, y][i])),
-    near = S.shots.map((shot, i) => ({ i, d: Math.min(...spots(shot).map(far)) })).sort((a, b) => a.d - b.d)[0];
-  if (near.d < 30) return see(near.i);
-  const close = idle()
-    .map(s => ({ id: s.id, d: mid(rectOf(s, poseOf(s), cur.view)) }))
-    .sort((a, b) => a.d - b.d)[0];
-  aim(close && close.d < S.view.sc * 4 ? close.id : null, groundAt(x, y, 1.2));
+  if (hit) return aim(hit.s.id);
+  send(x, y);
 }
+// 左の枠を押すと、その映像を始めから見る。箱庭の主人公も、一緒に歩き直す
 cvL.parentElement.onclick = () => {
-  if (S.mode === 'whole') see(S.see ? S.see - 1 : S.shots.length - 1);
-}; // 左の枠を押すと、1本ずつ前へ
+  if (S.mode === 'whole' || (S.mode === 'turn' && S.lap)) see(S.see);
+};
+// 右の枠を押すと、映っているカメラ空間へ近づく
+cvR.parentElement.onclick = () => {
+  if (S.mode === 'whole' && S.aim) enter(S.aim);
+};
+// 順番の印を押すと、その映像を見返す
+$('prog').onclick = e => {
+  const n = e.target.dataset?.n;
+  if (n !== undefined && S.mode === 'whole' && +n < S.shots.length) see(+n);
+};
 $('go').onclick = join;
 $('undo').onclick = back;
 $('again').onclick = () => load(S.name, S.stage);
@@ -145,17 +164,9 @@ const keep = (k, v) => {
   sheet = on => {
     $('sheet').hidden = $('shade').hidden = !on;
     $('fps').textContent = `${Math.round(fps)} / ×${Z.dpr}`;
-  },
-  markAs = n => {
-    S.mark = MARKS[n] ? n : 0;
-    $('mark').textContent = MARKS[S.mark][0];
   };
 $('gear').onclick = () => sheet(true);
 $('close').onclick = $('shade').onclick = () => sheet(false);
-$('mark').onclick = () => {
-  markAs((S.mark + 1) % MARKS.length);
-  keep('hito-find-mark', S.mark);
-};
 $('short').onchange = e => {
   S.short = e.target.checked;
   keep('hito-find-short', S.short ? 1 : 0);
@@ -188,8 +199,6 @@ try {
   S.P = createParts(S.R);
   S.order = index.order;
   document.documentElement.style.setProperty('--paper', toneCss(V.bg));
-  const m = MARKS.findIndex(([k]) => k === (q.get('mark') || '').toUpperCase());
-  markAs(m >= 0 ? m : +(kept('hito-find-mark') ?? 0));
   S.short = $('short').checked = kept('hito-find-short') === null ? matchMedia('(prefers-reduced-motion: reduce)').matches : kept('hito-find-short') === '1';
   addEventListener('resize', resize);
   resize();
@@ -199,7 +208,7 @@ try {
     ready: true,
     S,
     rate: v => (S.rate = v),
-    state: () => ({ mode: S.mode, open: S.open, stop: S.stop, used: S.st.used, shots: S.shots.length, see: S.see, fails: S.fails, fx: S.fx && S.fx.g, gone: !!S.hero?.gone, busy: S.tweens.length, aim: S.aim, stay: S.stay.length, fps: Math.round(fps) }),
+    state: () => ({ mode: S.mode, open: S.open, stop: S.stop, used: S.st.used, shots: S.shots.length, see: S.see, fails: S.fails, sig: S.sig, fx: S.fx && S.fx.g, gone: !!S.hero?.gone, busy: S.tweens.length, acting: acting(), aim: S.aim, stay: S.stay.length, fps: Math.round(fps) }),
     at: id => {
       const [x0, y0, x1, y1] = rectOf(spaceOf(id), poseOf(spaceOf(id)), cur.view),
         r = box.getBoundingClientRect();

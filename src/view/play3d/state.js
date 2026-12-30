@@ -28,7 +28,6 @@ export const S = {
   rate: 1, // 時間の進む速さ(自動の確かめで使う)
   time: 0,
   tweens: [], // 動いている途中のもの
-  mark: 0, // 撮れる場所の見せ方(marks.js の MARKS の番号)
   short: false, // 演出を短くする
   // 面
   order: [], // 教える順(data/find/index.json)
@@ -48,18 +47,16 @@ export const S = {
   see: 0, // 左の枠に映している、何本目か
   recv: null, // 右の枠に映している受け皿
   follow: false, // 映像に、箱庭の主人公をそのまま映しているか
-  cam: 0, // 今を撮っているドローン(0 が A、1 が B)
   // 回す画面
   open: null, // 開いている空間
-  last: null, // 最後に開いた空間
   focus: false, // 右の枠を大きくしているか
   stops: [],
   stop: null, // 止まっている画角
   d: 0, // 向き(度)と、指の動きだけで決まる向き
   raw: 0,
-  touched: false,
+  touched: false, // 指で回したか
   clear: 0, // 映像の写り具合
-  near: null,
+  near: null, // 近づいていく途中の、道の長さと薄さ
   ghost: null, // 白く消えていく、ほかの物の絵
   view: null, // 箱庭のカメラ
   whole: null, // 移り変わりの間の、全体の画面のカメラ
@@ -67,17 +64,23 @@ export const S = {
   // 動いている物
   moving: null, // 繋いでいる途中の空間
   hidden: null, // 箱庭から消えている空間
+  ruin: null, // 崩れていくカメラ空間 { s, k, parts, chunks }(join.js)
+  shed: {}, // 道の崩れた端のうち、落ちていくか、もう落ちた物。{ 道の名前+側: 下がった量(null なら無い)}
   rise: null, // 元の場所へ戻る途中の空間
   hero: null,
   extra: null, // ぶつかる相手か、窓の向こうの人
   legs: [], // 主人公の道筋。[{ n 何本目の映像, pts }]。視線で別の人に移った所では、道筋が途切れる
   leg: 0, // 今歩いている、道筋の番号
   stay: [], // 視線で移った後に、残った人。[{ leg 移った先の道筋の番号, h 人物 }]
-  lap: null, // 繰り返し歩いている途中(people.js の stepLap)
-  now: null, // 今を撮るドローンと、次を撮るドローン { p, a }
+  lap: null, // 映像の始めから、終わりのコマまで歩く主人公 { d 今の道のり, to 止まる所 }(people.js の act)
+  now: null, // 左の映像を撮っているドローン(黒)と、動かせるドローン(赤橙){ p, a, t }
   dr: null,
-  aim: null, // 次を撮るドローンが、枠で示している空間
-  quiet: 0, // 全体の画面で、何も押していない時間(秒)
+  goal: null, // 動かせるドローンが向かう所と、その速さ
+  vel: [0, 0, 0],
+  close: null, // 動かせるドローンに近いカメラ空間と、近さ(0〜1。1 で砂嵐が晴れきる)
+  sig: 0,
+  aim: null, // ピンが立ち、右の枠から寄れる空間
+  dim: 0, // 箱庭を薄くする強さ(映像が流れている間)
   end: false, // ゴールに着いた
   gone: false, // クリアで、ドローンが飛び去った
   fx: null, // 「繋げる」の演出の段 { g, k, ... }
@@ -125,8 +128,8 @@ export function resize() {
   glc.height = Math.max(box.height, Z.vid);
   if (S.stage && !S.open) S.view = wholeView();
 }
-export const wholeView = () => ({ az: 0, c: [0, 0.2, 0.35], sc: Math.min(Z.W * 0.075, Z.use * 0.058), cy: Z.use / 2 }),
-  smallView = az => ({ az, c: [0.5, 0.5, 0.3], sc: Math.min(Z.W * 0.098, Z.use * 0.08), cy: Z.use / 2 });
+export const wholeView = () => ({ az: 0, c: [0, 0, 0], sc: Math.min(Z.W * 0.075, Z.use * 0.058), cy: Z.use * 0.5 }),
+  smallView = az => ({ az, c: [0.5, 0.5, 0.3], sc: Math.min(Z.W * 0.122, Z.use * 0.082), cy: Z.use * 0.487 });
 
 export const copy = () => {
     const c = document.createElement('canvas');

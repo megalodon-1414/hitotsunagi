@@ -1,39 +1,36 @@
-// 人物とドローン:空間を行き来する人、主人公の歩き、ドローンの居場所と飛び方
-import { HEAD, isStair } from '../../rules/find.js';
+// 人物とドローン:カメラ空間を歩く人、主人公の歩き、ドローンの居場所と飛び方
+import { isStair } from '../../rules/find.js';
 import { stopsOf } from '../../data/find/sets.js';
-import { CROWD, DROP, GAP, HERO_PACE, PACE, HOME, FAR, STUB, T } from './config.js';
+import { DRONE, HERO_PACE, HOLD, HOME, FAR, PACE, RANGE, T, rgb } from './config.js';
 import { D, along, angleOf, camAt, camOf, endEdge, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toWorld } from './space.js';
-import { S, tween, mix, line, wrap, roadOf, spaceOf, poseOf } from './state.js';
+import { S, clamp, tween, mix, line, wrap, roadOf, spaceOf, poseOf } from './state.js';
 
-// ---- 人物 ----
-// 空間 s を行き来する人の道筋(空間の中。back・up は、手前の道と、先の道か階段の長さ)
+// ---- カメラ空間の人 ----
+// 空間 s を歩く人の道筋(空間の中。back・up は、手前の道と、先の道か階段の長さ)
 export const spacePath = (s, { back, up }) => [[back + 1, 0.5, 0], [0, 0.5, 0], [-up, 0.5, isStair(s) ? up : 0]];
-// 見えない所から入り、見えない所へ出ていく。間隔は GAP。返すのは、描く人物の一覧
+// いつも1人だけ。見えない所から入り、見えない所へ出て、また入ってくる。今いる所(空間の中の x)。映像と箱庭で同じ値を使う
+export const walkerX = () => RANGE - ((S.time * PACE + RANGE - 1) % (RANGE * 2));
 export function walkers(s, q, ext) {
-  const { back, up, pale = 0 } = ext,
-    pts = spacePath(s, ext),
-    windows = [lookWindow(s, q)],
-    len = back + 1 + up,
-    list = [],
-    eb = fadeEdge([1, 0.5], 1, back, pale, q),
-    eu = fadeEdge([-1, 0.5], -1, up - 1, pale, q);
-  for (let d = (S.time * PACE) % GAP, i = 0; d < len - 0.15; d += GAP, i++) {
-    if (d < 0.15) continue;
-    const a = along(pts, d),
-      x = a.p[0],
-      p = toWorld(a.p, q),
-      dir = [-Math.cos(q.ang * D), -Math.sin(q.ang * D)];
-    list.push(S.P.person('other', { p, dir, stair: a.stair, look: lookAt(p, dir, windows) }, d, (x > 1 ? eb : x < -1 && eu) || undefined, `w${s.id}${i}`));
-  }
-  return list;
+  const { back, up } = ext,
+    x = walkerX();
+  if (x > back + 0.9 || -x > up - 0.1) return [];
+  const a = along(spacePath(s, ext), back + 1 - x),
+    p = toWorld(a.p, q),
+    dir = [-Math.cos(q.ang * D), -Math.sin(q.ang * D)],
+    from = Math.min(RANGE, back + 0.9) - 1,
+    to = Math.min(RANGE, up - 0.1) - 1,
+    edge = x > 0 ? fadeEdge([from, 0.5], 1, 1, 0, q) : fadeEdge([-to, 0.5], -1, 1, 0, q);
+  return [S.P.person('other', { p, dir, stair: a.stair, look: lookAt(p, dir, [lookWindow(s, q)]) }, back + 1 - x, edge, 'w' + s.id)];
 }
-// 主人公が、道筋 pts を歩く。speed はマス/秒
-export async function walkHero(pts, speed) {
-  const n = lengthOf(pts),
+
+// ---- 主人公 ----
+// 主人公が、道筋 pts を歩く。speed はマス/秒。cut を渡すと、終わりの cut マス手前で止まる
+export async function walkHero(pts, speed, cut = 0) {
+  const n = lengthOf(pts) - cut,
     h = S.hero,
     d0 = h.dist;
   h.walking = true;
-  await tween(n / speed, k => Object.assign(h, along(pts, n * k), { stair: along(pts, n * k).stair, dist: d0 + n * k }), line);
+  await tween(n / speed, k => Object.assign(h, { stair: undefined }, along(pts, n * k), { dist: d0 + n * k }), line);
   h.walking = false;
 }
 // 箱庭にある窓。門を重ねた窓は、もう無い
@@ -41,110 +38,173 @@ export const windows = () => {
   const all = [...S.placed, ...(S.moving ? [S.moving] : [])];
   return [...(all.some(m => m.r.by === 'match') ? [] : [roadWindow(S.stage.start)]), ...all.map(m => lookWindow(m.space, m))];
 };
+// 道 road の映像が止まる所。道の終わりから何マス手前か。窓の前では、窓の前まで行って立ち止まる
+export const holdOf = road => (road.exit?.match || road.exit?.gaze ? 0 : HOLD);
 
-// 繰り返し:主人公が、スタートから道の先まで歩いて、消えていく道の先で落ちる。間隔を空けて、次の主人公が来る
-//   窓で行き止まりの道では、1人が窓の前で立ち止まる
-function lapLegs() {
-  const road = roadOf(S.st.place),
-    end = S.legs.at(-1).pts.at(-1);
-  if (road.exit.match) return { legs: S.legs, stand: true };
-  const h = HEAD[road.out || road.in],
-    edge = pathPoints(road).at(-1);
-  return { legs: [...S.legs, { pts: [end, edge, edge.map((v, i) => v + (h[i] || 0) * STUB)] }] };
+// n 本目の映像ぶんの道のり [始まり, 止まる所]。S.legs を通して測る
+function span(n) {
+  let d = 0;
+  for (const l of S.legs) {
+    const len = lengthOf(l.pts),
+      { road } = S.shots[l.n];
+    if (l.n === n) return [d, d + (road ? len - holdOf(roadOf(road)) : Math.min(len, 1.6))]; // 空間の映像では、映っている間に止まる
+    d += len;
+  }
+  return [d, d];
 }
-// atEnd なら、いちばん先の人が、今の道の終わりにいる所から始める
-export function startLap(atEnd) {
-  const { legs, stand } = lapLegs(),
-    len = l => l.reduce((n, x) => n + lengthOf(x.pts), 0);
-  S.lap = { legs, stand, total: len(legs), d: atEnd ? len(S.legs) : 0 };
-  S.leg = S.legs.length;
+// 主人公が、n 本目の映像の始めから歩いて、終わりのコマで止まる。左の映像も、同じ動きを映す。still なら、止まった所から
+export function act(n = S.shots.length - 1, still) {
+  const [from, to] = span(n);
+  S.see = n;
+  S.lap = { d: still ? to : from, to };
 }
-// 道筋 legs の、始めから s マスの所
-function onLegs(legs, s) {
-  for (const l of legs) {
+export const acting = () => !!S.lap && S.lap.d < S.lap.to;
+// 道筋を通して s マスの所と、その道筋の番号
+function onLegs(s) {
+  for (const [i, l] of S.legs.entries()) {
     const n = lengthOf(l.pts);
-    if (s <= n || l === legs.at(-1)) return along(l.pts, Math.min(s, n));
+    if (s < n - 1e-6 || i === S.legs.length - 1) return { at: along(l.pts, Math.min(s, n)), i };
     s -= n;
   }
 }
-function lapHeroes() {
-  const { legs, stand, total, d } = S.lap,
-    edge = endEdge(S.stage.start.end, false),
-    list = [];
-  if (stand) return [{ ...onLegs(legs, d), dist: d, walking: d < total, edge }];
-  for (let s = d % CROWD; s <= Math.min(d, total + DROP * HERO_PACE); s += CROWD) {
-    const a = onLegs(legs, s),
-      t = Math.max(0, s - total) / HERO_PACE;
-    if (t) {
-      const far = Math.min(t, 0.7) * 1.1,
-        fall = Math.max(0, t - 0.3),
-        w = Math.atan2(a.dir[1], a.dir[0]) + fall * fall * 5;
-      a.p = [a.p[0] + a.dir[0] * far, a.p[1] + a.dir[1] * far, a.p[2] + Math.sin(Math.min(1, t / 0.36) * Math.PI) * 0.22 - 6 * fall * fall];
-      a.dir = [Math.cos(w), Math.sin(w)];
-    }
-    list.push({ ...a, dist: s, walking: true, edge });
-  }
-  return list;
+function lapHero() {
+  const { d, to } = S.lap,
+    { at, i } = onLegs(d),
+    { road } = S.shots[S.legs[i].n],
+    stand = d >= to && road && !holdOf(roadOf(road)); // 窓の前では、立ち止まる。ほかでは、歩く途中の姿勢のまま止まる
+  return { ...at, dist: d, walking: !stand, edge: endEdge(S.stage.start.end, false) };
 }
-// 箱庭にいる主人公
-export const heroes = () => (S.lap ? lapHeroes() : S.hero && !S.hero.gone ? [S.hero] : []);
+// 箱庭にいる主人公。いつも1人だけ
+export const heroes = () => (S.lap ? [lapHero()] : S.hero && !S.hero.gone ? [S.hero] : []);
 export function stepLap(dt) {
-  if (S.lap) S.lap.d += dt * HERO_PACE;
+  if (!S.lap) return;
+  S.lap.d = Math.min(S.lap.to, S.lap.d + dt * HERO_PACE);
+  S.leg = onLegs(S.lap.d).i;
 }
-// 繰り返しをやめ、sec 秒後にちょうど今の道の終わりに着く1人だけを歩かせる
-export function lastWalk(sec) {
-  const total = S.legs.reduce((n, l) => n + lengthOf(l.pts), 0),
-    from = Math.max(0, total - sec * HERO_PACE);
-  S.lap = null;
+// 止まっている主人公を、演出で動かせるようにする。返すのは、今いる所から、今の道の終わりまでの道筋
+export function takeHero() {
+  const last = S.legs.at(-1).pts;
+  act(S.shots.length - 1, true);
+  S.hero = { gone: false, ...lapHero() };
   S.leg = S.legs.length;
-  S.hero = newHero(S.legs[0].pts[0], [-Math.SQRT1_2, -Math.SQRT1_2]);
-  S.hero.walking = true;
-  return tween((total - from) / HERO_PACE, k => {
-    const s = from + (total - from) * k;
-    Object.assign(S.hero, { stair: undefined }, onLegs(S.legs, s), { dist: s });
-    if (k === 1) S.hero.walking = false;
-  }, line);
+  const from = lengthOf(last) - holdOf(roadOf(S.st.place));
+  S.lap = null;
+  let d = 0;
+  const rest = [S.hero.p];
+  for (let i = 1; i < last.length; i++) {
+    d += Math.hypot(last[i][0] - last[i - 1][0], last[i][1] - last[i - 1][1]);
+    if (d > from + 1e-6) rest.push(last[i]);
+  }
+  return rest;
 }
 export const newHero = (p, dir) => ({ p, dir, dist: 0, walking: false, gone: false, edge: endEdge(S.stage.start.end, false) });
 
-// ---- ドローン ----(2体。今を撮る S.now と、次を撮る S.dr。どちらも { p 場所, a 見る点から見た方角(度) })
-export function droneItems({ p, a }) {
-  const d = S.P.drone(),
-    z = p[2] + Math.sin(S.time * 2) * 0.04,
-    w = S.time * 24;
+// ---- ドローン ----(2体。左の映像を撮っている S.now(黒)と、動かせる S.dr(赤橙)。どちらも { p 場所, a 見る点から見た方角(度), t レンズの上下の傾き })
+const PITCH = 0.06; // 傾きの刻み。立体は、傾きごとに作って取っておく
+export function droneItems({ p, a, t = -0.35 }, color) {
+  const d = S.P.drone(color, Math.round(t / PITCH) * PITCH),
+    [hi, , lo] = DRONE[color].map(rgb),
+    at = { off: [p[0], p[1], p[2] + Math.sin(S.time * 2 + (color === 'red' ? 0 : 2)) * 0.03], rot: [Math.cos(a * D), Math.sin(a * D)], texO: [0, 0, 0], lit: true };
   return [
-    { mesh: d.body, off: [p[0], p[1], z], rot: [Math.cos(a * D), Math.sin(a * D)], texO: [0, 0, 0] },
-    { mesh: d.prop, part: true, off: [p[0], p[1], z + d.hub[2]], rot: [Math.cos(w), Math.sin(w)], texO: [0, 0, 0] },
+    { mesh: d.body, ...at, hi, lo },
+    { mesh: d.props[Math.floor(S.time * 40) % 6], part: true, ...at },
   ];
 }
-export const mixPose = (a, b, k) => ({ p: mix(a.p, b.p, k), a: a.a + wrap(b.a - a.a) * k });
-// 映像を撮る所。画面に収まるよう、本当のカメラより近くに描く
+export const mixPose = (a, b, k) => ({ p: mix(a.p, b.p, k), a: a.a + wrap(b.a - a.a) * k, t: a.t + (b.t - a.t) * k });
+// 場所 p から、点 to を見る姿勢
+export function facing(p, to) {
+  const v = p.map((n, i) => n - to[i]);
+  return { p, a: Math.atan2(v[1], v[0]) / D, t: -Math.max(-1, Math.min(1, v[2] / Math.max(0.6, Math.hypot(v[0], v[1])))) };
+}
+// 映像の見ている所(箱庭での場所)。道なら、最後のマス
+export function lookPoint(shot) {
+  if (!shot.road) return toWorld([0, 0.5, 0.3], shot.m);
+  const r = roadOf(shot.road),
+    [x, y] = r.cells.at(-1);
+  return [x + 0.5, y + 0.5, r.z + 0.3];
+}
+// 映像を撮る所。画面に収まるよう、本当のカメラより近くに描く。面のデータの cam.drone があれば、そこ
 export function shotPose(shot) {
   const r = shot.road && roadOf(shot.road),
     c = r ? r.cam : camOf(spaceOf(shot.space), shot.stop),
-    [eye, target] = [c.eye, c.target].map(p => (r ? [p[0], p[1], p[2] + r.z] : toWorld(p, shot.m)));
-  const p = mix(target, eye, r ? 0.6 : 0.4);
+    [eye, target] = [c.eye, c.target].map(p => (r ? [p[0], p[1], p[2] + r.z] : toWorld(p, shot.m))),
+    p = mix(target, eye, r ? 0.6 : 0.4);
+  if (c.drone) return facing([c.drone[0], c.drone[1], c.drone[2] + r.z], lookPoint(shot));
   if (r && !r.window) [p[0], p[2]] = [p[0] + 0.9, p[2] + 0.4]; // 歩く人にかぶらないよう、画面の右下へ寄せる
-  return { p, a: Math.atan2(eye[1] - target[1], eye[0] - target[0]) / D };
+  return facing(p, lookPoint(shot));
 }
-// 次を撮るドローンは、撮る場所が決まるまで、画面の真ん中で待つ
-export const restPose = () => ({ p: [1.4, 1.6, 1.75], a: HOME });
-export const sidePose = at => ({ p: [at[0] + 0.5 + Math.cos(HOME * D) * 1.2, at[1] + 0.5 + Math.sin(HOME * D) * 1.2, (at[2] || 0) + 1.3], a: HOME });
+// カメラ空間の上の、点とピンの足もと
+export const spotOf = s => toWorld([0, 0.5, 1.25], poseOf(s));
+const flat = ([x, y, z]) => [(x - y) * 0.866, (x + y) / 2 - z], // 箱庭の画面での位置(マス)
+  apart = (a, b) => Math.hypot(...flat(a).map((v, i) => v - flat(b)[i]));
+// 動かせるドローンが待つ所。どのカメラ空間からも離れた、箱庭の奥の端
+export function restPose() {
+  const open = S.stage.spaces.filter(s => !S.st.used.includes(s.id)).map(spotOf),
+    far = p => Math.min(9, ...open.map(o => apart(p, o))),
+    spots = [[1, -1, 2.2], [2.6, -1.8, 1.6], [-1.6, 0.8, 3], [3.4, -0.4, 1.4], [-1.4, 4.2, 1.5], [3.6, -3.6, 1.2]],
+    p = spots.find(p => far(p) > T.near[1] + 0.3) || spots.sort((a, b) => far(b) - far(a))[0];
+  return { p, a: 225, t: 0.5 };
+}
+// 空間 s を横から見る所。人物と印にかぶらない、右下
+export function sidePose(s) {
+  const o = spotOf(s),
+    right = flat(o)[0] < 2.2;
+  return facing(right ? [o[0] + 1.95, o[1] - 1.55, o[2] + 0.35] : [o[0] - 1.3, o[1] + 1.75, o[2] + 0.35], [o[0], o[1], o[2] - 0.9]);
+}
 // 回す画面での、今の向きのカメラ
 export const camNow = s => (S.stop && S.mode === 'turn' ? camOf(s, S.stop) : camAt(s, S.stops, S.d));
 export function shootPose(s, c = camNow(s), a = S.d) {
   const v = c.eye.map((e, i) => e - c.target[i]),
     l = Math.hypot(...v);
-  return { p: toWorld(c.target.map((t, i) => t + (v[i] / l) * FAR), poseOf(s)), a };
+  return { p: toWorld(c.target.map((t, i) => t + (v[i] / l) * FAR), poseOf(s)), a, t: -v[2] / Math.hypot(v[0], v[1]) };
 }
-// 空間 s を、いつもの向きから撮るカメラと、そのときのドローンの居場所
-export const aimCam = s => camAt(s, stopsOf(s).map(k => ({ k, d: angleOf(s, k) })), HOME);
-export const aimPose = s => shootPose(s, aimCam(s), HOME);
+// 空間 s へ寄ったときの、最初の画角。全体の画面の向きに、いちばん近い
+export const firstStop = s => stopsOf(s).map(k => ({ k, off: Math.abs(wrap(angleOf(s, k) - HOME)) })).sort((a, b) => a.off - b.off)[0].k;
+
+// 決まった姿勢へ飛ぶ
 export function fly(who, to, sec = T.zoom) {
   const from = S[who];
-  return tween(sec, k => {
-    S[who] = mixPose(from, to, k);
-    S[who].p[2] += Math.sin(k * Math.PI) * 0.5;
-  }, undefined, who);
+  if (who === 'dr') S.goal = null;
+  return tween(sec, k => (S[who] = mixPose(from, to, k)), undefined, who);
 }
 export const flyTo = (to, sec) => fly('dr', to, sec);
+// 押した所 p へ向かわせる。着くまでの動きは、毎コマ stepDrone が作る
+export function sendTo(p) {
+  S.tweens = S.tweens.filter(t => t.key !== 'dr');
+  S.goal = p;
+}
+// 毎コマ:押した所へ、行き過ぎずに寄る。動く間は進む向き、カメラ空間の近くではそちら、ほかで止まっていればこちらを向く。近さで、右の映像の砂嵐が晴れる
+export function stepDrone(dt) {
+  const d = S.dr,
+    v = S.vel;
+  if (S.goal) {
+    const w = T.fly,
+      p = [...d.p];
+    const q = Math.exp(-w * dt); // 1コマの長さが変わっても、同じ動きになる式
+    for (let i = 0; i < 3; i++) {
+      const x = p[i] - S.goal[i],
+        c = v[i] + w * x;
+      p[i] = S.goal[i] + (x + c * dt) * q;
+      v[i] = (v[i] - w * c * dt) * q;
+    }
+    d.p = p;
+  }
+  let best = null;
+  for (const s of S.stage.spaces) {
+    if (S.st.used.includes(s.id)) continue;
+    const n = apart(d.p, spotOf(s));
+    if (!best || n < best.n) best = { s, n };
+  }
+  const k = best ? clamp((T.near[1] - best.n) / (T.near[1] - T.near[0])) : 0;
+  S.sig = k;
+  S.aim = k > 0.5 ? best.s.id : null;
+  S.close = k > 0 ? best.s.id : null;
+  const speed = Math.hypot(v[0], v[1]);
+  let want = { a: 225, t: 0.5 };
+  if (S.aim) {
+    const o = spotOf(best.s);
+    want = facing(d.p, [o[0], o[1], o[2] - 0.9]);
+  } else if (S.goal && speed > 0.5) want = { a: Math.atan2(-v[1], -v[0]) / D, t: -0.2 };
+  const e = 1 - Math.exp(-9 * dt);
+  S.dr = { p: d.p, a: d.a + wrap(want.a - d.a) * e, t: d.t + (want.t - d.t) * e };
+}
