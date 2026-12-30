@@ -174,5 +174,6 @@ export function endPoint([x, y], z, up, n) {
 // 階段の先が、地の色へ溶ける向き
 export function endEdge([x, y], up) {
   const k = up ? -Math.SQRT1_2 : Math.SQRT1_2;
-  return [x + 0.5 + k * 1.7, y + 0.5 + k * 1.7, k / 1.8, k / 1.8];
+  const [from, len] = up ? [1, 1.3] : [1.7, 1.8]; // ゴールの階段は、短く見せる
+  return [x + 0.5 + k * from, y + 0.5 + k * from, k / len, k / len];
 }

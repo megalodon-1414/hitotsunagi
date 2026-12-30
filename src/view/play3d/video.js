@@ -1,9 +1,9 @@
 // 映像:箱庭と同じ立体を、映像のカメラから撮って、2つの枠に映す(白黒。0060)
 import { snow } from '../snow.js';
-import { GAP, PACE, SNOWK, STUB } from './config.js';
+import { SNOWK, STUB } from './config.js';
 import { coreItems, extItems, roadItems } from './garden.js';
 import { lookOf } from './parts.js';
-import { camNow, heroes, spacePath } from './people.js';
+import { camNow, firstStop, heroes, spacePath, walkerX } from './people.js';
 import { ANG, D, along, camOf, cellDirs, endEdge, endPoint, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toLocal, videoVP } from './space.js';
 import { HEAD } from '../../rules/find.js';
 import { S, Z, cvL, cvR, glc, grain, roadOf, spaceOf } from './state.js';
@@ -11,7 +11,7 @@ import { S, Z, cvL, cvR, glc, grain, roadOf, spaceOf } from './state.js';
 const LONG = { back: 5, up: 4 }, // 映像では、道も階段も、映る先まで続いている
   GATE = LONG.back + 0.5; // 門の映像で、窓の前の人と同じ所に立つ道のり
 
-// 盤面の道の映像。前の道は、白へ溶ける。先の道は、箱庭と同じで、1マス延びて消える
+// 盤面の道の映像。前の道は、白へ溶ける。先の道は、1マス延びて白へ溶ける(箱庭の崩れた端は、映さない)
 function roadScene(id) {
   const { P } = S,
     r = roadOf(id),
@@ -76,6 +76,14 @@ function seen({ path, cam, stop }) {
   return on.length ? [on[0], stop ?? on.at(-1)] : [0, stop ?? lengthOf(path)];
 }
 
+// 砂嵐
+const veil = document.createElement('canvas');
+function noise(c, n, now) {
+  c.fillStyle = '#dcd9e2';
+  c.fillRect(0, 0, n, n);
+  snow(c, 0, 0, n, n, SNOWK, now);
+}
+
 // shot を撮って、枠 cv に映す。clear 写り具合(下がるほど砂嵐)。who:'hero' 箱庭の主人公をそのまま映す / 'out' 出ていく所、'in' 通り抜ける所を k の割合で / 'gate' 門の前に立つ所から
 function film(cv, shot, now, { clear = 1, who, k = 0 } = {}) {
   const n = Z.vid,
@@ -83,11 +91,7 @@ function film(cv, shot, now, { clear = 1, who, k = 0 } = {}) {
   if (cv.width !== n) cv.width = cv.height = n;
   const c = cv.getContext('2d');
   c.globalAlpha = 1;
-  if (!shot) {
-    c.fillStyle = '#dcd9e2';
-    c.fillRect(0, 0, n, n);
-    return snow(c, 0, 0, n, n, SNOWK, now);
-  }
+  if (!shot) return noise(c, n, now);
   const sc = sceneOf(shot),
     people = [],
     put = (h, dist, slot) => people.push(P.person('hero', { ...h, look: lookAt(h.p, h.dir, sc.windows) }, dist, sc.edgeOf(h.p), slot)),
@@ -95,25 +99,23 @@ function film(cv, shot, now, { clear = 1, who, k = 0 } = {}) {
       const a = along(sc.path, d);
       put(a, d < lengthOf(sc.path) - 0.01 ? d : null, slot);
     },
-    len = lengthOf(sc.path);
+    [first, end] = who && who !== 'hero' ? seen(sc) : [];
   if (who === 'hero') {
     heroes().forEach((h, i) => put({ ...sc.local(h), stair: h.stair }, h.walking ? h.dist : null, 'v' + i));
   } else if (who) {
-    const [a, b] = seen(sc),
-      from = who === 'out' ? Math.max(a, b - 1.6) : who === 'gate' ? GATE : a;
-    walk(from + (b - from) * k, 'v');
+    const from = who === 'out' ? Math.max(first, end - 1.6) : who === 'gate' ? GATE : first;
+    walk(from + (end - from) * k, 'v');
   } else {
-    // 空間の人は、間隔を空けて行き来する
-    for (let d = (S.time * PACE) % GAP, i = 0; d < len - 0.15; d += GAP, i++) if (d > 0.15) walk(d, 'v' + cv.id + i);
+    walk(LONG.back + 1 - walkerX(), 'v' + cv.id); // 箱庭のカメラ空間を歩いている人と、同じ所
   }
   S.R.draw([...sc.items, ...people], { vp: videoVP(sc.cam), viewport: [0, 0, n, n], clear: [1, 1, 1, 1], look: lookOf(true) });
   c.drawImage(glc, 0, glc.height - n, n, n, 0, 0, n, n);
   if (clear < 0.98) {
-    c.globalAlpha = 1 - clear ** 2;
-    c.fillStyle = '#dcd9e2';
-    c.fillRect(0, 0, n, n);
+    if (veil.width !== n) veil.width = veil.height = n;
+    noise(veil.getContext('2d'), n, now);
+    c.globalAlpha = 1 - clear;
+    c.drawImage(veil, 0, 0);
     c.globalAlpha = 1;
-    snow(c, 0, 0, n, n, SNOWK, now);
   }
   grain(c, 0, 0, n, n);
 }
@@ -130,8 +132,14 @@ export function drawVideos(now) {
   if (fx === 'a') return film(cvL, left, now, { who: 'out', k: match ? 1 : S.fx.k });
   if (fx === 'lap') return turn++ & 1 ? film(cvL, left, now, { who: 'out', k: 1 }) : film(cvR, S.recv, now, { who: 'gate' });
   if (fx === 'b') return film(cvR, S.recv, now, { who: match ? 'gate' : 'in', k: S.fx.k });
-  if (['snow', 'sig', 'absorb', 'fly', 'write', 'grow'].includes(fx)) return film(cvL, null, now); // 空間が動いている間は、砂嵐
+  // 空間が崩れ、道が生えている間。2つの映像は、終わりのコマで止まっている
+  if (fx === 'grow') return;
+  if (fx === 'ruin') return turn++ & 1 ? film(cvL, left, now, { who: 'hero' }) : film(cvR, S.recv, now, { who: match ? 'gate' : 'in', k: 0.72 });
   if (turn++ & 1) return film(cvL, left, now, { who: 'hero' });
   if (S.recv) return film(cvR, S.recv, now, { who: S.follow ? 'hero' : null });
-  if (S.mode === 'turn' && S.touched) film(cvR, { space: S.open, cam: camNow(spaceOf(S.open)) }, now, { clear: S.stop ? 1 : S.clear });
+  if (S.mode === 'turn') return film(cvR, { space: S.open, cam: camNow(spaceOf(S.open)) }, now, { clear: S.stop ? 1 : S.clear });
+  if (S.end) return;
+  // 近づいていく間は、最初の画角。箱庭の画面では、動かせるドローンが近いほど砂嵐が晴れ、晴れきっても薄く残る
+  const id = S.open || S.close;
+  film(cvR, id && !S.fx ? { space: id, stop: (S.open && S.stop) || firstStop(spaceOf(id)) } : null, now, { clear: S.open ? 0.72 + 0.28 * S.zoom : 0.72 * S.sig });
 }

@@ -86,11 +86,22 @@ const PLAYERS = {
     if (!FLOWS[name]) return page.evaluate(m => console.error(m), `遊べる版の面 ${name}:確かめ方(FLOWS)が無い`);
     await shot('start'); await page.evaluate(() => window.__play.rate(6));
     let used = 0, fails = 0;
+    if (name === 'turn') {   // 指でなぞると、ドローンがついてくる
+      const at = () => page.evaluate(() => window.__play.S.dr.p.join()), p0 = await at(); await page.mouse.move(300, 200); await page.mouse.down(); await page.mouse.move(220, 180, { steps: 4 }); await page.waitForTimeout(400); await page.mouse.up(); if (await at() === p0) await want('なぞっても、ドローンが動かない', () => false);
+    }
     for (const step of FLOWS[name]) {
       if (step === 'undo') { await page.click('#undo'); used--; await want('巻き戻せる', st => st.used.length === used && st.shots === 1); continue; }
-      if (step === 'see') { await page.click('#camL'); await want('左の枠を押すと、前の映像を見返す', st => st.see === st.shots - 2); continue; }
+      if (step === 'see') {
+        await page.evaluate(() => window.__play.rate(.5)); await page.click('#camL'); await want('左の枠を押すと、今の映像を始めから見る', st => st.see === st.shots - 1 && st.acting); await page.evaluate(() => window.__play.rate(6));
+        await page.click('#prog i:nth-of-type(2)'); await want('上の順番の印を押すと、前の映像を見返す', st => st.see === 1 && st.shots === 3); continue;
+      }
       const [id, stop, end] = step;
-      if ((await state()).mode === 'whole') { const [x, y] = await page.evaluate(k => window.__play.at(k), id); await page.mouse.click(x, y); await until(() => window.__play.state().mode === 'turn'); }
+      if ((await state()).mode === 'whole') {
+        // カメラ空間を押すと、ドローンが横へ飛び、ピンが立つ。まだ近づかない。右の映像の枠を押すと、近づく
+        const [x, y] = await page.evaluate(k => window.__play.at(k), id); await page.mouse.click(x, y); await page.waitForFunction(k => window.__play.state().aim === k, id, { timeout: 90000 });
+        await want('カメラ空間を押しただけでは、近づかない', st => st.mode === 'whole'); await shot(`${id}-near`);
+        await page.click('#camR'); await until(() => window.__play.state().mode === 'turn'); await want('近づいたら、最初から画角に止まっていて、繋げられる', st => st.stop); if (await page.isDisabled('#go')) await want('「繋げる」が押せない', () => false);
+      }
       await turn(stop); await shot(`${id}-${stop}`);
       if (name === 'match' && stop === 'same') {   // 2つの映像の上のほう(人物の頭より上)で、枠の暗い所が、どれだけ重なるか
         const overlap = () => page.evaluate(() => { const px = id => { const o = document.createElement('canvas'), x = o.getContext('2d'); o.width = o.height = 100; x.drawImage(document.getElementById(id), 0, 0, 100, 100); return x.getImageData(0, 0, 100, 45).data; }, A = px('camL'), B = px('camR'); let i = 0, u = 0; for (let k = 0; k < A.length; k += 4) { const a = A[k] < 110, b = B[k] < 110; i += a && b; u += a || b; } return u > 500 ? i / u : 0; });

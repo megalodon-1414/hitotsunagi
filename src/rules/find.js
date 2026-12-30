@@ -164,7 +164,7 @@ export function overlaps(stage, reach = 3) {
     const { entry, next, tower } = camCells(s),
       high = tower || (s.set === 'plain' ? null : entry),
       cells = [flatOf(entry), flatOf(next)],
-      shown = 2; // 画面に見えている長さ(src/view/play3d/config.js の T.reach)。消えていく道とは、ここまでを比べる
+      shown = 2; // 消えていく道と比べる長さ。その先の薄い延長は、重なってもよい
     if (high) cells.push([high[0], high[1]], [high[0] - 1, high[1] - 1]);
     const back = i => [flatOf(step(entry, s.dir, -i))],
       ahead = i => {

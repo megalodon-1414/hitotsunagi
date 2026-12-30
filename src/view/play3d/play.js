@@ -4,40 +4,34 @@ import { FX, T } from './config.js';
 import { measure, refresh } from './garden.js';
 import { speed, boxes } from './join.js';
 import { ui } from './panel.js';
-import { aimPose, fly, flyTo, newHero, restPose, shotPose, startLap, walkHero } from './people.js';
+import { act, fly, newHero, restPose, sendTo, shotPose, sidePose, walkHero } from './people.js';
 import { leave } from './turn.js';
 import { endEdge, endPoint, lengthOf, pathPoints, STAIR } from './space.js';
 import { S, line, spaceOf, tween, wholeView } from './state.js';
 
 export function load(name, stage) {
-  Object.assign(S, { name, stage, tweens: [], mode: 'whole', st: begin(stage), history: [], placed: [], ext: {}, fails: 0, retry: null, shots: [{ road: 'start' }], see: 0, recv: null, follow: false, cam: 0, open: null, focus: false, stop: null, ghost: null, zoom: 0, moving: null, hidden: null, rise: null, extra: null, stay: [], lap: null, aim: null, quiet: 0, beam: null, end: false, gone: false, fx: null, wall: null, spark: null });
+  Object.assign(S, { name, stage, tweens: [], mode: 'whole', st: begin(stage), history: [], placed: [], ext: {}, fails: 0, retry: null, shots: [{ road: 'start' }], see: 0, recv: null, follow: false, open: null, focus: false, stop: null, ghost: null, zoom: 0, moving: null, hidden: null, ruin: null, shed: {}, rise: null, hero: null, extra: null, stay: [], lap: null, aim: null, close: null, sig: 0, goal: null, vel: [0, 0, 0], dim: 0, beam: null, end: false, gone: false, fx: null, wall: null, spark: null });
   refresh();
   S.view = wholeView();
   measure();
-  // 主人公は、画面の外の下から階段を上ってきて、最初の道の先まで歩く(0059)
+  // 主人公は、画面の外の下から階段を上ってきて、最初の道を歩き、次の映像へ繋がる所で止まる(0059)
   const { start } = stage,
     pts = [endPoint(start.end, start.z, false, STAIR), endPoint(start.end, start.z, false, 0.75), endPoint(start.end, start.z, false, 0), ...pathPoints(start, true)];
   S.legs = [{ n: 0, pts }];
   S.now = shotPose(S.shots[0]);
   S.dr = restPose();
-  startLap();
+  act();
   boxes();
   ui();
 }
 
-// 次を撮るドローンを、空間 id か、場所 p へ飛ばす。空間なら、着いてから、撮る範囲の枠で示す
-export async function aim(id, p) {
-  S.aim = null;
-  S.quiet = 0;
-  await flyTo(id ? aimPose(spaceOf(id)) : { ...restPose(), p }, T.fly);
-  S.aim = id || null;
-}
+// 動かせるドローンを、空間 id の横へ飛ばす(空間には、はりつかない)
+export const aim = id => sendTo(sidePose(spaceOf(id)).p);
 
-// 左の枠を、n 本目の映像にする(前の映像を見返す)。今のドローンが、それを撮った所へ飛ぶ
-export function see(n) {
-  if (n === S.see) return;
-  S.see = n;
-  fly('now', shotPose(S.shots[n]));
+// n 本目の映像を、始めから見る。箱庭の主人公も、同じ所を歩き直す。左のドローンは、それを撮った所へ飛ぶ
+export function see(n, still) {
+  if (n !== S.see) fly('now', shotPose(S.shots[n]));
+  act(n, still);
   ui();
 }
 
@@ -49,16 +43,15 @@ export async function back() {
   await leave();
   S.mode = 'whole';
   ui();
-  S.aim = S.st.used.includes(S.last) ? null : S.last; // ドローンは、いま離れた空間を示したまま
 }
 function undo() {
   const h = S.history.pop();
   if (!h) return;
-  const now = shotPose(h.shots.at(-1));
   S.tweens = [];
-  Object.assign(S, { st: h.st, placed: h.placed, shots: h.shots, legs: h.legs, see: h.shots.length - 1, stay: h.stay, cam: h.cam, now, dr: restPose(), aim: null, retry: null });
+  Object.assign(S, { st: h.st, placed: h.placed, shots: h.shots, legs: h.legs, stay: h.stay, now: shotPose(h.shots.at(-1)), goal: null, vel: [0, 0, 0], retry: null });
+  S.dr = restPose();
   refresh();
-  startLap(true);
+  act(S.shots.length - 1, true);
   measure();
   ui();
 }

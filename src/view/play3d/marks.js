@@ -1,190 +1,161 @@
-// 目印:撮れる場所、ドローンの番号札と引出し線、撮る範囲の枠、壁とぶつかった印
-import { isStair } from '../../rules/find.js';
-import { INK, NEXT, V } from './config.js';
-import { lookOf, PLATES } from './parts.js';
-import { aimCam, camNow } from './people.js';
-import { D, camOf, toWorld, viewOf } from './space.js';
-import { $, S, Z, blit, box, clamp, copy, cur, cvL, cvR, g, idle, main, out, poseOf, rectOf, roadOf, spaceOf } from './state.js';
+// 目印:カメラ空間の点とピン、撮る範囲の光、映像への引出し線、壁とぶつかった印
+import { INK, NEXT } from './config.js';
+import { camNow, lookPoint, spotOf } from './people.js';
+import { D, toWorld, videoVP } from './space.js';
+import { S, Z, clamp, cur, cvL, cvR, g, idle, main, out, spaceOf } from './state.js';
 
-const WHITE = '#ffffff';
+const WHITE = '#fdfdff',
+  RED = '224,65,47';
 
-// ---- 撮れる場所の見せ方 ---- (仮。初めは DRONE:次を撮るドローンが飛んで行って、撮る範囲の枠で示すだけ。A・B は、いつも見えている目印。ユーザーと相談し直す。案を足すときは、MARKS に [名前, 絵を返す関数(空間, 次に押す所か)] を足す)
-export const MARKS = [
-  ['DRONE', () => copy()],
-  ['A', outline], // 形のまわりを、太い線で囲む
-  ['B', corners], // カメラの画面の四隅の印を、空間に立てる
-];
-let layers = [],
-  layerKey = '';
-export function highlights() {
-  const hint = S.stage.hint.find(id => !S.st.used.includes(id)),
-    key = [S.name, Z.W, Z.H, Z.dpr, S.mark, S.st.used].join();
-  if (key !== layerKey) {
-    layerKey = key;
-    layers = idle().map(s => ({ on: s.id === hint, cv: MARKS[S.mark][1](s, s.id === hint) }));
-  }
+// ---- カメラ空間の点とピン ----(いつもは小さい点。動かせるドローンが近づくと、地図のピンになる)
+// 後ろの白:点・ピンと同じ形を、まわりへ狭くぼかす。blur 広がり(画素)、pin・dot 重ねる回数(濃さ。点は小さくて薄まるので多い)
+export const GLOW = { blur: 9, pin: 2, dot: 6 };
+// ピンの中の印。?pin=名前 で見比べられる。(x, y) が真ん中
+const PINS = {
+  video(x, y) {
+    g.beginPath();
+    g.roundRect(x - 7.6, y - 4.4, 9.8, 8.8, 2);
+    g.fill();
+    g.lineJoin = 'round';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(x + 3.7, y);
+    g.lineTo(x + 7.6, y - 3.6);
+    g.lineTo(x + 7.6, y + 3.6);
+    g.closePath();
+    g.fill();
+    g.stroke();
+  },
+  rec(x, y) {
+    g.lineWidth = 1.7;
+    g.beginPath();
+    g.arc(x, y, 6.9, 0, 7);
+    g.stroke();
+    g.beginPath();
+    g.arc(x, y, 3.6, 0, 7);
+    g.fill();
+  },
+  dot(x, y) {
+    g.beginPath();
+    g.arc(x, y, 4.4, 0, 7);
+    g.fill();
+  },
+};
+const PIN = PINS[new URLSearchParams(location.search).get('pin')] || PINS.video,
+  HEAD = 27, // ピンの頭の高さと、半径(画素)
+  R = 12;
+// 形 shape を、白くぼかした後ろと一緒に塗る。times 重ねる回数
+function stamp(shape, times) {
   g.save();
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  for (const l of layers) {
-    g.globalAlpha = l.on ? 0.6 + 0.4 * Math.sin(S.time * 4) ** 2 : 0.9;
-    g.drawImage(l.cv, 0, 0);
+  g.shadowColor = WHITE;
+  g.shadowBlur = GLOW.blur * Z.dpr;
+  g.fillStyle = WHITE;
+  for (let i = 0; i < times; i++) {
+    shape();
+    g.fill();
   }
   g.restore();
+  g.fillStyle = NEXT;
+  shape();
+  g.fill();
 }
-// 影の無い立体だけを描いた絵
-function bare(list) {
-  const cv = copy();
-  S.R.draw(list, { vp: viewOf(S.view, Z.W, Z.H).vp, viewport: [0, 0, box.width, box.height], look: { ...lookOf(false), shadow: 0, shadowWalk: 0 }, clear: [0, 0, 0, 0] });
-  blit(cv.getContext('2d'));
-  return cv;
-}
-function outline(s, on) {
-  const mask = bare(PLATES[s.set](S.P, s).flatMap(([items, l]) => S.P.pose(items, l, poseOf(s)))),
-    cv = copy(),
-    c = cv.getContext('2d'),
-    ring = (r, color) => {
-      const t = copy(),
-        x = t.getContext('2d');
-      for (let i = 0; i < 24; i++) x.drawImage(mask, Math.cos((i / 12) * Math.PI) * r * Z.dpr, Math.sin((i / 12) * Math.PI) * r * Z.dpr);
-      x.globalCompositeOperation = 'source-in';
-      x.fillStyle = color;
-      x.fillRect(0, 0, t.width, t.height);
-      c.drawImage(t, 0, 0);
-    };
-  ring(on ? 5 : 4, on ? NEXT : INK);
-  ring(on ? 2 : 2.4, WHITE);
-  c.globalCompositeOperation = 'destination-out';
-  c.drawImage(mask, 0, 0);
-  return cv;
-}
-function corners(s, on) {
-  const list = [],
-    q = poseOf(s),
-    [x0, x1, z0, z1] = [-1.5, 1.35, -0.6, isStair(s) ? 2.05 : 1.45],
-    w = on ? 0.045 : 0.032,
-    color = on ? NEXT : INK;
-  for (const [x, dx] of [[x0, 1], [x1, -1]])
-    for (const [z, dz] of [[z0, 1], [z1, -1]]) {
-      const p = (a, b) => toWorld([x + dx * a, 0.5, z + dz * b], q);
-      list.push([p(0, 0), p(0.6, 0), w, color], [p(0, 0), p(0, 0.6), w, color]);
+export const pinAt = s => cur.view.pr(spotOf(s)); // ピンの足もと。画面の上
+export function spots() {
+  const hint = S.stage.hint.find(id => !S.st.used.includes(id));
+  for (const s of idle()) {
+    if (s.id === S.hidden || S.rise) continue;
+    const [x, y] = pinAt(s),
+      k = s.id === S.close ? clamp((S.sig - 0.25) / 0.5) : 0, // 点からピンへ
+      e = out(k);
+    if (k < 1) {
+      // 押してほしい所は、いつも1か所だけ光る。ここか、右の映像の枠
+      if (s.id === hint && !S.aim && !S.fx) {
+        const t = (S.time % 2.6) / 1.5;
+        for (const d of [0, 0.22]) {
+          const q = t - d;
+          if (q <= 0 || q >= 1) continue;
+          g.strokeStyle = `rgba(${RED},${0.75 * (1 - q)})`;
+          g.lineWidth = 1.6;
+          g.beginPath();
+          g.arc(x, y - 6, 6 + 15 * out(q), 0, 7);
+          g.stroke();
+        }
+      }
+      if (!k) stamp(() => {
+        g.beginPath();
+        g.arc(x, y - 6, 5.5, 0, 7);
+      }, GLOW.dot);
     }
-  const mesh = S.P.beams(list),
-    cv = bare([{ mesh }]);
-  S.R.gl.deleteBuffer(mesh.buf);
-  S.R.gl.deleteVertexArray(mesh.vao);
-  return cv;
-}
-
-// ---- 全体の画面での、撮る範囲の枠 ----(左の映像は黒、次に撮れる所は赤。立体の上に、線だけを重ねる)
-export function views() {
-  const draw = (corners, eye, color, w) => {
-    const P4 = corners.map(p => cur.view.pr(p)),
-      e = cur.view.pr(eye);
-    g.lineJoin = 'round';
-    for (const [width, c] of [[w + 3, WHITE], [w, color]]) {
-      g.strokeStyle = c;
-      g.lineWidth = width;
+    if (!k) continue;
+    const a = Math.asin(R / HEAD);
+    g.save();
+    g.translate(x, y);
+    g.scale(0.45 + 0.55 * e, 0.45 + 0.55 * e);
+    stamp(() => {
       g.beginPath();
-      P4.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p)));
+      g.arc(0, -HEAD, R, Math.PI - a, a);
+      g.lineTo(0, 0);
       g.closePath();
-      g.stroke();
-    }
-    g.lineWidth = 0.9;
-    g.beginPath();
-    for (const p of P4) {
-      g.moveTo(...e);
-      g.lineTo(...p);
-    }
-    g.stroke();
-  };
-  if (S.see === S.shots.length - 1 || !S.fx) {
-    const { road, space, stop, m } = S.shots[S.see],
-      r = road && roadOf(road),
-      cam = r ? r.cam : camOf(spaceOf(space), stop),
-      at = r ? p => [p[0], p[1], p[2] + r.z] : p => toWorld(p, m);
-    if (!S.gone) draw(screenOf(at(cam.eye), at(cam.target), cam.fov), S.now.p, INK, 2);
-  }
-  if (S.aim && S.mode === 'whole') {
-    const s = spaceOf(S.aim),
-      c = aimCam(s),
-      q = poseOf(s);
-    draw(screenOf(toWorld(c.eye, q), toWorld(c.target, q), c.fov), S.dr.p, NEXT, 2.6 + 0.6 * Math.sin(S.time * 4));
+    }, GLOW.pin);
+    g.fillStyle = g.strokeStyle = WHITE;
+    PIN(0, -HEAD);
+    g.restore();
   }
 }
 
-// ---- ドローンの番号札 ----(色と番号が、映像の枠と同じ)
-const offOf = () => (S.open ? S.stage.spaces.find(s => s.id === S.open).at : [0, 0]); // 回す画面は、空間を原点に置いて描く
-const posOf = ({ p }, up = 0) => cur.view.pr([p[0] - offOf()[0], p[1] - offOf()[1], p[2] + up]);
-export function tags() {
-  const put = (d, n, color) => {
-    const [x, y] = posOf(d, 0.42),
-      w = n > 9 ? 22 : 17;
-    g.fillStyle = WHITE;
+// ---- 撮っている向きの光 ----(箱庭の画面。左の映像は黒、動かせるドローンは、カメラ空間に近いときだけ赤)
+export function fans() {
+  const one = (d, target, color, len, k = 1) => {
+    const [x, y] = cur.view.pr(d.p),
+      to = cur.view.pr(target),
+      a = Math.atan2(to[1] - y, to[0] - x),
+      h = 0.36,
+      gr = g.createRadialGradient(x, y, 6, x, y, len);
+    gr.addColorStop(0, `rgba(${color},${0.5 * k})`);
+    gr.addColorStop(1, `rgba(${color},0)`);
+    g.fillStyle = gr;
     g.beginPath();
-    g.roundRect(x - w / 2 - 1.5, y - 17.5, w + 3, 18, 7);
+    g.moveTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7);
+    g.lineTo(x + Math.cos(a - h) * len, y + Math.sin(a - h) * len);
+    g.lineTo(x + Math.cos(a + h) * len, y + Math.sin(a + h) * len);
+    g.closePath();
     g.fill();
-    g.fillStyle = color;
-    g.beginPath();
-    g.roundRect(x - w / 2, y - 16, w, 15, 5.5);
-    g.fill();
-    g.fillStyle = WHITE;
-    g.font = '600 11px "Plex Mono",ui-monospace,monospace';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(n, x, y - 8);
   };
-  if (!S.open && !S.gone) put(S.now, S.see, INK);
-  if (!S.end && !S.ghost) put(S.dr, S.shots.length, NEXT);
+  if (!S.end) one(S.now, lookPoint(S.shots[S.see]), '43,42,39', 62);
+  if (S.close && S.mode === 'whole') {
+    const [x, y, z] = spotOf(spaceOf(S.close));
+    one(S.dr, [x, y, z - 0.9], RED, 66, S.sig);
+  }
 }
 
-// ---- ドローンから映像の枠への、引出し線 ----(縦と横だけで折れる。待つ空間と順番の印を、できるだけ避ける)
-export function leadPath(d, cv) {
-  const b = cv.parentElement.getBoundingClientRect(),
-    m = main.getBoundingClientRect(),
-    p = posOf(d),
-    a = [p[0], p[1] + 8],
-    e = [b.left - m.left + b.width / 2, b.top - m.top],
-    r = $('prog').getBoundingClientRect(),
-    obs = [[r.left - m.left - 6, r.top - m.top - 4, r.right - m.left + 6, r.bottom - m.top + 4], ...(S.open ? [] : idle().map(s => rectOf(s, poseOf(s), cur.view)))],
-    hit = (u, v, o) => Math.max(u[0], v[0]) > o[0] && Math.min(u[0], v[0]) < o[2] && Math.max(u[1], v[1]) > o[1] && Math.min(u[1], v[1]) < o[3],
-    cands = [];
-  for (let y = a[1] + 8; y < e[1] - 6; y += 8) cands.push([a, [a[0], y], [e[0], y], e]); // 縦 → 横 → 縦
-  for (const x of [12, Z.W - 12]) for (let y = Math.max(a[1], e[1] - 60); y < e[1] - 6; y += 10) cands.push([a, [x, a[1]], [x, y], [e[0], y], e]); // 画面の端を回る
-  let best = [a, [a[0], e[1] - 8], [e[0], e[1] - 8], e],
-    score = 1e9;
-  for (const c of cands) {
-    let n = 0;
-    for (let i = 1; i < c.length; i++) {
-      n += (Math.abs(c[i][0] - c[i - 1][0]) + Math.abs(c[i][1] - c[i - 1][1])) * 0.01;
-      for (const o of obs) if (hit(c[i - 1], c[i], o)) n += 10;
-    }
-    if (n < score) [score, best] = [n, c];
-  }
-  return best;
-}
+// ---- ドローンから映像の枠への、引出し線 ----(曲がる高さは、枠の上の決まった所。ドローンが動いても、縦の線が横へずれるだけ)
+const offOf = () => (S.open ? spaceOf(S.open).at : [0, 0]); // 回す画面は、空間を原点に置いて描く
+const posOf = ({ p }) => cur.view.pr([p[0] - offOf()[0], p[1] - offOf()[1], p[2]]);
 export function leads() {
-  const line = (d, cv, color) => {
-    g.strokeStyle = color;
-    g.lineWidth = V.frame.w * 1.2;
-    g.lineJoin = 'miter';
-    g.lineCap = 'butt';
-    g.beginPath();
-    leadPath(d, cv).forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p)));
-    g.stroke();
-  };
-  const fx = S.fx && S.fx.g;
-  if (fx === 'sig') return line(S.dr, cvL, INK);
-  if ((fx && fx !== 'back') || S.end || S.ghost) return;
-  if (!S.open) line(S.now, cvL, INK);
-  if (S.recv ? S.follow : S.mode === 'turn' && S.touched) line(S.dr, cvR, NEXT);
-}
-
-// 繋いで伸びていく道を囲む四角(ほかを薄くするときに、穴を開ける所)
-export function fanRects(m) {
-  const pts = m.parts.flatMap(o => [[0, 0, 0], [1, 1, 0], [0, 1, 1], [1, 0, 1]].map(([x, y, z]) => cur.view.pr(toWorld([o.l[0] + x, o.l[1] + y, (o.l[2] || 0) + z * 1.4 - 0.4], m)))),
-    x = pts.map(p => p[0]),
-    y = pts.map(p => p[1]);
-  return [[Math.min(...x) - 6, Math.min(...y) - 6, Math.max(...x) + 6, Math.max(...y) + 6]];
+  const m = main.getBoundingClientRect(),
+    line = (d, cv, color, high, k) => {
+      const b = cv.parentElement.getBoundingClientRect(),
+        [x, y0] = posOf(d),
+        y = y0 + 8,
+        [left, right, top] = [b.left - m.left, b.right - m.left, b.top - m.top],
+        straight = S.open && x > left + 14 && x < right - 14; // 寄った画面では、枠の真上にいるので、まっすぐ下ろす
+      if (y > top - 4) return;
+      g.strokeStyle = color;
+      g.globalAlpha = 0.38 * k;
+      g.lineWidth = 1.2;
+      g.lineJoin = 'miter';
+      g.lineCap = 'butt';
+      g.beginPath();
+      g.moveTo(x, y);
+      if (straight) g.lineTo(x, top);
+      else for (const p of [[x, top - high], [(left + right) / 2, top - high], [(left + right) / 2, top]]) g.lineTo(...p);
+      g.stroke();
+      g.globalAlpha = 1;
+    };
+  if (S.end || (S.fx && S.fx.g === 'b')) return;
+  if (!S.open) line(S.now, cvL, INK, 37, 1);
+  if (S.focus) line(S.dr, cvR, NEXT, 51, 1);
+  else if (S.mode === 'whole') line(S.dr, cvR, NEXT, 51, S.sig);
 }
 
 // 箱庭の壁(当たった所だけ、波のように見える)と、ぶつかった印
@@ -241,25 +212,45 @@ export function impacts() {
   }
 }
 
-// カメラに映る範囲の、見る点の所での四隅。k は開き具合
-function screenOf(eye, tar, fov, k = 1) {
+// ---- 寄った画面の、撮る範囲 ----(光の当たる所だけ、色が残る)
+// カメラに映る範囲の、見る点の所での四隅
+function screenOf(eye, tar, fov) {
   const f = tar.map((v, i) => v - eye[i]),
     l = Math.hypot(...f),
     n = f.map(v => v / l),
     r0 = Math.hypot(n[0], n[1]),
     r = [-n[1] / r0, n[0] / r0, 0],
     u = [r[1] * n[2], -r[0] * n[2], r[0] * n[1] - r[1] * n[0]],
-    h = Math.tan((fov * D) / 2) * l * k;
+    h = Math.tan((fov * D) / 2) * l;
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => tar.map((v, i) => v + r[i] * a * h + u[i] * b * h));
 }
-// 回す画面の、撮る範囲。ドローンから出る4本の線と、見る点の所に立つ枠。映像に映るのは、この枠の中
-let frameMesh;
-export function frustum(s, q, dr) {
-  if (S.zoom < 0.6) return [];
+let light = null; // { from ドローンの場所, to 見る点の所の四隅 }
+export function framing(s, q, dr) {
+  light = null;
+  if (S.zoom < 0.6) return null;
   const c = camNow(s),
-    color = S.stop ? NEXT : '#8a857a',
-    w = S.stop ? 0.035 : 0.024,
-    P4 = screenOf(toWorld(c.eye, q), toWorld(c.target, q), c.fov, clamp((S.zoom - 0.6) / 0.4));
-  frameMesh = S.P.beams(P4.flatMap((p, i) => [[p, P4[(i + 1) % 4], w, color], [dr.p, p, 0.011, color]]), frameMesh);
-  return [{ mesh: frameMesh }];
+    eye = toWorld(c.eye, q),
+    target = toWorld(c.target, q);
+  light = { from: dr.p, to: screenOf(eye, target, c.fov) };
+  return videoVP({ eye, target, fov: c.fov });
+}
+export function beam() {
+  if (!light || !S.open) return;
+  const k = clamp((S.zoom - 0.6) / 0.4),
+    d = cur.view.pr(light.from),
+    P = light.to.map(p => cur.view.pr(p));
+  for (let i = 0; i < 4; i++) {
+    const a = P[i],
+      b = P[(i + 1) % 4],
+      gr = g.createLinearGradient(...d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    gr.addColorStop(0, `rgba(${RED},${0.3 * k})`);
+    gr.addColorStop(1, `rgba(${RED},0)`);
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(...d);
+    g.lineTo(...a);
+    g.lineTo(...b);
+    g.closePath();
+    g.fill();
+  }
 }
