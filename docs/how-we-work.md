@@ -1,5 +1,5 @@
 状態:現行
-最終確認:2026-12-28
+最終確認:2026-12-31
 書いた人:両方(motorcycle の同じ文書から引き継ぎ)
 
 # Claudeとの進め方
@@ -52,7 +52,7 @@
 今ある「強」の仕組み:
 
 - フック(`.claude/hooks/protect.mjs`):Claude Code が `docs/vision.md` を書き換えようとすると止まる。
-- 自動チェック(`npm run check`、GitHub でも毎回動く):`tools/check/README.md`。
+- 自動チェック(`npm run check`、GitHub でも毎回動く):`tools/check/README.md`。GitHub では6組に分けて同時に動く。取り込みの前は、最後の `check` が通ったことを見る。
 - 公開(GitHub Pages):main に入ると、自動で公開のページが更新される。
   - 公開が「No artifacts named "github-pages"」で失敗したら、GitHub 側の一時的なずれ。失敗した回を Re-run すると「Multiple artifacts」でまた失敗するので、Actions → pages → Run workflow で新しい回として動かす。
 

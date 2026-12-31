@@ -3,9 +3,27 @@ on:
   pull_request:
   push:
     branches: [main]
+# 同じ差分に続けて直しを入れたら、古いほうのチェックは止める(main のチェックは止めない)
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
-  check:
+  # 画面を開かない確かめ(数秒で終わる)
+  fast:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run check:fast
+  # 全部のページを6組に分けて、同時に確かめる。組分けは tools/check/smoke.mjs(GROUP)
+  pages:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,9 +31,18 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npx playwright install --with-deps chromium
-      - run: npm run check
+      - run: npm run check:pages
+        env:
+          GROUP: ${{ matrix.group }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check-output
+          name: check-output-${{ matrix.group }}
           path: check-output/
+  # 全部の組が通ったときだけ通る。取り込みの前は、これを見る
+  check:
+    needs: [fast, pages]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.fast.result }}" = success && test "${{ needs.pages.result }}" = success
