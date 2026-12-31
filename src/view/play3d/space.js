@@ -154,6 +154,13 @@ export const roadLinks = (road, opened) =>
     return linksOf(turn ? [d[0], turn.dir] : d);
   });
 
+// 箱庭の画面で、場所 p にいる人が、マス c に立つ障害物の裏に隠れるか
+export function behind([x, y, z], c) {
+  const side = (x - y - c[0] + c[1]) * 0.866, // 画面の横のずれ
+    high = (c[0] + c[1] + 1 - x - y) / 2 - c[2] + z + 0.4; // 障害物の足もとの床から、人の真ん中までの高さ
+  return x + y < c[0] + c[1] + 1 && Math.abs(side) < 0.6 && high > -0.5 && high < 1.9;
+}
+
 // ---- 窓の外を見る ----(窓は { c 前に立つマスの真ん中, n 外の向き })
 const EDGE = { nx: [-1, 0], ny: [0, -1], px: [1, 0], py: [0, 1] };
 export const roadWindow = road => road.window && { c: [road.cells.at(-1)[0] + 0.5, road.cells.at(-1)[1] + 0.5], n: EDGE[road.window.edge] };

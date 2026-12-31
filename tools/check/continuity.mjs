@@ -2,7 +2,7 @@
 //   決まりの lr はデータに手で書いた値なので、本当のカメラで撮った向きと食い違うことがある。ここでは、カメラから計算し直して比べる
 //   見る所:前の道 → 撮った空間 → 受け皿(ゴールと支柱の上も)。形の重なり(match)と見返し(gaze)の境目では、左右を比べない
 import { readdirSync, readFileSync } from 'node:fs';
-import { HEAD, begin, camCells, connect, isBend, isStair } from '../../src/rules/find.js';
+import { HEAD, begin, connect, isBend, isStair } from '../../src/rules/find.js';
 import { stopsOf } from '../../src/data/find/sets.js';
 import { camOf, cellDirs, pathPoints, roadCam, videoVP } from '../../src/view/play3d/space.js';
 
@@ -17,23 +17,6 @@ export function drift(cam, p, d) {
     };
   return (x(p.map((v, i) => v + (d[i] || 0) * 0.2)) - x(p.map((v, i) => v - (d[i] || 0) * 0.2))) / 0.4;
 }
-// 箱庭で、高さ z の点が見える所(マス。右・下が正)
-const flat = ([x, y, z]) => [(x - y) * 0.866, (x + y) / 2 - z];
-const HOLD = 0.475; // 道の終わりの、どれだけ手前で止まるか(src/view/play3d/config.js と同じ)
-// 道 r で止まっている主人公が、塔(マス c)の裏に隠れる割合
-function hidden(r, c) {
-  const pts = pathPoints(r, true),
-    [a, b] = [pts.at(-2), pts.at(-1)],
-    n = Math.hypot(b[0] - a[0], b[1] - a[1]),
-    p = r.exit.match || r.exit.gaze ? b : mid(b, a, HOLD / n);
-  if (p[0] + p[1] > c[0] + c[1] + 1) return 0; // 塔より手前にいる
-  const [hx, hy] = flat(p),
-    x = (c[0] - c[1]) * 0.866,
-    top = (c[0] + c[1] + 0.1) / 2 - c[2] - 1.6,
-    over = Math.min(hx + 0.2, x + 0.8) - Math.max(hx - 0.2, x - 0.8);
-  return hy < top ? 0 : Math.max(0, over / 0.4);
-}
-
 // 道の映像の、入る所と出る所
 export function roadEnds(r) {
   const pts = pathPoints(r, true).map(p => [p[0], p[1], 0]),
@@ -49,8 +32,7 @@ export function spaceEnds(s, stop) {
 }
 const lr = v => (v < 0 ? 'L' : 'R');
 
-// notes には、落とすほどではない注意(支柱の上で隠れる所)を入れる
-export function continuity(stage, notes = []) {
+export function continuity(stage) {
   const out = new Set(),
     roads = new Map([['start', stage.start], ...stage.fixed.map(f => [f.id, f])]),
     say = v => `${lr(v)}${Math.abs(v).toFixed(2)}`,
@@ -76,12 +58,6 @@ export function continuity(stage, notes = []) {
           b = roadEnds(r.goal ? { ...next, exit: undefined } : next).in,
           to = r.join.id;
         if (lr(e.out) !== lr(b)) out.add(`${s.id}:${p} → ${to} の向きが逆(${say(e.out)} → ${say(b)})`);
-        const { tower } = camCells(s, r.entry, r.dir);
-        if (tower && !r.goal && hidden(next, tower) > 0.3) {
-          const m = `${s.id}:${p} の塔に、${to} で止まる主人公が隠れる`;
-          if (next.pier) notes.includes(m) || notes.push(m);
-          else out.add(m);
-        }
         weak(`${to} の入る所`, b);
         weak(`${s.id}:${p} の出る所`, e.out);
         if (!r.goal) go(r.next, next, to);
@@ -93,17 +69,9 @@ export function continuity(stage, notes = []) {
 
 if (process.argv[1]?.endsWith('continuity.mjs')) {
   const DIR = 'src/data/find/',
-    notes = [],
     problems = readdirSync(DIR)
       .filter(f => f.endsWith('.json') && f !== 'index.json')
-      .flatMap(f => {
-        const n = [],
-          name = m => `${f.slice(0, -5)}:${m}`,
-          bad = continuity(JSON.parse(readFileSync(DIR + f, 'utf8')), n);
-        notes.push(...n.map(name));
-        return bad.map(name);
-      });
-  notes.forEach(n => console.log('   注意 ' + n));
+      .flatMap(f => continuity(JSON.parse(readFileSync(DIR + f, 'utf8'))).map(m => `${f.slice(0, -5)}:${m}`));
   if (problems.length) {
     console.log('隣どうしの映像で、歩く向きが合わない所があります。');
     problems.forEach(p => console.log('  ' + p));

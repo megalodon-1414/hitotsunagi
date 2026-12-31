@@ -30,6 +30,7 @@
     {
       "id": "A",
       "set": "tower",
+      "cover": "cloth",
       "side": "L",
       "stops": ["show", "hide"],
       "first": "hide",
@@ -39,6 +40,7 @@
     {
       "id": "B",
       "set": "bend",
+      "cover": "tank",
       "side": "L",
       "stops": ["show", "hide"],
       "first": "hide",
@@ -48,6 +50,7 @@
     {
       "id": "C",
       "set": "tower",
+      "cover": "tree",
       "side": "R",
       "stops": ["show", "hide"],
       "first": "show",

@@ -24,6 +24,7 @@
     {
       "id": "A",
       "set": "bend",
+      "cover": "tree",
       "side": "L",
       "stops": ["show", "hide"],
       "first": "hide",

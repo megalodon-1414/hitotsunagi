@@ -33,6 +33,7 @@
     {
       "id": "A",
       "set": "tower",
+      "cover": "cloth",
       "side": "L",
       "stops": ["show", "hide"],
       "first": "hide",
@@ -42,6 +43,7 @@
     {
       "id": "B",
       "set": "tower",
+      "cover": "tank",
       "side": "R",
       "stops": ["show", "hide"],
       "first": "show",

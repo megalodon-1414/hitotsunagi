@@ -10,7 +10,7 @@ import { endEdge, endPoint, pathPoints, STAIR } from './space.js';
 import { S, line, spaceOf, tween, wholeView } from './state.js';
 
 export function load(name, stage) {
-  Object.assign(S, { name, stage, tweens: [], mode: 'whole', st: begin(stage), history: [], placed: [], ext: {}, fails: 0, retry: null, shots: [{ road: 'start' }], see: 0, recv: null, follow: false, open: null, focus: false, stop: null, ghost: null, zoom: 0, moving: null, hidden: null, ruin: null, shed: {}, rise: null, hero: null, extra: null, stay: [], lap: null, hiss: -9, aim: null, close: null, sig: 0, goal: null, vel: [0, 0, 0], dim: 0, beam: null, end: false, gone: false, fx: null, spark: null });
+  Object.assign(S, { name, stage, tweens: [], mode: 'whole', st: begin(stage), history: [], placed: [], ext: {}, fails: 0, retry: null, shots: [{ road: 'start' }], see: 0, recv: null, follow: false, open: null, focus: false, stop: null, ghost: null, zoom: 0, moving: null, hidden: null, ruin: null, shed: {}, rise: null, hero: null, extra: null, stay: [], lap: null, solo: null, hiss: -9, aim: null, close: null, sig: 0, goal: null, vel: [0, 0, 0], dim: 0, beam: null, end: false, gone: false, fx: null, spark: null });
   refresh();
   S.view = wholeView();
   measure();
