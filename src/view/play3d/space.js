@@ -6,8 +6,13 @@ import { HEAD } from '../../rules/find.js';
 
 export const D = Math.PI / 180,
   EL = Math.asin(1 / Math.sqrt(3)), // 箱庭のカメラの見下ろす角度
-  ANG = { x: 0, y: 90 }; // 歩く向きごとの、空間を回す角度
+  ANG = { x: 0, y: 90, X: 180, Y: 270 }; // 歩く向きごとの、空間を回す角度
 
+// 曲がる空間:曲がった後の道を、-x へ伸びる道として置くための置き方(角のマスが原点)
+export const bendPose = (s, q) => {
+  const c = toWorld([-0.5, 0.5, 0], q);
+  return { at: [c[0] - 0.5, c[1] - 0.5, c[2]], ang: q.ang + (s.side === 'L' ? 90 : -90) };
+};
 export const turnOf = ang => [Math.cos(ang * D), Math.sin(ang * D)];
 // 空間の中の点 → 箱庭の点。入口のマスの真ん中を軸に回す
 export function toWorld([x, y, z = 0], { at, ang }) {
@@ -37,6 +42,14 @@ const mirror = p => [p[0], 1 - p[1], p[2]]; // side 'R' は、進む向きの左
 export function camOf(space, stop) {
   const c = SETS[space.set].stops[stop].cam;
   return space.side === 'L' ? c : { eye: mirror(c.eye), target: mirror(c.target), fov: c.fov };
+}
+// 道を撮るカメラ。使った支柱の上の道は、面のデータに無いので、歩く向きから決める
+export function roadCam(r) {
+  if (r.cam) return r.cam;
+  const [x, y] = r.cells[0];
+  return r.in === 'x' || r.in === 'X'
+    ? { eye: [x + 2.4, y + 4.4, 1.9], target: [x + 1, y + 0.3, 0.4], fov: 25, drone: [x + 2.5, y + 1.1, 1.1] }
+    : { eye: [x + 4.2, y + 2.1, 1.9], target: [x + 0.18, y + 0.56, 0.35], fov: 30, drone: [x + 3, y - 1.4, 1.2] };
 }
 // 画角の向き(度):見る点から見たカメラの方角。空間を箱庭に置いた向きでの値
 export function angleOf(space, stop) {
@@ -162,7 +175,11 @@ export function routePoints(r) {
   const [hx, hy] = HEAD[r.dir],
     z = r.entry[2],
     pts = [backOf(r.entry, r.dir, z), [r.entry[0] + 0.5 + hx / 2, r.entry[1] + 0.5 + hy / 2, z]];
-  for (const c of r.route) pts.push([c.at[0] + 0.5 + hx / 2, c.at[1] + 0.5 + hy / 2, c.at[2] + (c.up ? 1 : 0)]);
+  for (const c of r.route) {
+    const o = HEAD[c.out || c.dir];
+    if (c.out) pts.push(mid(c.at, c.at[2]));
+    pts.push([c.at[0] + 0.5 + o[0] / 2, c.at[1] + 0.5 + o[1] / 2, c.at[2] + (c.up ? 1 : 0)]);
+  }
   return pts;
 }
 // スタートとゴールの階段の道筋(マスの真ん中から、画面の真下・真上へ)。n はマスの真ん中からの長さ

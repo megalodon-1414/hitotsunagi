@@ -231,31 +231,8 @@ function glow(k, move) {
   }
 }
 
-// 箱庭の壁(当たった所だけ、波のように見える)と、ぶつかった印
+// 視線の線と、ぶつかった印
 export function impacts() {
-  if (S.wall) {
-    const { p, dir, t } = S.wall,
-      e = dir === 'x' ? [0, 1] : [1, 0],
-      at = ([a, b]) => cur.view.pr([p[0] + e[0] * a, p[1] + e[1] * a, p[2] + 0.4 + b]),
-      n = 5,
-      st = 0.45;
-    g.strokeStyle = NEXT;
-    g.lineWidth = 2;
-    for (let i = -n; i <= n; i++)
-      for (let j = -n; j < n; j++) {
-        const r = Math.hypot(i, j + 0.5) / n,
-          w = clamp(1 - Math.abs(r - out(t) * 1.1) * 2.4) * (1 - t);
-        if (w < 0.03 || r > 1) continue;
-        g.globalAlpha = w;
-        for (const f of [v => v, ([a, b]) => [b, a]]) {
-          g.beginPath();
-          g.moveTo(...at(f([i * st, j * st])));
-          g.lineTo(...at(f([i * st, (j + 1) * st])));
-          g.stroke();
-        }
-      }
-    g.globalAlpha = 1;
-  }
   if (S.beam) {
     const [a, b] = [S.beam.a, S.beam.b].map(p => cur.view.pr(p)),
       { t } = S.beam;

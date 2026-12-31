@@ -1,16 +1,16 @@
 // 箱庭:盤面の道、待つ空間、繋いで置いた空間を並べて描く。全体の画面と、回す画面の2つ
-import { idleExtent, isStair, stubs, targets } from '../../rules/find.js';
-import { HOME, LEGS, PALE, REACH, SMALL, V, VEIL, toneCss } from './config.js';
+import { idleExtent, isBend, isStair, pierStub, stubs, targets } from '../../rules/find.js';
+import { HOME, LEGS, PALE, PIER, REACH, SMALL, V, VEIL, toneCss } from './config.js';
 import { droneItems, heroes, walkers, windows } from './people.js';
 import { lookOf, SHAPES } from './parts.js';
-import { ANG, endEdge, fadeEdge, lookAt, roadLinks, toWorld, viewOf } from './space.js';
+import { ANG, bendPose, endEdge, fadeEdge, lookAt, roadLinks, toWorld, viewOf } from './space.js';
 import { S, Z, cur, box, g, glc, blit, clamp, copy, grain, idle, lerp, poseOf, spaceOf, wholeView, smallView } from './state.js';
 
 
 // ---- 部品を並べる ----
-// 盤面の道の床と窓。float なら、足が無く浮いている。opened なら、窓が門に替わって、先が開いている
-export const roadItems = (r, z, float, opened) => [
-  ...roadLinks(r, opened).flatMap((l, i) => S.P.pose(S.P.cell(l, r.cells[i], float), [0, 0], { at: [...r.cells[i], z], ang: 0 })),
+// 盤面の道の床と窓。float なら、足が無く浮いている。opened なら、窓が門に替わって、先が開いている。bare なら、下の岩も無い(支柱の上)
+export const roadItems = (r, z, float, opened, bare) => [
+  ...roadLinks(r, opened).flatMap((l, i) => S.P.pose(S.P.cell(l, r.cells[i], float, bare), [0, 0], { at: [...r.cells[i], z], ang: 0 })),
   ...(r.window && !opened ? S.P.pose(S.P.frame('window', r.window.edge), [0, 0], { at: [...r.window.cell, z], ang: 0 }) : []),
 ];
 // 盤面に最初からある物:スタート、途中の道、ゴール
@@ -18,17 +18,39 @@ export function boardItems() {
   const { P, stage } = S,
     { start, goal } = stage,
     opened = [...S.placed, ...(S.moving && !S.moving.r.mirror ? [S.moving] : [])].some(m => m.r.by === 'match');
+  const joins = [...S.placed, ...(S.moving ? [S.moving] : [])].map(m => m.r.join).filter(j => j?.pier),
+    waiting = (stage.piers || []).filter(p => !joins.some(j => j.id === p.id));
   return [
+    ...waiting.flatMap(p => P.pose(P.pier(), [0, 0], { at: [...p.at, 0], ang: 0 })),
+    ...S.placed.flatMap(m => (m.r.join.pier ? pierItems(m.r) : [])),
+    ...targets(stage).flatMap(t => (t.z ? P.pose(P.column(t.z), [0, 0], { at: [...t.cells.at(-1), 0], ang: 0 }) : [])), // 高い受け皿も、足で支える
     ...roadItems(start, start.z, false, opened),
-    ...targets(stage).flatMap(t => roadItems(t, t.z, t.z > 0)), // 高い道は浮かせる。下を、低い道が通れる
+    ...targets(stage).flatMap(t => roadItems(t, t.z, t.z > 0, opened)), // 高い道は浮かせる。下を、低い道が通れる
     ...P.end(false, start.in, start.end, start.z, endEdge(start.end, false)),
     ...P.end(true, goal.out || goal.in, goal.end, goal.z, endEdge(goal.end, true)),
   ];
 }
+// 橋を支えた支柱と、その上の1マスの道。平らに来た橋(up でない)には、来た側へも曲がった支えが付く。lift は、伸びた割合
+const sunk = (j, lift) => -(j.z - 0.16 + PIER.low) * (1 - lift);
+function pierItems({ join: j, up }, lift = 1) {
+  const { P } = S,
+    at = [...j.cells[0], sunk(j, lift)],
+    q = { at, ang: ANG[j.in] };
+  return [...P.pose(P.prop(j.z, Math.round(lift * 4)), [0, 0], q), ...(up ? [] : P.pose(P.arm(1), [0, 0, j.z], q)), ...roadItems(j, j.z + at[2], true, false, true)];
+}
+// 伸びている途中の支柱。橋が届くまでは、崩れた上のまま。S.lift は、伸びた割合
+function risingPier() {
+  const r = S.moving?.r,
+    j = r?.join;
+  if (!j?.pier) return [];
+  if (!S.lift) return S.P.pose(S.P.pier(), [0, 0], { at: [...j.cells[0], 0], ang: 0 });
+  const { dir, at } = pierStub(j);
+  return [...pierItems(r, S.lift), ...S.P.pose(S.P.broken(false), [0, 0], { at: [at[0], at[1], at[2] + sunk(j, S.lift)], ang: ANG[dir] })];
+}
 // 主人公の道の先と、受け皿の手前の、崩れた端。繋がると落ちて、本物の道に置き換わる
 function brokenEnds() {
   const done = new Set(S.placed.flatMap((m, i) => [...(m.r.by === 'gaze' ? [] : [(i ? S.placed[i - 1].r.join.id : 'start') + 'out']), m.r.join.id + 'in'])); // 視線では、元の道の先はそのまま残る
-  return stubs(S.stage).flatMap(({ of, side, dir, at }) => {
+  return [...stubs(S.stage), ...S.placed.map(m => m.r.join).filter(j => j.pier).map(pierStub)].flatMap(({ of, side, dir, at }) => {
     const down = S.shed[of + side];
     return done.has(of + side) || down === null ? [] : S.P.pose(S.P.broken(side === 'in'), [0, 0], { at: [at[0], at[1], at[2] + (down || 0)], ang: ANG[dir] });
   });
@@ -48,6 +70,15 @@ export function extItems(s, q, { back, up, pale = 0 }) {
       list.push(...S.P.pose(items, l, q, { edge }));
     };
   for (let i = 1; i < back + 0.99; i++) put(S.P.road(i), [i, 0], 1, i, back);
+  if (isBend(s)) {
+    const b = bendPose(s, q), // 角のマスが原点。その先 i マス目は -i
+      n = up - 1;
+    for (let i = 1; i < up; i++) {
+      const edge = !pale && i < n - 0.5 ? undefined : i <= 1 ? fadeEdge([0, 0.5], -1, 1 / Math.max(0.01, pale), 0, b) : i > n - 1 ? fadeEdge([1 - i, 0.5], -1, 1, pale, b) : fadeEdge([0, 0.5], -1, 300, pale, b);
+      list.push(...S.P.pose(S.P.road(i), [-i, 0], b, { edge }));
+    }
+    return list;
+  }
   for (let i = 1; i < up; i++) put(isStair(s) ? S.P.stair() : S.P.road(i + 1), [-1 - i, 0, isStair(s) ? i : 0], -1, i, up - 1);
   return list;
 }
@@ -55,13 +86,14 @@ const extOf = s => ({ ...S.ext[s.id], pale: PALE });
 // 待っている空間の、道と階段の長さを測り直す
 export function measure() {
   const keys = new Set(S.placed.flatMap(p => p.r.keys));
+  const R = S.stage.reach || REACH; // 場所が多い面では、延びる道を短くできる
   for (const s of idle()) {
     const e = idleExtent(S.stage, s, S.st.used, keys, REACH.up + 1);
-    S.ext[s.id] = { back: Math.min(e.back, REACH.back), up: Math.min(e.up, isStair(s) ? REACH.stair : REACH.up + 1) };
+    S.ext[s.id] = { back: Math.min(e.back, R.back), up: Math.min(e.up, isStair(s) ? R.stair : R.up + 1) };
   }
 }
-// 動かしている・繋いで置いた空間。parts は [{ items 部品, l 空間の中のマス, dz 上下のずれ(null なら描かない)}]
-const placedItems = m => m.parts.flatMap(o => (o.dz == null ? [] : S.P.pose(o.items, [o.l[0], o.l[1], (o.l[2] || 0) + o.dz], m)));
+// 動かしている・繋いで置いた空間。parts は [{ items 部品, l 空間の中のマス, dz 上下のずれ(null なら描かない)、q 曲がった先に置くときの、置き方の計算}]
+const placedItems = m => m.parts.flatMap(o => (o.dz == null ? [] : S.P.pose(o.items, [o.l[0], o.l[1], (o.l[2] || 0) + o.dz], o.q ? o.q(m) : m)));
 
 // 足の長さを付ける
 const legs = (list, leg) => list.map(it => ({ ...it, leg }));
@@ -91,7 +123,7 @@ function wholeItems(except) {
     people.push(...walkers(s, q, extOf(s)));
   }
   if (S.ruin) solid.push(...legs(ruinItems(S.ruin), LEGS.cam), ...legs(chunkItems(S.ruin), LEGS.hero));
-  if (S.moving) solid.push(...legs(placedItems(S.moving), LEGS.hero));
+  if (S.moving) solid.push(...legs([...placedItems(S.moving), ...risingPier()], LEGS.hero));
   const near = windows();
   [...heroes(), S.extra, ...S.stay.filter(x => x.leg <= S.leg).map(x => x.h)].forEach((h, i) => {
     if (h && !h.gone) people.push(S.P.person(h.who || 'hero', { ...h, look: lookAt(h.p, h.dir, near) }, h.walking ? h.dist : null, h.edge, 'p' + i));

@@ -1,0 +1,58 @@
+{
+  "note": "面8 普段の面。支柱が5本。低いまま近づくと、最後の橋で高さが合わない。先に登っておき、最後の階段は隠して平らに使う",
+  "hint": ["A", "B", "C"],
+  "reach": { "back": 1, "up": 1, "stair": 2 },
+  "start": {
+    "end": [5, 5],
+    "cells": [[5, 4]],
+    "in": "y",
+    "out": "x",
+    "z": 0,
+    "exit": { "at": [4, 4, 0], "dir": "x", "lr": "L" },
+    "cam": { "eye": [7.4, 8.4, 1.9], "target": [6, 4.3, 0.4], "fov": 25, "drone": [7.5, 5.1, 1.1] }
+  },
+  "fixed": [],
+  "goal": {
+    "cells": [[0, -2], [0, -3]],
+    "in": "y",
+    "z": 1,
+    "end": [0, -4],
+    "cam": { "eye": [4.1, 0.4, 2.1], "target": [0.4, -2.6, 0.5], "fov": 34 }
+  },
+  "piers": [
+    { "id": "pa", "at": [2, 4] },
+    { "id": "pb", "at": [0, 2] },
+    { "id": "pc", "at": [-1, 4] },
+    { "id": "pd", "at": [3, 1] },
+    { "id": "pe", "at": [3, -2] }
+  ],
+  "spaces": [
+    {
+      "id": "A",
+      "set": "tower",
+      "side": "L",
+      "stops": ["show", "hide"],
+      "first": "hide",
+      "at": [-3, 1],
+      "dir": "x"
+    },
+    {
+      "id": "B",
+      "set": "bend",
+      "side": "L",
+      "stops": ["show", "hide"],
+      "first": "hide",
+      "at": [7, 3],
+      "dir": "y"
+    },
+    {
+      "id": "C",
+      "set": "tower",
+      "side": "R",
+      "stops": ["show", "hide"],
+      "first": "show",
+      "at": [-3, -5],
+      "dir": "x"
+    }
+  ]
+}

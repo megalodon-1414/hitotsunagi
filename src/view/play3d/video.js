@@ -4,8 +4,8 @@ import { PACE, RANGE, SNOWK, STUB } from './config.js';
 import { coreItems, extItems, roadItems } from './garden.js';
 import { lookOf } from './parts.js';
 import { camNow, firstStop, heroes, spacePath, walkerX } from './people.js';
-import { ANG, D, along, camOf, cellDirs, endEdge, endPoint, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toLocal, videoVP } from './space.js';
-import { HEAD } from '../../rules/find.js';
+import { ANG, D, along, bendPose, camOf, cellDirs, endEdge, endPoint, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadCam, roadWindow, toLocal, videoVP } from './space.js';
+import { HEAD, isBend } from '../../rules/find.js';
 import { S, Z, cvL, cvR, glc, grain, roadOf, spaceOf } from './state.js';
 
 const LONG = { back: 5, up: 4 }, // 映像では、道も階段も、映る先まで続いている
@@ -45,13 +45,13 @@ function roadScene(id) {
       return past(p, a, hi) && r !== S.stage.start ? e0 : !wall && past(p, b, ho) ? e1 : undefined;
     },
     stop = r.exit?.gaze || wall ? 2 + lengthOf(pathPoints(r, true)) : null; // 窓の前。次の映像へ切り替わる所
-  return { items, path, cam: r.cam, stop, windows: [roadWindow(r)], edgeOf, local: h => ({ p: [h.p[0], h.p[1], h.p[2] - r.z], dir: h.dir }) };
+  return { items, path, cam: roadCam(r), stop, windows: [roadWindow(r)], edgeOf, local: h => ({ p: [h.p[0], h.p[1], h.p[2] - r.z], dir: h.dir }) };
 }
 // 撮った空間の映像
 function spaceScene({ space, stop, cam, m }) {
   const s = spaceOf(space),
     q = { at: [0, 0, 0], ang: 0 },
-    ends = [fadeEdge([WHITE[0], 0.5], 1, WHITE[1], 0, q), fadeEdge([-WHITE[0], 0.5], -1, WHITE[1], 0, q)]; // 道も人物も、同じ所で白へ溶ける
+    ends = [fadeEdge([WHITE[0], 0.5], 1, WHITE[1], 0, q), isBend(s) ? fadeEdge([1 - WHITE[0], 0.5], -1, WHITE[1], 0, bendPose(s, q)) : fadeEdge([-WHITE[0], 0.5], -1, WHITE[1], 0, q)]; // 道も人物も、同じ所で白へ溶ける
   return {
     items: [...coreItems(s, q), ...extItems(s, q, { ...LONG, up: 1 }).map(it => ({ ...it, edge: ends[0] })), ...extItems(s, q, { ...LONG, back: 0 }).map(it => ({ ...it, edge: ends[1] }))],
     path: spacePath(s, LONG),

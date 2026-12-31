@@ -1,13 +1,13 @@
 // 人物とドローン:カメラ空間を歩く人、主人公の歩き、ドローンの居場所と飛び方
-import { isStair } from '../../rules/find.js';
+import { isBend, isStair } from '../../rules/find.js';
 import { stopsOf } from '../../data/find/sets.js';
 import { DRONE, HERO_PACE, HOLD, HOME, FAR, PACE, RANGE, T, rgb } from './config.js';
-import { D, along, angleOf, camAt, camOf, endEdge, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toWorld } from './space.js';
+import { D, along, angleOf, bendPose, camAt, camOf, endEdge, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadCam, roadWindow, toWorld } from './space.js';
 import { S, clamp, tween, mix, line, wrap, roadOf, spaceOf, poseOf } from './state.js';
 
 // ---- カメラ空間の人 ----
 // 空間 s を歩く人の道筋(空間の中。back・up は、手前の道と、先の道か階段の長さ)
-export const spacePath = (s, { back, up }) => [[back + 1, 0.5, 0], [0, 0.5, 0], [-up, 0.5, isStair(s) ? up : 0]];
+export const spacePath = (s, { back, up }) => isBend(s) ? [[back + 1, 0.5, 0], [-0.5, 0.5, 0], [-0.5, s.side === 'L' ? 1 - up : up, 0]] : [[back + 1, 0.5, 0], [0, 0.5, 0], [-up, 0.5, isStair(s) ? up : 0]];
 // いつも1人だけ。見えない所から入り、見えない所へ出て、また入ってくる。今いる所(空間の中の x)。映像と箱庭で同じ値を使う
 export const walkerX = () => RANGE - ((S.time * PACE + RANGE - 1) % (RANGE * 2));
 export function walkers(s, q, ext) {
@@ -16,10 +16,11 @@ export function walkers(s, q, ext) {
   if (x > back + 0.9 || -x > up - 0.1) return [];
   const a = along(spacePath(s, ext), back + 1 - x),
     p = toWorld(a.p, q),
-    dir = [-Math.cos(q.ang * D), -Math.sin(q.ang * D)],
+    [c, n] = [Math.cos(q.ang * D), Math.sin(q.ang * D)],
+    dir = [a.dir[0] * c - a.dir[1] * n, a.dir[0] * n + a.dir[1] * c],
     from = Math.min(RANGE, back + 0.9) - 1,
     to = Math.min(RANGE, up - 0.1) - 1,
-    edge = x > 0 ? fadeEdge([from, 0.5], 1, 1, 0, q) : fadeEdge([-to, 0.5], -1, 1, 0, q);
+    edge = x > 0 ? fadeEdge([from, 0.5], 1, 1, 0, q) : isBend(s) ? fadeEdge([1 - to, 0.5], -1, 1, 0, bendPose(s, q)) : fadeEdge([-to, 0.5], -1, 1, 0, q);
   return [S.P.person('other', { p, dir, stair: a.stair, look: lookAt(p, dir, [lookWindow(s, q)]) }, back + 1 - x, edge, 'w' + s.id)];
 }
 
@@ -36,7 +37,7 @@ export async function walkHero(pts, speed, cut = 0) {
 // 箱庭にある窓。門を重ねた窓は、もう無い
 export const windows = () => {
   const all = [...S.placed, ...(S.moving ? [S.moving] : [])];
-  return [...(all.some(m => m.r.by === 'match') ? [] : [roadWindow(S.stage.start)]), ...all.map(m => lookWindow(m.space, m))];
+  return [...(all.some(m => m.r.by === 'match') ? [] : [S.stage.start, ...S.stage.fixed].map(roadWindow)), ...all.map(m => lookWindow(m.space, m))];
 };
 // 道 road の映像が止まる所。道の終わりから何マス手前か。窓の前では、窓の前まで行って立ち止まる
 export const holdOf = road => (road.exit?.match || road.exit?.gaze ? 0 : HOLD);
@@ -126,7 +127,7 @@ export function lookPoint(shot) {
 // 映像を撮る所。画面に収まるよう、本当のカメラより近くに描く。面のデータの cam.drone があれば、そこ
 export function shotPose(shot) {
   const r = shot.road && roadOf(shot.road),
-    c = r ? r.cam : camOf(spaceOf(shot.space), shot.stop),
+    c = r ? roadCam(r) : camOf(spaceOf(shot.space), shot.stop),
     [eye, target] = [c.eye, c.target].map(p => (r ? [p[0], p[1], p[2] + r.z] : toWorld(p, shot.m))),
     p = mix(target, eye, r ? 0.6 : 0.4);
   if (c.drone) return facing([c.drone[0], c.drone[1], c.drone[2] + r.z], lookPoint(shot));

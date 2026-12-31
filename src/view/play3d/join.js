@@ -1,13 +1,13 @@
 // 「繋げる」を押した後:2つの映像が続けて流れ、カメラ空間が崩れて、想像した続きの道が箱庭に生える。
-//   受け皿に届けば、主人公が渡って次へ。届かなければ、箱庭の壁に当たるか、人どうしがぶつかって、道ごと崩れる
-import { HEAD, connect, isStair } from '../../rules/find.js';
+//   受け皿に届けば、主人公が渡って次へ。届かなければ、支えの無い橋が先から落ちる。左右が逆なら、人どうしがぶつかって、道ごと崩れる
+import { HEAD, connect, isBend, isStair } from '../../rules/find.js';
 import { FX, T } from './config.js';
 import { measure, refresh } from './garden.js';
 import { flash, ui } from './panel.js';
-import { SHAPES } from './parts.js';
+import { SHAPES, bridgeOf } from './parts.js';
 import { act, flyTo, holdOf, restPose, sendTo, shotPose, takeHero, walkHero } from './people.js';
 import { clear } from './play.js';
-import { ANG, D, pathPoints, routePoints, toLocal, toWorld } from './space.js';
+import { ANG, D, bendPose, pathPoints, routePoints, toLocal, toWorld } from './space.js';
 import { S, Z, clamp, cvL, cvR, lerp, line, out, roadOf, spaceOf, tween } from './state.js';
 import { enter, leave, nearest } from './turn.js';
 import { clipSec } from './video.js';
@@ -102,11 +102,12 @@ export async function join() {
       r,
       at: r.mirror ? [r.entry[0] + hx, r.entry[1] + hy, r.entry[2] + (r.up ? -1 : 0)] : [...r.entry],
       ang: ANG[r.dir] + (r.mirror ? 180 : 0),
-      parts: SHAPES[s.set](S.P, s)
-        .filter(([, , tag]) => !(tag === 'entry' && r.by === 'match') && !(tag === 'up' && !r.up)) // 窓のマスでは、盤面の床を使う。映像で隠れていた階段は、生えない
+      parts: SHAPES[s.set](bridgeOf(S.P), s)
+        .filter(([, , tag]) => !(tag === 'entry' && r.by === 'match') && !(tag === 'up' && !r.up) && !(tag === 'bend' && !r.bend && !r.mirror)) // 窓のマスでは、盤面の床を使う。映像で隠れていた階段は、生えない
         .map(([items, l]) => ({ items, l, dz: null })),
     };
   S.moving = m;
+  S.lift = 0;
   refresh();
   Object.assign(S.fx, { g: 'grow', k: 0 });
   await grow(m, r, v);
@@ -115,14 +116,14 @@ export async function join() {
   if (r.ok) return arrive(m, r, stop, rest);
 
   ui();
-  if (r.mirror) await meet(m, rest);
-  else {
+  if (r.mirror) {
+    await meet(m, rest);
+    await collapse(m, S.hero.p);
+  } else {
     const pts = routeFrom(r, rest);
-    await walkHero(pts, T.walk * 1.4);
-    S.wall = { p: pts.at(-1), dir: r.dir, t: 0 };
-    tween(1.1, k => (S.wall.t = k), line).then(() => (S.wall = null));
+    await walkHero(pts, T.walk * 1.4, 1.6); // 支えが無い:渡りきる前に、先から折れて落ちる
+    await collapse(m, pts.at(-1));
   }
-  await collapse(m, S.hero.p);
   await again(s, d);
 }
 
@@ -187,19 +188,21 @@ function routeFrom(r, rest) {
 
 // 想像した続きの道が、手前から順に、下からせり上がって本当になる。主人公の道の崩れた端は落ち、受け皿の側も、届くところで落ちる
 async function grow(m, r, v) {
-  const { P } = S,
+  const P = bridgeOf(S.P),
     add = (items, l) => m.parts.push({ items, l, dz: null });
   if (r.mirror) {
     if (isStair(m.space) && !r.up) add(P.road(1), [-1, 0]);
     for (let i = 1; i < 4; i++) add(P.road(i), [i, 0]); // 左右が逆なら、相手の来る側の道が伸びる
   } else {
-    const n0 = r.up || !isStair(m.space) ? 1 : 0; // 伸びた道のうち、置いた空間にもう含まれているマスの数
-    r.route.slice(n0).forEach((c, i) => add(c.up ? P.stair() : P.road(n0 + i + 1), [-1 - n0 - i, 0, c.up ? n0 + i : 0]));
+    const n0 = r.up || r.bend || !(isStair(m.space) || isBend(m.space)) ? 1 : 0; // 伸びた道のうち、置いた空間にもう含まれているマスの数
+    if (r.bend) r.route.slice(1).forEach((c, i) => m.parts.push({ items: P.road(i + 1), l: [-1 - i, 0], n: 2 + i, dz: null, q: x => bendPose(m.space, x) })); // 曲がった先は、角のマスを原点に置く
+    else r.route.slice(n0).forEach((c, i) => add(c.up ? P.stair() : P.road(n0 + i + 1), [-1 - n0 - i, 0, c.up ? n0 + i : 0]));
   }
-  // 根元に近い順。同じマスの物は、一緒に上がる
-  const order = o => (r.mirror ? o.l[0] + 1 : -o.l[0]),
+  if (!r.mirror && S.st.piers.includes(S.st.place)) add(P.arm(-1), [1, 0]); // 支柱から出る橋は、根元も支えられる
+  // 根元に近い順(n は、曲がった先の順)。同じマスの物は、一緒に上がる
+  const order = o => o.n ?? (r.mirror ? o.l[0] + 1 : -o.l[0]),
     last = Math.max(...m.parts.map(order)),
-    sec = 0.16 * last + 0.5,
+    sec = 0.16 * last + (r.join?.pier ? 0.7 : 0.5),
     drop = (key, t) => {
       if (t > 0) S.shed[key] = t > 0.5 ? null : -9 * t * t;
     };
@@ -212,6 +215,7 @@ async function grow(m, r, v) {
     }
     if (r.by !== 'gaze') drop(S.st.place + 'out', t);
     if (r.join) drop(r.join.id + 'in', t - Math.max(0, last - 1) * 0.16);
+    S.lift = out(clamp((t - last * 0.16 - 0.1) / 0.6)); // 橋が届いたら、支柱が伸びる
   }, line);
   if (r.by !== 'gaze') S.shed[S.st.place + 'out'] = null;
   if (r.join) S.shed[r.join.id + 'in'] = null;
@@ -305,7 +309,7 @@ async function collapse(m, c) {
   }, line);
   m.at = at;
   const far = o => {
-      const p = toWorld([o.l[0] + 0.5, o.l[1] + 0.5], m);
+      const p = toWorld([o.l[0] + 0.5, o.l[1] + 0.5], o.q ? o.q(m) : m);
       return Math.hypot(p[0] - c[0], p[1] - c[1]);
     },
     list = m.parts.filter(o => o.dz != null).map(o => ({ o, d: far(o) })),
