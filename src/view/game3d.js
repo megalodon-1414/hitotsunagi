@@ -183,7 +183,7 @@ const data = f => fetch(new URL('../data/find/' + f + '.json', import.meta.url))
     });
 async function open(name) {
   const stage = await data(name),
-    n = S.order.indexOf(name) + 1;
+    n = [...S.order, ...S.later].indexOf(name) + 1;
   $('stage').textContent = n ? 'Stage ' + String(n).padStart(2, '0') : 'Test';
   load(name, stage);
 }
@@ -198,11 +198,12 @@ try {
   S.R.texture('metal', rawTex(metal).light);
   S.P = createParts(S.R);
   S.order = index.order;
+  S.later = index.later || [];
   document.documentElement.style.setProperty('--paper', toneCss(V.bg));
   S.short = $('short').checked = kept('hito-find-short') === null ? matchMedia('(prefers-reduced-motion: reduce)').matches : kept('hito-find-short') === '1';
   addEventListener('resize', resize);
   resize();
-  await open(/^\d+$/.test(ask) ? S.order[ask - 1] || S.order[0] : ask);
+  await open(/^\d+$/.test(ask) ? [...S.order, ...S.later][ask - 1] || S.order[0] : ask);
   // 自動の確かめと、撮影のための入口
   window.__play = {
     ready: true,

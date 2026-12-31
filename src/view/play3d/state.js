@@ -31,6 +31,7 @@ export const S = {
   short: false, // 演出を短くする
   // 面
   order: [], // 教える順(data/find/index.json)
+  later: [], // 順番の後ろの番号で開けるが、NEXT では進まない面
   name: '',
   stage: null,
   board: [], // 盤面に最初からある物

@@ -125,6 +125,7 @@ const PLAYERS = {
       else { await until(() => window.__play.state().mode === 'turn' && window.__play.state().stop); fails++; await want('間違えると、同じ空間の回す画面へ戻る', st => st.used.length === used && st.fails === fails && st.open === id && st.stop === stop); }
     }
     await shot('done');
+    if (['usual', 'gravity'].includes(name) && !await page.isHidden('#next')) await want('最後の面と、リンクでだけ開ける面には、NEXT が出ない', () => false);
     if (name === 'gaze') await want('見返されると、元の人が窓の前に残る', st => st.stay === 1);
     await page.evaluate(() => window.__play.rate(1));
     if (name === 'turn') { await page.click('#next'); await until(() => window.__play.S.name === 'hide'); await want('次の面へ進める', st => st.mode === 'whole' && !st.used.length); }

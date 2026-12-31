@@ -2,7 +2,7 @@
 
 1つの面 = 1つのファイル(`名前.json`)。教える順は `index.json` の `order` の並びだけで決まる。**面を足す・並べ替えるのに、プログラムは直さない。** 足したら `node tools/check/find.mjs`(画面なし。全部の順と画角を試す)。
 
-`play3d/?stage=1` は `order` の1番目、`play3d/?stage=名前` は順番に入れていない面も開く。
+`play3d/?stage=1` は `order` の1番目、`play3d/?stage=名前` は順番に入れていない面も開く。`index.json` の `later` に書いた面は、`order` の後ろの番号で開ける(NEXT では進まない)。
 
 ## 座標
 

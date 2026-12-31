@@ -11,7 +11,8 @@
 ## 撮る場所を探す形(0063)で決めること(ユーザー)
 
 - [ ] ステージ1の新しい見せ方の手触りと、仮の一覧(`decisions/0064-stage1-first-look.md`)。特に、間違えた時の見せ方。
-- [ ] 重力の面(9面目)の丸の見た目。仮の一覧は `decisions/0066-circle-turns-gravity.md`。
+- [ ] 2回目の試遊の前に、重力の面を面8の続きに繋ぐ(`src/data/find/index.json` の `later` → `order`)。
+- [ ] 重力の面(9面目)の丸の見た目。ユーザーの確認待ち。仮の一覧は `decisions/0066-circle-turns-gravity.md`。
 - [ ] 8面の配置と手触り。仮の一覧は `decisions/0065-piers-and-usual-stage.md`。
 - [ ] 支えを教える面(`pier`)を残すか。
 - [ ] 道を塞ぐ障害物の見た目。まるまる1マスの角柱は大袈裟に見える(ユーザー、12/31)。空間どうしの見分けも兼ねて、案を絵で出す。
