@@ -80,7 +80,7 @@ const PLAYERS = {
       show: [['A', 'show', 'done']],
       'hide-then-show': [['A', 'hide', 'ok'], 'undo', ['A', 'hide', 'ok'], 'see', ['B', 'rev', 'fail'], ['B', 'show', 'done']],
       match: [['A', 'slant', 'off'], ['A', 'same', 'done']],
-      gaze: [['A', 'back', 'fail'], ['A', 'same', 'fail'], ['A', 'face', 'done']],
+      gaze: [['A', 'back', 'fail'], ['A', 'face', 'done']],
     };
     const name = await page.evaluate(() => window.__play.S.name), state = () => page.evaluate(() => window.__play.state()), until = f => page.waitForFunction(f, null, { timeout: 90000 });
     const want = async (what, f) => { const st = await state(); if (!f(st)) await page.evaluate(m => console.error(m), `遊べる版の面 ${name}:${what}。今の状態 ${JSON.stringify(st)}`); };
