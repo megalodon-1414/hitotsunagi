@@ -158,8 +158,8 @@ export function shootPose(s, c = camNow(s), a = S.d) {
     l = Math.hypot(...v);
   return { p: toWorld(c.target.map((t, i) => t + (v[i] / l) * FAR), poseOf(s)), a, t: -v[2] / Math.hypot(v[0], v[1]) };
 }
-// 空間 s へ寄ったときの、最初の画角。全体の画面の向きに、いちばん近い
-export const firstStop = s => stopsOf(s).map(k => ({ k, off: Math.abs(wrap(angleOf(s, k) - HOME)) })).sort((a, b) => a.off - b.off)[0].k;
+// 空間 s へ寄ったときの、最初の画角。面のデータの first。無ければ、全体の画面の向きに、いちばん近い
+export const firstStop = s => s.first || stopsOf(s).map(k => ({ k, off: Math.abs(wrap(angleOf(s, k) - HOME)) })).sort((a, b) => a.off - b.off)[0].k;
 
 // 決まった姿勢へ飛ぶ
 export function fly(who, to, sec = T.zoom) {
