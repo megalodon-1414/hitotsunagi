@@ -1,14 +1,15 @@
 // 映像:箱庭と同じ立体を、映像のカメラから撮って、2つの枠に映す(白黒。0060)
 import { snow } from '../snow.js';
-import { SNOWK, STUB } from './config.js';
+import { PACE, RANGE, SNOWK, STUB } from './config.js';
 import { coreItems, extItems, roadItems } from './garden.js';
 import { lookOf } from './parts.js';
 import { camNow, firstStop, heroes, spacePath, walkerX } from './people.js';
-import { ANG, D, along, camOf, cellDirs, endEdge, endPoint, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toLocal, videoVP } from './space.js';
+import { ANG, D, along, camOf, cellDirs, endEdge, endPoint, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadWindow, toLocal, videoVP } from './space.js';
 import { HEAD } from '../../rules/find.js';
 import { S, Z, cvL, cvR, glc, grain, roadOf, spaceOf } from './state.js';
 
 const LONG = { back: 5, up: 4 }, // 映像では、道も階段も、映る先まで続いている
+  WHITE = [1.7, RANGE - 1.7], // 撮った空間の映像で、道が白へ溶ける [始まる所, 長さ]。人物が行き来する端で、溶けきる
   GATE = LONG.back + 0.5; // 門の映像で、窓の前の人と同じ所に立つ道のり
 
 // 盤面の道の映像。前の道は、白へ溶ける。先の道は、1マス延びて白へ溶ける(箱庭の崩れた端は、映さない)
@@ -49,13 +50,14 @@ function roadScene(id) {
 // 撮った空間の映像
 function spaceScene({ space, stop, cam, m }) {
   const s = spaceOf(space),
-    q = { at: [0, 0, 0], ang: 0 };
+    q = { at: [0, 0, 0], ang: 0 },
+    ends = [fadeEdge([WHITE[0], 0.5], 1, WHITE[1], 0, q), fadeEdge([-WHITE[0], 0.5], -1, WHITE[1], 0, q)]; // 道も人物も、同じ所で白へ溶ける
   return {
-    items: [...coreItems(s, q), ...extItems(s, q, LONG).map(it => ({ ...it, edge: undefined }))],
+    items: [...coreItems(s, q), ...extItems(s, q, { ...LONG, up: 1 }).map(it => ({ ...it, edge: ends[0] })), ...extItems(s, q, { ...LONG, back: 0 }).map(it => ({ ...it, edge: ends[1] }))],
     path: spacePath(s, LONG),
     cam: cam || camOf(s, stop),
     windows: [lookWindow(s, q)],
-    edgeOf: () => undefined,
+    edgeOf: p => ends[p[0] > 0 ? 0 : 1],
     local: h => {
       const [c, n] = [Math.cos(m.ang * D), Math.sin(m.ang * D)];
       return { p: toLocal(h.p, m), dir: [h.dir[0] * c + h.dir[1] * n, -h.dir[0] * n + h.dir[1] * c] };
@@ -74,6 +76,20 @@ function seen({ path, cam, stop }) {
     if (q[2] > 0 && Math.abs(q[0] / q[2]) < 1.12 && Math.abs(q[1] / q[2]) < 1.2) on.push(d);
   }
   return on.length ? [on[0], stop ?? on.at(-1)] : [0, stop ?? lengthOf(path)];
+}
+
+// 「繋げる」で流す所 [始まり, 終わり](道のり)。'in' は、人物が見えている所を通り抜けきる少し前まで
+function walkOf(sc, who) {
+  const [first, end] = seen(sc);
+  if (who === 'out') return [Math.max(first, end - 1.6), end];
+  if (who === 'gate') return [GATE, end];
+  const from = Math.max(first, LONG.back + 1 - RANGE + 0.6);
+  return [from, Math.min(from + 3.8, end - 0.3)];
+}
+// その長さ(秒)。いつもの映像と同じ速さで歩く。急がせない
+export function clipSec(shot, who) {
+  const [a, b] = walkOf(sceneOf(shot), who);
+  return (b - a) / PACE;
 }
 
 // 砂嵐
@@ -99,12 +115,11 @@ function film(cv, shot, now, { clear = 1, who, k = 0 } = {}) {
       const a = along(sc.path, d);
       put(a, d < lengthOf(sc.path) - 0.01 ? d : null, slot);
     },
-    [first, end] = who && who !== 'hero' ? seen(sc) : [];
+    [from, to] = who && who !== 'hero' ? walkOf(sc, who) : [];
   if (who === 'hero') {
     heroes().forEach((h, i) => put({ ...sc.local(h), stair: h.stair }, h.walking ? h.dist : null, 'v' + i));
   } else if (who) {
-    const from = who === 'out' ? Math.max(first, end - 1.6) : who === 'gate' ? GATE : first;
-    walk(from + (end - from) * k, 'v');
+    walk(from + (to - from) * k, 'v');
   } else {
     walk(LONG.back + 1 - walkerX(), 'v' + cv.id); // 箱庭のカメラ空間を歩いている人と、同じ所
   }
@@ -134,7 +149,7 @@ export function drawVideos(now) {
   if (fx === 'b') return film(cvR, S.recv, now, { who: match ? 'gate' : 'in', k: S.fx.k });
   // 空間が崩れ、道が生えている間。2つの映像は、終わりのコマで止まっている
   if (fx === 'grow') return;
-  if (fx === 'ruin') return turn++ & 1 ? film(cvL, left, now, { who: 'hero' }) : film(cvR, S.recv, now, { who: match ? 'gate' : 'in', k: 0.72 });
+  if (fx === 'ruin') return turn++ & 1 ? film(cvL, left, now, { who: 'hero' }) : film(cvR, S.recv, now, { who: match ? 'gate' : 'in', k: match ? 0.72 : 1 });
   if (turn++ & 1) return film(cvL, left, now, { who: 'hero' });
   if (S.recv) return film(cvR, S.recv, now, { who: S.follow ? 'hero' : null });
   if (S.mode === 'turn') return film(cvR, { space: S.open, cam: camNow(spaceOf(S.open)) }, now, { clear: S.stop ? 1 : S.clear });

@@ -26,7 +26,6 @@ export function live() {
   icon('icL', fx === 'a' || (S.follow && S.recv) || S.end || acting() ? 'play' : 'pause');
   icon('icR', fx === 'b' ? 'play' : !S.recv && shown ? 'rec' : '');
   R.classList.toggle('empty', !shown && !S.end);
-  R.classList.toggle('call', near); // 押すと近づける合図
 }
 export function ui() {
   const turn = S.mode === 'turn',

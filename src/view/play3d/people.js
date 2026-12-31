@@ -197,7 +197,9 @@ export function stepDrone(dt) {
   }
   const k = best ? clamp((T.near[1] - best.n) / (T.near[1] - T.near[0])) : 0;
   S.sig = k;
-  S.aim = k > 0.5 ? best.s.id : null;
+  const aim = k > (S.aim ? 0.42 : 0.5) ? best.s.id : null; // 境目で、点いたり消えたりしない
+  if (aim && aim !== S.aim) S.aimAt = S.time; // 信号を流し始める時
+  S.aim = aim;
   S.close = k > 0 ? best.s.id : null;
   const speed = Math.hypot(v[0], v[1]);
   let want = { a: 225, t: 0.5 };

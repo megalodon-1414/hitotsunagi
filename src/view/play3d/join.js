@@ -10,6 +10,7 @@ import { clear } from './play.js';
 import { ANG, D, pathPoints, routePoints, toLocal, toWorld } from './space.js';
 import { S, Z, clamp, cvL, cvR, lerp, line, out, roadOf, spaceOf, tween } from './state.js';
 import { enter, leave, nearest } from './turn.js';
+import { clipSec } from './video.js';
 
 export const speed = () => (S.short ? 0.5 : 1) * (S.retry && S.retry === S.open ? 0.5 : 1); // 演出の長さの倍率。間違えた空間をもう一度繋ぐときは、半分
 
@@ -51,7 +52,7 @@ export async function join() {
   if (r.blocked) throw new Error('置けない配置:' + r.blocked); // tools/check/find.mjs が止める
   const seg = (name, sec, f) => {
     const fx = Object.assign(S.fx, { g: name, k: 0 });
-    return tween(sec * v, k => {
+    return tween(sec, k => {
       fx.k = k;
       f?.(k);
     }, line);
@@ -65,8 +66,11 @@ export async function join() {
   // 映像が流れている間に、箱庭の全体へ戻る。箱庭は薄くしておく
   const home = leave();
   tween(0.5, k => (S.dim = k), undefined, 'dim');
-  await seg('join', FX.join);
-  await seg('a', match ? FX.a * 0.5 : FX.a);
+  await seg('join', FX.join * v);
+  // 映像は、いつもの速さで流す。設定や、やり直しでも急がない。歩く所が短いときは、最後の姿を少し見せる
+  const first = match ? FX.a : clipSec(S.shots[S.see], 'out');
+  await seg('a', first);
+  if (!match && first < 1.2) await tween(1.2 - first, () => {});
   if (match) {
     boxes('lap');
     await seg('lap', FX.lap);
@@ -76,7 +80,11 @@ export async function join() {
     }
   }
   boxes('b');
-  await seg('b', FX.b);
+  if (match) {
+    Object.assign(S.fx, { g: 'b', k: 0 }); // 門の前で、窓と同じ姿勢のまま少し見せてから、くぐる
+    await tween(0.7, () => {});
+  }
+  await seg('b', clipSec(S.recv, match ? 'gate' : 'in'));
   await home;
 
   // 映像は、終わりのコマで止まったまま薄くなり、箱庭が元の濃さに戻る
