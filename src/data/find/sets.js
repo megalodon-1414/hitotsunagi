@@ -18,7 +18,7 @@ export const SETS = {
     ahead: 'stair',
     stops: {
       hide: { flip: false, up: false, cam: { eye: [-0.5, 6.5, 0.9], target: [0.6663, 0.5, 0.45], fov: 30 } }, // 塔ごし
-      show: { flip: false, up: true, cam: { eye: [4.9, 3.6, 2.1], target: [-0.45, 0.75, 0.45], fov: 27 } }, // 斜め後ろ
+      show: { flip: false, up: true, cam: { eye: [3.4, 5.4, 4.0], target: [-0.45, 0.6, 0.6], fov: 32 } }, // 塔より右の、高い所から見下ろす。塔は手前に残り、階段が左上へ登って見える
       rev: { flip: true, up: true, cam: { eye: [1.2, -5.4, 1.9], target: [0.1, 0.6, 0.55], fov: 32 } }, // 反対側
     },
   },
@@ -35,9 +35,9 @@ export const SETS = {
   gate: {
     ahead: 'road',
     stops: {
-      same: { flip: false, up: false, match: 'frame', cam: { eye: [-1.35, -0.12, 0.78], target: [0.05, 0.5, 0.745], fov: 33 } }, // 窓と同じ角度。形が重なる
-      slant: { flip: false, up: false, cam: { eye: [-0.75, -1.1, 0.95], target: [0.05, 0.5, 0.7], fov: 33 } }, // 横から。門がつぶれる
-      mirror: { flip: true, up: false, cam: { eye: [-1.35, 1.12, 0.78], target: [0.05, 0.5, 0.745], fov: 33 } }, // 反対の斜めから。傾きが逆
+      same: { flip: true, up: false, match: 'frame', cam: { eye: [-2.95, -0.3, 1.25], target: [0.35, 0.5, 0.6], fov: 30 } }, // 窓と同じ角度。形が重なる
+      slant: { flip: true, up: false, cam: { eye: [-0.9, -3.0, 1.3], target: [0.2, 0.5, 0.6], fov: 32 } }, // 横から。門がつぶれる
+      mirror: { flip: false, up: false, cam: { eye: [-2.95, 1.3, 1.25], target: [0.35, 0.5, 0.6], fov: 30 } }, // 反対の斜めから。傾きが逆
     },
   },
   // 橋の途中の、円形の広場。真上から撮ると丸、斜めからだとつぶれる。真ん中は、入口のマスの真ん中
@@ -45,7 +45,7 @@ export const SETS = {
   plaza: {
     ahead: 'road',
     stops: {
-      slant: { flip: false, up: false, cam: { eye: [3.2, -2.6, 2.3], target: [0.45, 0.5, 0.05], fov: 30 } },
+      slant: { flip: true, up: false, cam: { eye: [3.2, -2.6, 2.3], target: [0.45, 0.5, 0.05], fov: 30 } },
       top: { flip: false, up: false, match: 'circle', cam: { eye: [0.5, 0.95, 9.035], target: [0.5, 0.5, 0], fov: 19.6 } },
     },
   },

@@ -11,6 +11,7 @@ import { S, Z, cur, box, g, glc, blit, clamp, copy, grain, idle, lerp, poseOf, s
 // 盤面の道の床と窓。float なら、足が無く浮いている。opened なら、窓が門に替わって、先が開いている。bare なら、下の岩も無い(支柱の上)
 export const roadItems = (r, z, float, opened, bare) => [
   ...roadLinks(r, opened).flatMap((l, i) => S.P.pose(S.P.cell(l, r.cells[i], float, bare), [0, 0], { at: [...r.cells[i], z], ang: 0, tip: wallTip(r) })),
+  ...(r.window && !opened && !r.cells.some(c => c.join() === r.window.cell.join()) ? S.P.pose(S.P.foot(r.window.edge), [0, 0], { at: [...r.window.cell, z], ang: 0 }) : []),
   ...(r.window && !opened ? S.P.pose(S.P.frame('window', r.window.edge), [0, 0], { at: [...r.window.cell, z], ang: 0 }) : []),
 ];
 // 道の両側の、崩れた壁(0066)。繋がると落ちて、広場に置き換わる

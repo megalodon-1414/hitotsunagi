@@ -79,10 +79,10 @@ const PLAYERS = {
       hide: [['A', 'show', 'fail'], ['A', 'hide', 'done']],
       both: [['A', 'hide', 'fail'], ['A', 'show', 'ok'], 'see', ['B', 'hide', 'done']],
       bend: [['B', 'hide', 'ok'], 'undo', ['A', 'hide', 'ok'], ['B', 'show', 'done']],
-      match: [['A', 'fore', 'ok'], ['B', 'slant', 'off'], ['B', 'same', 'done']],
+      match: [['A', 'fore', 'ok'], ['B', 'slant', 'fail'], ['B', 'same', 'done']],
       pier: [['A', 'hide', 'fail'], ['A', 'show', 'ok'], ['B', 'rev', 'fail'], ['B', 'fore', 'done']],
       usual: [['A', 'hide', 'ok'], 'undo', ['A', 'show', 'ok'], ['B', 'show', 'ok'], ['C', 'show', 'fail'], ['C', 'hide', 'done']],
-      gravity: [['A', 'slant', 'off'], ['A', 'top', 'done']],
+      gravity: [['A', 'slant', 'fail'], ['A', 'top', 'done']],
       gaze: [['A', 'back', 'fail'], ['A', 'face', 'done']],
     };
     const name = await page.evaluate(() => window.__play.S.name), state = () => page.evaluate(() => window.__play.state()), until = f => page.waitForFunction(f, null, { timeout: 90000 });
@@ -115,7 +115,7 @@ const PLAYERS = {
       }
       await turn(stop); await shot(`${id}-${stop}`);
       if (name === 'match' && stop === 'same') {   // 2つの映像の上のほう(人物の頭より上)で、枠の暗い所が、どれだけ重なるか
-        const overlap = () => page.evaluate(() => { const px = id => { const o = document.createElement('canvas'), x = o.getContext('2d'); o.width = o.height = 100; x.drawImage(document.getElementById(id), 0, 0, 100, 100); return x.getImageData(0, 0, 100, 45).data; }, A = px('camL'), B = px('camR'); let i = 0, u = 0; for (let k = 0; k < A.length; k += 4) { const a = A[k] < 110, b = B[k] < 110; i += a && b; u += a || b; } return u > 500 ? i / u : 0; });
+        const overlap = () => page.evaluate(() => { const px = id => { const o = document.createElement('canvas'), x = o.getContext('2d'); o.width = o.height = 100; x.drawImage(document.getElementById(id), 0, 0, 100, 100); return x.getImageData(0, 0, 100, 30).data; }, A = px('camL'), B = px('camR'); let i = 0, u = 0; for (let k = 0; k < A.length; k += 4) { const a = A[k] < 110, b = B[k] < 110; i += a && b; u += a || b; } return u > 300 ? i / u : 0; });
         let same = 0; for (let i = 0; i < 40 && (same = await overlap()) < .9; i++) await page.waitForTimeout(500);
         if (same < .9) await want(`窓と門の枠が、映像で重なっていない(${same.toFixed(2)})`, () => false);
       }

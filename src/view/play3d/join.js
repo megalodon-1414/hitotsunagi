@@ -10,7 +10,7 @@ import { clear } from './play.js';
 import { ANG, D, bendPose, pathPoints, routePoints, tipOf, tipped, toLocal, toWorld, wallTip } from './space.js';
 import { S, Z, clamp, cvL, cvR, lerp, line, out, roadOf, spaceOf, tween } from './state.js';
 import { enter, leave, nearest } from './turn.js';
-import { clipSec } from './video.js';
+import { clipOf, clipSec } from './video.js';
 
 export const speed = () => (S.short ? 0.5 : 1) * (S.retry && S.retry === S.open ? 0.5 : 1); // 演出の長さの倍率。間違えた空間をもう一度繋ぐときは、半分
 
@@ -27,13 +27,12 @@ export function boxes(step) {
   }
   if (step === 'lap') {
     pl.style.zIndex = 1;
-    set(pr, 0, { zIndex: 2, opacity: 0.5 });
-  } // 2つの映像を、半分ずつ透かして重ねる
+    set(pr, 0, { zIndex: 2, opacity: 0 });
+  } // 右の映像が、左の映像の上に、溶けるように現れる
   if (step === 'b') {
     pl.style.zIndex = 1;
     set(pr, 0, { zIndex: 2, opacity: '' });
   }
-  if (step === 'miss') for (const el of [pl, pr]) el.animate([{ translate: '0' }, { translate: '-7px' }, { translate: '6px' }, { translate: '-3px' }, { translate: '0' }], 420); // 形が重ならない
   if (step === 'home') {
     set(pl, 0.45, { transform: '' });
     set(pr, 0.45, { transform: '', opacity: '' });
@@ -48,7 +47,7 @@ export async function join() {
     d = S.stops.find(x => x.k === stop).d,
     v = speed(),
     r = connect(S.stage, S.st, id, stop),
-    { match } = S.st.cur;
+    match = r.by === 'match';
   if (r.blocked) throw new Error('置けない配置:' + r.blocked); // tools/check/find.mjs が止める
   const seg = (name, sec, f) => {
     const fx = Object.assign(S.fx, { g: name, k: 0 });
@@ -68,23 +67,16 @@ export async function join() {
   tween(0.5, k => (S.dim = k), undefined, 'dim');
   await seg('join', FX.join * v);
   // 映像は、いつもの速さで流す。設定や、やり直しでも急がない。歩く所が短いときは、最後の姿を少し見せる
-  const first = match ? FX.a : clipSec(S.shots[S.see], 'out');
+  const first = clipSec(S.shots[S.see], 'out');
   await seg('a', first);
-  if (!match && first < 1.2) await tween(1.2 - first, () => {});
+  if (first < 1.2) await tween(1.2 - first, () => {});
   if (match) {
     boxes('lap');
-    await seg('lap', FX.lap);
-    if (r.off) {
-      await home;
-      return miss(id, d);
-    }
+    const { style } = cvR.parentElement;
+    await seg('lap', FX.lap, k => (style.opacity = clamp((k - 0.1) / 0.7))); // 終わりは、重なったまま少し見せる
   }
   boxes('b');
-  if (match) {
-    Object.assign(S.fx, { g: 'b', k: 0 }); // 門の前で、窓と同じ姿勢のまま少し見せてから、くぐる
-    await tween(0.7, () => {});
-  }
-  await seg('b', clipSec(S.recv, match ? 'gate' : 'in'));
+  await seg('b', clipSec(S.recv, clipOf(S.recv)));
   await home;
 
   // 映像は、終わりのコマで止まったまま薄くなり、箱庭が元の濃さに戻る
@@ -104,7 +96,7 @@ export async function join() {
       ang: ANG[r.dir] + (r.mirror ? 180 : 0),
       tip: wallTip(r),
       parts: SHAPES[s.set](bridgeOf(S.P), s)
-        .filter(([, , tag]) => !(tag === 'entry' && r.by === 'match') && !(tag === 'up' && !r.up) && !(tag === 'bend' && !r.bend && !r.mirror)) // 窓のマスでは、盤面の床を使う。映像で隠れていた階段は、生えない
+        .filter(([, , tag]) => !(tag === 'up' && !r.up) && !(tag === 'bend' && !r.bend && !r.mirror)) // 映像で隠れていた階段は、生えない
         .map(([items, l]) => ({ items, l, dz: null })),
     };
   S.moving = m;
@@ -128,18 +120,6 @@ export async function join() {
   await again(s, d);
 }
 
-// 形が重ならない:映像が震えて、元の回す画面へ戻る。箱庭では、何も起きない
-async function miss(id, d) {
-  S.fails++;
-  navigator.vibrate?.([20, 40, 20]);
-  boxes('miss');
-  await tween(0.55, () => {});
-  boxes('home');
-  await tween(0.45, k => (S.dim = 1 - k), undefined, 'dim');
-  boxes();
-  S.fx = S.recv = null;
-  await enter(id, d);
-}
 // カメラ空間が崩れる:撮った所が、入口から順にマスごとに落ち、かけらが散る。延びていた道は、薄れて消える(garden.js の ruinItems)
 async function ruin(s, sec) {
   let n = 77;

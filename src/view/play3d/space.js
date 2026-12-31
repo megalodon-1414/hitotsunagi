@@ -133,7 +133,8 @@ export function cellDirs(road) {
   const to = (a, b) => (b[0] !== a[0] ? 'x' : 'y');
   return road.cells.map((c, i) => [i ? to(road.cells[i - 1], c) : road.in, i < road.cells.length - 1 ? to(c, road.cells[i + 1]) : road.out || road.in]);
 }
-// 盤面の道の道筋(入る辺 → マスの真ん中 → 出る辺)。stop なら、主人公が次の映像へ移る所まで(窓の前では、最後のマスの真ん中。行き止まりなら、窓へ1歩寄る)
+export const looksOut = road => !!(road.exit?.match || road.exit?.gaze); // 次の映像へ、窓や形で切り替わる道
+// 盤面の道の道筋(入る辺 → マスの真ん中 → 出る辺)。stop なら、主人公が次の映像へ移る所まで(窓の前では、最後のマスの真ん中)
 export function pathPoints(road, stop) {
   const dirs = cellDirs(road),
     pts = [backOf(road.cells[0], road.in, road.z)];
@@ -141,25 +142,21 @@ export function pathPoints(road, stop) {
     const o = HEAD[dirs[i][1]];
     pts.push(mid(c, road.z), [c[0] + 0.5 + o[0] / 2, c[1] + 0.5 + o[1] / 2, road.z]);
   });
-  const { match, gaze, dir } = (stop && road.exit) || {};
-  if (match || gaze) pts.pop();
-  if (match && !road.ruin) pts.push(pts.at(-1).map((v, i) => v + (HEAD[dir][i] || 0) * 0.12));
+  if (stop && looksOut(road)) pts.pop();
   return pts;
 }
 // 繋がる辺の名前(src/bridge/rule.js の links)
 export const linksOf = ([i, o]) => [i === 'x' ? 'px' : 'py', o === 'x' ? 'nx' : 'ny'];
-// 盤面の道の、マスごとの繋がる辺。窓で行き止まりの道は、門に替わる(opened)まで、先が閉じている
+// 盤面の道の、マスごとの繋がる辺。窓が門に替わったら(opened)、門の向きへ曲がる
 export const roadLinks = (road, opened) =>
   cellDirs(road).map((d, i) => {
-    const l = linksOf(d);
-    if (i < road.cells.length - 1 || !road.exit?.match) return l;
-    if (opened) return linksOf([d[0], road.exit.dir]);
-    return road.ruin ? l : [l[0]];
+    const turn = opened && i === road.cells.length - 1 && road.exit?.match;
+    return linksOf(turn ? [d[0], turn.dir] : d);
   });
 
 // ---- 窓の外を見る ----(窓は { c 前に立つマスの真ん中, n 外の向き })
 const EDGE = { nx: [-1, 0], ny: [0, -1], px: [1, 0], py: [0, 1] };
-export const roadWindow = road => road.window && { c: [road.window.cell[0] + 0.5, road.window.cell[1] + 0.5], n: EDGE[road.window.edge] };
+export const roadWindow = road => road.window && { c: [road.cells.at(-1)[0] + 0.5, road.cells.at(-1)[1] + 0.5], n: EDGE[road.window.edge] };
 export const lookEdge = space => (space.side === 'L' ? 'ny' : 'py'); // 型 look の、窓の付く辺
 export function lookWindow(space, q) {
   if (space.set !== 'look') return null;
