@@ -35,6 +35,7 @@
     {
       "id": "A",
       "set": "tower",
+      "cover": "cloth",
       "at": [1, 6],
       "dir": "y",
       "side": "L",

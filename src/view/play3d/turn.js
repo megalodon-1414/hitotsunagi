@@ -1,12 +1,13 @@
 // 撮る場所を探す:空間へ近づく、回して画角に吸い付く、離れる
-import { HOME, T } from './config.js';
+import { HOME, RANGE, T } from './config.js';
 import { makeGhost, zoomTo } from './garden.js';
 import { ui, flash } from './panel.js';
-import { firstStop, mixPose, shootPose, sidePose } from './people.js';
+import { firstStop, mixPose, shootPose, sidePose, spread } from './people.js';
 import { see } from './play.js';
 import { angleOf } from './space.js';
 import { stopsOf } from '../../data/find/sets.js';
 import { S, clamp, ease, lerp, line, spaceOf, tween, wrap, wholeView } from './state.js';
+import { setClip } from './video.js';
 
 // 空間 id へ近づく。その空間のほかが白く消え、カメラが近づく。最初から画角に止まっていて、そのまま「繋げる」を押せる。d0 は、間違えて戻ってきたときの向き
 export async function enter(id, d0) {
@@ -29,6 +30,7 @@ export async function enter(id, d0) {
   S.stops = stopsOf(s).map(k => ({ k, d: angleOf(s, k) }));
   S.d = S.raw = HOME;
   S.stop = d0 == null ? firstStop(s) : nearest(d0).k;
+  setClip(id, S.stop);
   zoomTo(s, 0, HOME);
   ui();
   await tween(T.white, k => {
@@ -63,6 +65,8 @@ export async function leave() {
     zoomTo(s, 1 - k, S.d);
     S.dr = mixPose(from, to, k);
   });
+  S.clip = null;
+  spread(RANGE * 2);
   S.ghost = { white: makeGhost(S.open), w: 1, a: 0 };
   await tween(T.white, k => {
     S.ghost.a = clamp(k / 0.6);
@@ -101,6 +105,7 @@ export function turning(dt) {
   if (on !== S.stop) {
     S.stop = on;
     if (on) {
+      setClip(S.open, on);
       navigator.vibrate?.(12);
       flash();
     }

@@ -1,9 +1,9 @@
 // 箱庭:盤面の道、待つ空間、繋いで置いた空間を並べて描く。全体の画面と、回す画面の2つ
-import { idleExtent, isBend, isStair, pierStub, stubs, targets } from '../../rules/find.js';
+import { camCells, hasTower, idleExtent, isBend, isStair, pierStub, stubs, targets } from '../../rules/find.js';
 import { HOME, LEGS, PALE, PIER, REACH, SMALL, V, VEIL, toneCss } from './config.js';
 import { droneItems, heroes, walkers, windows } from './people.js';
 import { lookOf, SHAPES } from './parts.js';
-import { ANG, bendPose, endEdge, fadeEdge, lookAt, roadLinks, tipped, toWorld, viewOf, wallTip } from './space.js';
+import { ANG, behind, bendPose, endEdge, fadeEdge, lookAt, roadLinks, tipped, toWorld, viewOf, wallTip } from './space.js';
 import { S, Z, cur, box, g, glc, blit, clamp, copy, grain, idle, lerp, poseOf, spaceOf, wholeView, smallView } from './state.js';
 
 
@@ -96,7 +96,14 @@ export function measure() {
   }
 }
 // 動かしている・繋いで置いた空間。parts は [{ items 部品, l 空間の中のマス, dz 上下のずれ(null なら描かない)、q 曲がった先に置くときの、置き方の計算}]
-const placedItems = m => m.parts.flatMap(o => (o.dz == null ? [] : S.P.pose(o.items, [o.l[0], o.l[1], (o.l[2] || 0) + o.dz], o.q ? o.q(m) : m)));
+const placedItems = m =>
+  m.parts.flatMap(o => (o.dz == null ? [] : S.P.pose(o.items, [o.l[0], o.l[1], (o.l[2] || 0) + o.dz], o.q ? o.q(m) : m).map(it => (o.tag === 'cover' ? { ...it, cover: true } : it))));
+// 主人公が、置いた障害物の裏にいるか。いる間は、そのまわりだけ障害物を透かす(hole)
+export function stepHole(dt) {
+  const [h] = heroes(),
+    hid = h && S.placed.some(m => hasTower(m.space) && behind(h.p, camCells(m.space, m.r.entry, m.r.dir).tower));
+  S.hole += ((hid ? 1 : 0) - S.hole) * (1 - Math.exp(-dt * 7));
+}
 
 // 足の長さを付ける
 const legs = (list, leg) => list.map(it => ({ ...it, leg }));
@@ -130,7 +137,7 @@ function wholeItems(except) {
   if (S.moving) solid.push(...legs([...placedItems(S.moving), ...risingPier()], LEGS.hero));
   const near = windows();
   [...heroes(), S.extra, ...S.stay.filter(x => x.leg <= S.leg).map(x => x.h)].forEach((h, i) => {
-    if (h && !h.gone) people.push(S.P.person(h.who || 'hero', { ...h, look: lookAt(h.p, h.dir, near) }, h.walking ? h.dist : null, h.edge, 'p' + i));
+    if (h && !h.gone) people.push({ ...S.P.person(h.who || 'hero', { ...h, look: lookAt(h.p, h.dir, near) }, h.walking ? h.dist : null, h.edge, 'p' + i), hero: !i });
   });
   if (!S.gone) people.push(...droneItems(S.now, 'black'));
   if (!S.end && !except) people.push(...droneItems(S.dr, 'red'));
@@ -200,7 +207,8 @@ function drawStill(base, solid, people, bg, opt) {
   shadow(solid, base);
   g.drawImage(still, 0, 0);
   const look = { ...lookOf(false, opt.hex || 6, time), ...opt.more };
-  for (const m of people) if (!m.part) patch(m, solid, people, look, bg); // 羽根は、本体と一緒に描かれる
+  for (const m of people) if (!m.part) patch(g, m, solid, people, look, bg); // 羽根は、本体と一緒に描かれる
+  hole(solid, people, look, bg);
 }
 // 全体の画面
 export function drawWhole() {
@@ -211,11 +219,12 @@ export function drawWhole() {
   g.drawImage(ground(VEIL), 0, 0);
   blit(g);
   grain(g, 0, 0, box.width, box.height);
+  hole(w.solid, w.people, { ...lookOf(false, 6, S.time), ...more }, ground(VEIL));
 }
 // 回して置いた部品の、原点のマスの真ん中が来る場所
 const centerOf = it => [it.off[0] + 0.5 * it.rot[0] - 0.5 * it.rot[1], it.off[1] + 0.5 * it.rot[1] + 0.5 * it.rot[0], it.off[2]];
-// 人物 m のまわりの四角だけを、描き直す
-function patch(m, solid, people, look, bg) {
+// 人物 m のまわりの四角だけを、画布の中身 c に描き直す。描いた四角を返す
+function patch(c, m, solid, people, look, bg) {
   const sc = S.view.sc,
     { dpr } = Z,
     [cx, cy] = cur.view.pr(tipped(m.tip, [m.off[0], m.off[1], m.off[2] + 0.35])),
@@ -236,9 +245,31 @@ function patch(m, solid, people, look, bg) {
   }
   const near = solid.filter(it => !it.rot || !it.off || it.edge || it.tip || Math.abs(cur.view.pr(centerOf(it))[0] - cx) < sc * 2.2);
   S.R.draw([...near, ...people], { vp, viewport: [x0, box.height - y0 - rh, rw, rh], look, clear: [0, 0, 0, 0] });
-  g.drawImage(bg, x0, y0, rw, rh, x0, y0, rw, rh);
-  g.drawImage(glc, x0, glc.height - box.height + y0, rw, rh, x0, y0, rw, rh);
-  grain(g, x0, y0, rw, rh);
+  c.drawImage(bg, x0, y0, rw, rh, x0, y0, rw, rh);
+  c.drawImage(glc, x0, glc.height - box.height + y0, rw, rh, x0, y0, rw, rh);
+  grain(c, x0, y0, rw, rh);
+  return [x0, y0, rw, rh];
+}
+// 障害物の裏にいる主人公のまわりを、丸くぼかして、障害物の無い絵に替える
+let holeCv = null;
+function hole(solid, people, look, bg) {
+  const m = people.find(it => it.hero);
+  if (S.hole < 0.03 || !m) return;
+  if (!holeCv || holeCv.width !== box.width || holeCv.height !== box.height) holeCv = copy();
+  const c = holeCv.getContext('2d'),
+    at = patch(c, m, solid.filter(it => !it.cover), people, look, bg);
+  if (!at) return;
+  const [x, y, w, h] = at,
+    gr = c.createRadialGradient(x + w / 2, y + h / 2, w * 0.25, x + w / 2, y + h / 2, w * 0.5);
+  gr.addColorStop(0, 'rgba(0,0,0,.8)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  c.globalCompositeOperation = 'destination-in';
+  c.fillStyle = gr;
+  c.fillRect(x, y, w, h);
+  c.globalCompositeOperation = 'source-over';
+  g.globalAlpha = S.hole;
+  g.drawImage(holeCv, x, y, w, h, x, y, w, h);
+  g.globalAlpha = 1;
 }
 
 let lastAz = NaN;

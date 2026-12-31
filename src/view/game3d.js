@@ -5,8 +5,8 @@
 // ・前の形(用意された2つの映像を選んで繋ぐ)は frozen/2026-12-28/ に残してある
 import { createRenderer } from '../bridge/gl.js';
 import { rawTex } from '../bridge/texture.js';
-import { PACE, PACE_OUT, T, V, toneCss } from './play3d/config.js';
-import { drawTurn, drawWhole } from './play3d/garden.js';
+import { PACE, T, V, toneCss } from './play3d/config.js';
+import { drawTurn, drawWhole, stepHole } from './play3d/garden.js';
 import { join } from './play3d/join.js';
 import { beam, fans, framing, impacts, leads, pinAt, spots } from './play3d/marks.js';
 import { live, ui } from './play3d/panel.js';
@@ -34,9 +34,10 @@ function frame(now) {
     resize();
   }
   S.time += dt;
-  S.walk += dt * PACE * (S.out && S.mode === 'turn' && S.stop ? PACE_OUT : 1);
+  S.walk += dt * PACE;
   stepTweens(dt);
   stepLap(dt);
+  stepHole(dt);
   if (S.mode === 'turn') turning(dt);
   if (S.mode === 'whole') stepDrone(dt);
   live();

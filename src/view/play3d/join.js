@@ -3,9 +3,9 @@
 import { HEAD, connect, isBend, isStair } from '../../rules/find.js';
 import { FX, T } from './config.js';
 import { measure, refresh } from './garden.js';
-import { flash, ui } from './panel.js';
+import { ui } from './panel.js';
 import { SHAPES, bridgeOf } from './parts.js';
-import { act, flyTo, holdOf, restPose, sendTo, shotPose, takeHero, walkHero } from './people.js';
+import { act, fly, flyTo, holdOf, restPose, sendTo, shotPose, takeHero, walkHero } from './people.js';
 import { clear } from './play.js';
 import { ANG, D, bendPose, pathPoints, routePoints, tipOf, tipped, toLocal, toWorld, wallTip } from './space.js';
 import { S, Z, clamp, cvL, cvR, lerp, line, out, roadOf, spaceOf, tween } from './state.js';
@@ -33,10 +33,25 @@ export function boxes(step) {
     pl.style.zIndex = 1;
     set(pr, 0, { zIndex: 2, opacity: '' });
   }
-  if (step === 'home') {
-    set(pl, 0.45, { transform: '' });
-    set(pr, 0.45, { transform: '', opacity: '' });
+  // 演出の間は、真ん中の1枚だけにする。one 撮った映像が残る/next その続きを、左の枠が映す
+  if (step === 'one') {
+    S.solo = 'R';
+    set(pl, 0, { opacity: 0 });
   }
+  if (step === 'next') {
+    S.solo = 'L';
+    set(pl, 0, { transform: `translateX(${dx}px)`, zIndex: 2, opacity: '' });
+    set(pr, 0, { transform: `translateX(${-dx}px)`, zIndex: 1, opacity: 0 });
+  }
+}
+// 真ん中の1枚が、左右の2枚に分かれる
+async function split() {
+  const pair = [cvL.parentElement, cvR.parentElement],
+    dx = (Z.frame + 20) / 2;
+  S.solo = null;
+  for (const el of pair) el.style.opacity = '';
+  await tween(FX.split, k => pair.forEach((el, i) => (el.style.transform = `translateX(${(i ? -dx : dx) * (1 - k)}px)`)));
+  boxes();
 }
 
 export async function join() {
@@ -79,9 +94,9 @@ export async function join() {
   await seg('b', clipSec(S.recv, clipOf(S.recv)));
   await home;
 
-  // 映像は、終わりのコマで止まったまま薄くなり、箱庭が元の濃さに戻る
+  // 映像は、真ん中の1枚のまま、終わりのコマで止まって薄くなり、箱庭が元の濃さに戻る
   Object.assign(S.fx, { g: 'ruin', k: 0 });
-  boxes('home');
+  boxes('one');
   ui();
   tween(0.35, k => (S.dim = 1 - k), undefined, 'dim');
   const rest = takeHero();
@@ -97,14 +112,13 @@ export async function join() {
       tip: wallTip(r),
       parts: SHAPES[s.set](bridgeOf(S.P), s)
         .filter(([, , tag]) => !(tag === 'up' && !r.up) && !(tag === 'bend' && !r.bend && !r.mirror)) // 映像で隠れていた階段は、生えない
-        .map(([items, l]) => ({ items, l, dz: null })),
+        .map(([items, l, tag]) => ({ items, l, tag, dz: null })),
     };
   S.moving = m;
   S.lift = 0;
   refresh();
   Object.assign(S.fx, { g: 'grow', k: 0 });
   await grow(m, r, v);
-  boxes();
   if (r.by === 'gaze') await handoff();
   if (r.ok) return arrive(m, r, stop, rest);
 
@@ -206,7 +220,7 @@ async function grow(m, r, v) {
   if (r.by === 'gaze') S.extra = { who: 'other', p: toWorld([0.5, 0.5, 0], m), dir: HEAD[r.dir], dist: 0, walking: false };
 }
 
-// 受け皿に届いた:左の枠が、いま繋いだ映像になり、主人公が渡る。右の枠は、渡った先の道
+// 受け皿に届いた:真ん中の1枚が左の枠になり、主人公が渡るのを追う。渡りきると、同じ枠が渡った先の道の映像に切り替わり、止まると左右に分かれる
 async function arrive(m, r, stop, rest) {
   const id = m.space.id,
     n = S.shots.length,
@@ -226,23 +240,29 @@ async function arrive(m, r, stop, rest) {
   measure();
   S.follow = true;
   S.leg = S.legs.length;
-  S.recv = road;
+  S.recv = S.close = null;
+  S.sig = 0;
   S.see = n;
-  flash();
+  cvL.width = cvL.height = cvR.width;
+  cvL.getContext('2d').drawImage(cvR, 0, 0);
+  boxes('next');
   ui();
-  flyTo(shotPose(road), 0.9);
+  fly('now', shotPose(S.shots[n]), 0.5);
+  flyTo(restPose(), 0.9);
   if (m.tip) await stand(m, r, pts[0]);
+  else await tween(0.4, () => {}); // 道ができたのを見せてから、歩き出す
   await walkHero(pts, T.walk);
   S.shots = [...S.shots, road];
   S.see = n + 1;
-  S.recv = null;
-  S.now = shotPose(road);
-  if (!r.goal) sendTo(restPose().p);
+  fly('now', shotPose(road), 0.4);
   ui();
-  await walkHero(on, T.walk, r.goal ? 0 : holdOf(roadOf(r.join.id)));
+  await walkHero(on, r.goal ? T.walk : T.walk * 0.5, r.goal ? 0 : holdOf(roadOf(r.join.id))); // 渡った先も映像なので、見えるようにゆっくり歩く
   if (r.goal) return clear();
   S.follow = false;
   act(n + 1, true);
+  sendTo(restPose().p);
+  await tween(0.35, () => {});
+  await split();
   S.mode = 'whole';
   ui();
 }
@@ -340,6 +360,7 @@ async function again(s, d) {
   S.stay = S.stay.filter(x => x.leg < S.legs.length);
   act(S.shots.length - 1, true);
   ui();
+  split();
   await tween(0.6, k => (S.rise.z = -3 * (1 - out(k))), line);
   S.rise = null;
   await tween(0.35, () => {});

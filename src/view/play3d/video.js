@@ -3,7 +3,7 @@ import { snow } from '../snow.js';
 import { HISS, PACE, RANGE, SNOWK, STUB } from './config.js';
 import { coreItems, extItems, roadItems, ruinedWalls } from './garden.js';
 import { lookOf } from './parts.js';
-import { camNow, firstStop, heroes, spacePath, walkerX } from './people.js';
+import { camNow, firstStop, heroes, spacePath, spread, walkerX, walkerXs } from './people.js';
 import { ANG, D, along, bendPose, camOf, cellDirs, endEdge, endPoint, fadeEdge, lengthOf, lookAt, looksOut, lookWindow, pathPoints, roadCam, roadWindow, toLocal, videoVP } from './space.js';
 import { HEAD, formOf, isBend } from '../../rules/find.js';
 import { S, Z, clamp, cvL, cvR, glc, grain, roadOf, spaceOf } from './state.js';
@@ -88,6 +88,12 @@ function walkOf(sc, who) {
 }
 // 撮った空間の映像で、流す所。窓と重なる門なら、窓の前の人と同じ所から
 export const clipOf = ({ space, stop }) => (S.st.cur.match && formOf(spaceOf(space), stop).match === S.st.cur.match.shape ? 'gate' : 'in');
+// 回す画面で、画角に止まった時:使う所を決め、使う長さだけ間を空けて、次の人が続くようにする
+export function setClip(space, stop) {
+  const shot = { space, stop };
+  S.clip = walkOf(sceneOf(shot), clipOf(shot));
+  spread(S.clip[1] - S.clip[0]);
+}
 // その長さ(秒)。いつもの映像と同じ速さで歩く。急がせない
 export function clipSec(shot, who) {
   const [a, b] = walkOf(sceneOf(shot), who);
@@ -103,7 +109,7 @@ function noise(c, n, now) {
 }
 
 // shot を撮って、枠 cv に映す。clear 写り具合(下がるほど砂嵐)。who:'hero' 箱庭の主人公をそのまま映す / 'out' 出ていく所、'in' 通り抜ける所を k の割合で / 'gate' 門の前に立つ所から
-//   ranged なら、「繋げる」で使う所の外を、砂嵐にする
+//   ranged なら、「繋げる」で使う所の終わりから始めへ戻る時に、短い砂嵐を挟む
 function film(cv, shot, now, { clear = 1, who, k = 0, ranged } = {}) {
   const n = Z.vid,
     { P } = S;
@@ -124,13 +130,13 @@ function film(cv, shot, now, { clear = 1, who, k = 0, ranged } = {}) {
   } else if (who) {
     walk(from + (to - from) * k, 'v');
   } else {
-    const d = LONG.back + 1 - walkerX(); // 箱庭のカメラ空間を歩いている人と、同じ所
+    // 箱庭のカメラ空間を歩いている人と、同じ所。回す画面では、使う所にいる人だけを映す
+    const at = x => LONG.back + 1 - x,
+      [a, b] = S.clip || [],
+      now = S.clip && walkerXs().map(at).find(d => d >= a && d <= b),
+      d = now ?? at(walkerX());
     walk(d, 'v' + cv.id);
-    if (ranged) {
-      const [a, b] = walkOf(sc, clipOf(shot));
-      S.out = d < a || d > b;
-      clear = Math.min(clear, 1 - clamp(Math.max(a - d, d - b) / 0.25));
-    }
+    if (ranged) clear = Math.min(clear, now == null ? 0 : clamp(Math.min((d - a) / 0.3, (b - d) / 0.12)));
   }
   S.R.draw([...sc.items, ...people], { vp: videoVP(sc.cam), viewport: [0, 0, n, n], clear: [1, 1, 1, 1], look: lookOf(true) });
   c.drawImage(glc, 0, glc.height - n, n, n, 0, 0, n, n);
@@ -155,11 +161,10 @@ export function drawVideos(now) {
   if (fx === 'a') return film(cvL, left, now, { who: 'out', k: S.fx.k });
   if (fx === 'lap') return turn++ & 1 ? film(cvL, left, now, { who: 'out', k: 1 }) : film(cvR, S.recv, now, { who: 'gate' });
   if (fx === 'b') return film(cvR, S.recv, now, { who: clipOf(S.recv), k: S.fx.k });
-  // 空間が崩れ、道が生えている間。2つの映像は、終わりのコマで止まっている
+  // 空間が崩れ、道が生えている間。映像は、終わりのコマで止まっている
   if (fx === 'grow') return;
-  if (fx === 'ruin') return turn++ & 1 ? film(cvL, left, now, { who: 'hero' }) : film(cvR, S.recv, now, { who: clipOf(S.recv), k: 1 });
-  if (turn++ & 1) return film(cvL, left, now, { who: 'hero', clear: clamp((S.time - S.hiss) / HISS[1]) });
-  if (S.recv) return film(cvR, S.recv, now, { who: S.follow ? 'hero' : null });
+  if (fx === 'ruin') return film(cvR, S.recv, now, { who: clipOf(S.recv), k: 1 });
+  if (S.solo || turn++ & 1) return film(cvL, left, now, { who: 'hero', clear: clamp((S.time - S.hiss) / HISS[1]) });
   if (S.mode === 'turn') return film(cvR, { space: S.open, stop: S.stop, cam: camNow(spaceOf(S.open)) }, now, { clear: S.stop ? 1 : S.clear, ranged: S.stop });
   if (S.end) return;
   // 近づいていく間は、最初の画角。箱庭の画面では、動かせるドローンが近いほど砂嵐が晴れ、晴れきっても薄く残る

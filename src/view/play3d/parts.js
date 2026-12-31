@@ -6,11 +6,11 @@ import { build, THEMES } from '../../bridge/rule.js';
 import { heroParts, heroPose, heroBake, heroWalkFrames, walkFrame, walkPhase, climbPhase } from '../../character/hero.js';
 import { clamp } from './state.js';
 import { V, LG, HH, DRONE, OTHER, FRAME, S2, RT, RH, X0, CUT, TONE, PIER, rgb, mixHex } from './config.js';
+import { makeObstacle } from './obstacles.js';
 import { lookEdge, toWorld, turnOf } from './space.js';
 import { R1, plaza, ruinWall } from './circle.js';
 
-const TOWER = 1.6, // 塔の高さ(床から)。低いと階段がはみ出す
-  WCOL = ['#c9cfe6', '#aeb6d3', '#8d95b5'], // 塔の色
+const WCOL = ['#c9cfe6', '#aeb6d3', '#8d95b5'], // 窓を支える足の色
   LEG = [1.2, 2.6, 0.95], // 足が地の色へ溶け始める深さ、長さ、強さ
   RUN = 1 / 8, // 階段1段の幅
   NONE = [0, 0, 0];
@@ -185,7 +185,6 @@ export function createParts(R) {
     chunkItems = ([part, x, y, z]) => [cube(part, 0.5 - x / 2, 0.5 + x / 2, 0.5 - y / 2, 0.5 + y / 2, -z, 0)];
 
   const spanItems = i => [...roadItems([[i, 0]], { axis: 'x' }).filter(isTop), cube('pier', i, i + 1, 0.06, 0.94, -0.34, -0.16), cube('pier', i, i + 1, 0.2, 0.8, -0.46, -0.34)];
-  const towerBox = (side, z0, more) => cube('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, z0, TOWER, more);
   const once = (key, make) => cache.get(key) || cache.set(key, make()).get(key),
     noRail = it => !['rail', 'post'].includes(it.part);
   const P = {
@@ -225,7 +224,8 @@ export function createParts(R) {
       const i = n & 1;
       return solid('span' + i, () => spanItems(i), [i, 0]);
     },
-    tower: side => solid('tower' + side, () => [towerBox(side, -LG, { seed: 9, col: WCOL })]),
+    // 道の先を隠す障害物。kind は cloth 洗濯物 / tree 植物 / tank 給水タンク
+    obstacle: (side, kind) => once('ob' + side + kind, () => makeObstacle(R, cube, kind, side)),
     // 盤面の道の1マス。links は繋がる辺。float は、足が無く、浮いている(下を道が通れる)
     cell(links, [x, y], float, bare) {
       const i = x & 1,
@@ -295,12 +295,12 @@ export function createParts(R) {
 // 伸びて生える橋の部品。待っている空間と違って、足が無い
 export const bridgeOf = P => ({ ...P, road: P.span, plaza: () => P.plaza(false), beside: (n, side) => P.beside(n, side, false), cell: (links, at) => P.cell(links, at, true) });
 // 撮る場所の型ごとの、立体の並び。[部品, 空間の中のマス, 目印]
-//   目印 up は、続きが階段のときだけ、bend は、曲がる道のときだけ残る物
+//   目印 up は、続きが階段のときだけ、bend は、曲がる道のときだけ残る物。cover は障害物
 const flat = P => [[P.road(0), [0, 0]], [P.road(1), [-1, 0]]];
 export const SHAPES = {
   plain: P => flat(P),
-  tower: (P, s) => [[P.road(0), [0, 0]], [P.stair(), [-1, 0], 'up'], [P.tower(s.side), [-1, 0]]],
-  bend: (P, s) => [[P.road(0), [0, 0]], [P.cell(['px', s.side === 'L' ? 'ny' : 'py'], [0, 0]), [-1, 0], 'bend'], [P.tower(s.side), [-1, 0]]],
+  tower: (P, s) => [[P.road(0), [0, 0]], [P.stair(), [-1, 0], 'up'], [P.obstacle(s.side, s.cover), [-1, 0], 'cover']],
+  bend: (P, s) => [[P.road(0), [0, 0]], [P.cell(['px', s.side === 'L' ? 'ny' : 'py'], [0, 0]), [-1, 0], 'bend'], [P.obstacle(s.side, s.cover), [-1, 0], 'cover']],
   gate: P => [...flat(P), [P.frame('gate', 'nx'), [0, 0]]],
   plaza: P => [[P.plaza(), [0, 0]], [P.beside(1, 1), [-1, 0]]],
   look: (P, s) => [...flat(P), [P.frame('window', lookEdge(s)), [0, 0]]],

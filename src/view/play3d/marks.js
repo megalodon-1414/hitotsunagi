@@ -169,6 +169,7 @@ export function leads() {
     g.globalAlpha = 1;
   };
   if (S.end || (S.fx && S.fx.g === 'b')) return;
+  if (S.solo === 'R') return line(S.dr, cvR, RED, 37, 0.4); // 薄くなっている枠に合わせる
   if (!S.open) line(S.now, cvL, DARK, 37, 1);
   if (S.focus) line(S.dr, cvR, RED, 51, 1);
   else if (S.mode === 'whole') {

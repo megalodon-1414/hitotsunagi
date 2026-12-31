@@ -24,8 +24,8 @@ export function live() {
     R = cvR.parentElement,
     near = S.mode === 'whole' && !!S.aim,
     shown = S.recv || S.open || near || (S.mode === 'fx' && S.close); // 演出の間も、映像が出ていれば砂嵐の表示にしない
-  icon('icL', fx === 'clear' && S.hurry ? 'fast' : fx === 'a' || (S.follow && S.recv) || S.end || acting() ? 'play' : 'pause');
-  icon('icR', fx === 'b' ? 'play' : !S.recv && shown ? 'rec' : '');
+  icon('icL', fx === 'clear' && S.hurry ? 'fast' : fx === 'a' || (S.solo && S.hero?.walking) || S.end || acting() ? 'play' : 'pause');
+  icon('icR', fx === 'b' ? 'play' : S.solo ? 'pause' : !S.recv && shown ? 'rec' : '');
   R.classList.toggle('empty', !shown && !S.end);
 }
 export function ui() {

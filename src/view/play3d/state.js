@@ -1,7 +1,7 @@
 // 変わる値の置き場(S)と、画面の要素、どの部品も使う小さな計算
 import { makeTextures } from '../../bridge/texture.js';
 import { hasTower, isStair, targets } from '../../rules/find.js';
-import { V, BIG } from './config.js';
+import { V, BIG, RANGE } from './config.js';
 import { ANG, toWorld } from './space.js';
 
 export const $ = id => document.getElementById(id),
@@ -88,8 +88,11 @@ export const S = {
   lift: 0, // 橋を支える支柱の、伸びた割合
   spark: null,
   hiss: -9, // 左の映像の砂嵐が、晴れ始める時(S.time)
-  walk: 0, // カメラ空間の人が、歩いた長さ
-  out: false, // その人が、「繋げる」で使う所の外にいる(右の映像は砂嵐)
+  solo: null, // 映像の枠を1枚だけ出している間。'R' 撮った映像 / 'L' その続き
+  hole: 0, // 主人公を隠している障害物の、透け具合
+  walk: RANGE - 1, // カメラ空間の人が、歩いた長さ
+  gap: RANGE * 2, // 次の人までの間(マス)
+  clip: null, // 右の映像のうち、「繋げる」で使う所 [始まり, 終わり](道のり)
   hurry: false, // 押している間の早送り
   beam: null, // 視線の線
 };

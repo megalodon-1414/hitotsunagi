@@ -8,11 +8,23 @@ import { S, clamp, tween, mix, line, wrap, roadOf, spaceOf, poseOf } from './sta
 // ---- カメラ空間の人 ----
 // 空間 s を歩く人の道筋(空間の中。back・up は、手前の道と、先の道か階段の長さ)
 export const spacePath = (s, { back, up }) => isBend(s) ? [[back + 1, 0.5, 0], [-0.5, 0.5, 0], [-0.5, s.side === 'L' ? 1 - up : up, 0]] : [[back + 1, 0.5, 0], [0, 0.5, 0], [-up, 0.5, isStair(s) ? up : 0]];
-// いつも1人だけ。見えない所から入り、見えない所へ出て、また入ってくる。今いる所(空間の中の x)。映像と箱庭で同じ値を使う
-export const walkerX = () => RANGE - ((S.walk + RANGE - 1) % (RANGE * 2));
-export function walkers(s, q, ext) {
-  const { back, up } = ext,
-    x = walkerX();
+// 見えない所から入り、見えない所へ出る。今いる所(空間の中の x)の並び。映像と箱庭で同じ値を使う
+//   箱庭の全体では、いつも1人だけ。回す画面では、「繋げる」で使う長さだけ間を空けて、次の人が続く。前の人が使う所を出ると、次の人がその始まりに着く
+export function walkerXs() {
+  const xs = [];
+  for (let x = RANGE - (S.walk % S.gap); x > -RANGE; x -= S.gap) xs.push(x);
+  return xs;
+}
+// いちばん真ん中に近い人
+export const walkerX = () => walkerXs().reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a), RANGE);
+// 人と人の間を変える。真ん中に近い人は、今いる所のまま
+export function spread(gap) {
+  S.walk = RANGE - walkerX();
+  S.gap = gap;
+}
+export const walkers = (s, q, ext) => walkerXs().flatMap((x, i) => walker(s, q, ext, x, i));
+function walker(s, q, ext, x, i) {
+  const { back, up } = ext;
   if (x > back + 0.9 || -x > up - 0.1) return [];
   const a = along(spacePath(s, ext), back + 1 - x),
     p = toWorld(a.p, q),
@@ -21,7 +33,7 @@ export function walkers(s, q, ext) {
     from = Math.min(RANGE, back + 0.9) - 1,
     to = Math.min(RANGE, up - 0.1) - 1,
     edge = x > 0 ? fadeEdge([from, 0.5], 1, 1, 0, q) : isBend(s) ? fadeEdge([1 - to, 0.5], -1, 1, 0, bendPose(s, q)) : fadeEdge([-to, 0.5], -1, 1, 0, q);
-  return [S.P.person('other', { p, dir, stair: a.stair, look: lookAt(p, dir, [lookWindow(s, q)]) }, back + 1 - x, edge, 'w' + s.id)];
+  return [S.P.person('other', { p, dir, stair: a.stair, look: lookAt(p, dir, [lookWindow(s, q)]) }, back + 1 - x, edge, 'w' + s.id + i)];
 }
 
 // ---- 主人公 ----
