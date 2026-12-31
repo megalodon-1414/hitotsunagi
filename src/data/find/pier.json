@@ -1,0 +1,43 @@
+{
+  "note": "面7 支え。支柱が1本。まっすぐ伸ばすと支えが無くて落ち、曲がりを見せると支柱に届いて立つ",
+  "hint": ["A", "B"],
+  "reach": { "back": 2, "up": 2, "stair": 2 },
+  "start": {
+    "end": [4, 5],
+    "cells": [[4, 4]],
+    "in": "y",
+    "out": "x",
+    "z": 0,
+    "exit": { "at": [3, 4, 0], "dir": "x", "lr": "L" },
+    "cam": { "eye": [6.4, 8.4, 1.9], "target": [5, 4.3, 0.4], "fov": 25, "drone": [6.5, 5.1, 1.1] }
+  },
+  "fixed": [],
+  "goal": {
+    "cells": [[2, -3], [2, -4]],
+    "in": "y",
+    "z": 0,
+    "end": [2, -5],
+    "cam": { "eye": [6.1, -0.6, 2.1], "target": [2.4, -3.6, 0.5], "fov": 34 }
+  },
+  "piers": [{"id": "p1", "at": [2, 0]}],
+  "spaces": [
+    {
+      "id": "A",
+      "set": "bend",
+      "side": "L",
+      "stops": ["show", "hide"],
+      "first": "hide",
+      "at": [-3, 1],
+      "dir": "x"
+    },
+    {
+      "id": "B",
+      "set": "plain",
+      "side": "R",
+      "stops": ["fore", "rev"],
+      "first": "rev",
+      "at": [-4, -5],
+      "dir": "x"
+    }
+  ]
+}

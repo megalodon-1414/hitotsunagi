@@ -1,6 +1,6 @@
 // 変わる値の置き場(S)と、画面の要素、どの部品も使う小さな計算
 import { makeTextures } from '../../bridge/texture.js';
-import { isStair, targets } from '../../rules/find.js';
+import { hasTower, isStair, targets } from '../../rules/find.js';
 import { V, BIG } from './config.js';
 import { ANG, toWorld } from './space.js';
 
@@ -84,14 +84,14 @@ export const S = {
   end: false, // ゴールに着いた
   gone: false, // クリアで、ドローンが飛び去った
   fx: null, // 「繋げる」の演出の段 { g, k, ... }
-  wall: null,
+  lift: 0, // 橋を支える支柱の、伸びた割合
   spark: null,
   beam: null, // 視線の線
 };
 export const cur = { view: null }; // 最後に描いた、箱庭のカメラ
 
 export const spaceOf = id => S.stage.spaces.find(s => s.id === id),
-  roadOf = id => (id === 'start' ? S.stage.start : targets(S.stage).find(t => t.id === id)),
+  roadOf = id => (id === 'start' ? S.stage.start : targets(S.stage).find(t => t.id === id) || [...S.placed, S.moving].find(m => m?.r.join?.id === id)?.r.join),
   idle = () => S.stage.spaces.filter(s => !S.st.used.includes(s.id)),
   poseOf = s => ({ at: [...s.at, 0], ang: ANG[s.dir] });
 
@@ -165,7 +165,7 @@ export function rectOf(s, q, v) {
   const t = s.side === 'L' ? 1 : -1,
     b = t > 0 ? 2 : -1,
     tall = s.set === 'plain' ? 0.75 : 1.2, // 人の背か、枠の高さ
-    corners = isStair(s)
+    corners = hasTower(s)
       ? [[1, 0, 0], [1, 1, 0], [-1, 0, 1], [-1, 1, 1], [-1, b, 1.6], [0, b, 1.6], [0, b, 0]]
       : [[1, 0, 0], [1, 1, 0], [-1, 0, 0], [-1, 1, 0], [0.5, 0, tall], [0.5, 1, tall], [0, 0, tall], [0, 1, tall]],
     pts = corners.map(p => v.pr(toWorld(p, q))),

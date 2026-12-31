@@ -1,6 +1,6 @@
 // 撮る場所の型。空間の形ごとに、手を離すと止まる画角と、そこで撮った映像の意味を決める
 //   座標は、原点のマス (0,0) から -x へ歩く向き、side 'L'(塔が +y の側)で書く。side 'R' は、左右を入れ替えて使う
-//   ahead 空間に本当にある続き('road' 平らな道、'stair' 上り階段)
+//   ahead 空間に本当にある続き('road' 平らな道、'stair' 上り階段、'bend' 曲がる道)
 //   stops:flip 映像での左右が逆になる/up 続きが上り階段だと想像される(false は平らな道)/cam カメラの場所・見る点・画角
 //     match 前の映像の、同じ名前の形と重なる(グラフィックマッチ)/meet 前の映像の主人公を、見返している(視線)
 //   型を足すときは、立体を src/view/play3d/parts.js の SHAPES に、マスを src/rules/find.js の camCells に足す
@@ -20,6 +20,15 @@ export const SETS = {
       hide: { flip: false, up: false, cam: { eye: [-0.5, 6.5, 0.9], target: [0.6663, 0.5, 0.45], fov: 30 } }, // 塔ごし
       show: { flip: false, up: true, cam: { eye: [4.9, 3.6, 2.1], target: [-0.45, 0.75, 0.45], fov: 27 } }, // 斜め後ろ
       rev: { flip: true, up: true, cam: { eye: [1.2, -5.4, 1.9], target: [0.1, 0.6, 0.55], fov: 32 } }, // 反対側
+    },
+  },
+  // 手前に塔、その奥で道が曲がる(side 'L' なら、塔と反対の右へ)。塔ごしに撮ると、まっすぐ続くように見える
+  bend: {
+    ahead: 'bend',
+    stops: {
+      hide: { flip: false, up: false, cam: { eye: [-0.5, 6.5, 0.9], target: [0.6663, 0.5, 0.45], fov: 30 } },
+      show: { flip: false, up: false, bend: true, cam: { eye: [4.9, 3.6, 2.6], target: [-0.45, 0.35, 0.35], fov: 27 } },
+      rev: { flip: true, up: false, bend: true, cam: { eye: [1.2, -5.4, 1.9], target: [0.1, 0.6, 0.55], fov: 32 } },
     },
   },
   // 道の途中に門。門は、入口のマスの、進む先の辺に立つ

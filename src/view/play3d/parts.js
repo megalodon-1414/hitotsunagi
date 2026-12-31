@@ -4,7 +4,8 @@ import { meshOf, bushMesh, droneMesh, isTop, STRIDE } from '../../bridge/mesh.js
 import { SUN } from '../../bridge/paint.js';
 import { build, THEMES } from '../../bridge/rule.js';
 import { heroParts, heroPose, heroBake, heroWalkFrames, walkFrame, walkPhase, climbPhase } from '../../character/hero.js';
-import { V, LG, HH, DRONE, OTHER, FRAME, S2, RT, RH, X0, CUT, TONE, rgb, mixHex } from './config.js';
+import { clamp } from './state.js';
+import { V, LG, HH, DRONE, OTHER, FRAME, S2, RT, RH, X0, CUT, TONE, PIER, rgb, mixHex } from './config.js';
 import { lookEdge, toWorld, turnOf } from './space.js';
 
 const TOWER = 1.6, // 塔の高さ(床から)。低いと階段がはみ出す
@@ -153,6 +154,31 @@ export function createParts(R) {
     for (const [l, y, z, n] of bits) put('pier', l, l + n, y, y + n, z, z + n);
     return it;
   }
+  // 支柱(0065)。待っている間は、背が低く、白っぽい石。透けさせない(薄い道は「この先も続く」の印)。橋を支えると、橋と同じ色になる
+  const FOOT = [0.14, 0.86, 0.14, 0.86],
+    shades = Array.from({ length: 5 }, (_, i) => {
+      const name = 'pier' + i;
+      THEMES[name] = { ...THEMES.arch, col: Object.fromEntries(Object.entries(THEMES.arch.col).map(([k, c]) => [k, mixHex(c, PIER.pale, PIER.amount * (1 - i / 4))])) };
+      return name;
+    }),
+    // 上が崩れている。かけらは、道の崩れた端と同じように、上に浮く
+    pierItems = () => {
+      const base = -PIER.low,
+        look = { theme: shades[0] },
+        top = [[0.14, 0.4, 0.14, 0.5, 0.34], [0.4, 0.66, 0.14, 0.42, 0.2], [0.66, 0.86, 0.14, 0.36, 0.1], [0.14, 0.36, 0.5, 0.86, 0.16], [0.5, 0.86, 0.6, 0.86, 0.12]], // [x0, x1, y0, y1, 高さ]
+        bits = [[0.5, 0.5, 0.5, 0.13], [0.74, 0.3, 0.36, 0.1], [0.3, 0.72, 0.42, 0.1], [0.95, 0.8, 0.12, 0.09]]; // [x, y, 高さ, 大きさ]
+      return [cube('pier', ...FOOT, -LG, base, look), ...top.map(([x0, x1, y0, y1, h]) => cube('pier', x0, x1, y0, y1, base, base + h, look)), ...bits.map(([x, y, z, n]) => cube('pier', x, x + n, y, y + n, base + z, base + z + n, look))];
+    },
+    // 支柱から橋の下へ伸びる、曲がった支え。これまでの橋の足と同じ、4分の1の丸み。u は、支柱のマスの真ん中からの離れ
+    under = u => {
+      const t = clamp((u - 0.36) / 0.9);
+      return -0.46 - PIER.arm * (1 - Math.sqrt(1 - (1 - t) ** 2));
+    },
+    arch = (x, z, theme) => {
+      const zb = LG + z - 0.16,
+        prof = Array.from({ length: 33 }, (_, i) => [x + i / 32, LG + z + under(Math.abs(x + i / 32 - 0.5))]);
+      return { kind: 'arch', part: 'arch', theme, seed: 4, axis: 'x', x, y: 0, ins: 0.2, zb, prof, b: { x0: x, x1: x + 1, y0: 0.2, y1: 0.8, z0: Math.min(...prof.map(p => p[1])), z1: zb } };
+    };
   // 崩れて落ちるかけら。マスの真ん中に置く
   const CHUNKS = [['deck', 0.3, 0.2, 0.12], ['deck', 0.18, 0.18, 0.12], ['pier', 0.2, 0.2, 0.2], ['pier', 0.12, 0.12, 0.12], ['pier', 0.28, 0.2, 0.24], ['rail', 0.4, RT, RH]],
     chunkItems = ([part, x, y, z]) => [cube(part, 0.5 - x / 2, 0.5 + x / 2, 0.5 - y / 2, 0.5 + y / 2, -z, 0)];
@@ -160,17 +186,31 @@ export function createParts(R) {
   const towerBox = (side, z0, more) => cube('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, z0, TOWER, more);
   const P = {
     broken: up => solid('broken' + up, () => brokenItems(up)),
+    // 使う前の支柱。上が崩れている
+    pier: () => solid('pier', pierItems),
+    // 橋を支える柱。z は、上の道の高さ
+    column: z => solid('column' + z, () => [cube('pier', ...FOOT, -LG, z - 0.16)]),
+    // 橋を支えた支柱。tone は 0(待っていた時の薄い色)から 4(橋と同じ色)
+    prop: (z, tone) => solid('prop' + z + tone, () => [cube('pier', ...FOOT, -LG, z - 0.16, { theme: shades[tone] }), arch(0, z, shades[tone])]),
+    // 支柱の隣のマスの、曲がった支え。支柱のマスを原点に、side が 1 なら来た側、-1 なら次の橋の側
+    arm: side => solid('arm' + side, () => [arch(side, 0, 'arch')]),
     chunk: i => solid('chunk' + (i % CHUNKS.length), () => chunkItems(CHUNKS[i % CHUNKS.length])),
     // 道1マス(-x へ歩く向き)。n は、アーチの継ぎ目を続けるための番号
     road: n => solid('road' + (n & 1), () => roadItems([[n & 1, 0]], { axis: 'x' }), [n & 1, 0]),
     stair: () => solid('stair', stairItems),
+    // 伸びた橋の1マス。足は無く、桁だけ。支えるのは、受け皿か支柱(0065)
+    span(n) {
+      const i = n & 1;
+      return solid('span' + i, () => [...roadItems([[i, 0]], { axis: 'x' }).filter(isTop), cube('pier', i, i + 1, 0.06, 0.94, -0.34, -0.16), cube('pier', i, i + 1, 0.2, 0.8, -0.46, -0.34)], [i, 0]);
+    },
     tower: side => solid('tower' + side, () => [towerBox(side, -LG, { seed: 9, col: WCOL })]),
     // 盤面の道の1マス。links は繋がる辺。float は、足が無く、浮いている(下を道が通れる)
-    cell(links, [x, y], float) {
+    cell(links, [x, y], float, bare) {
       const i = x & 1,
         j = y & 1,
         road = () => roadItems([[i, j]], { links });
       if (!float) return solid('cell' + links + i + j, road, [i, j]);
+      if (bare) return solid('bare' + links + i + j, () => road().filter(isTop), [i, j]);
       return solid('float' + links + i + j, () => [...road().filter(isTop), ...rock([[0.04, 0.96, 0.04, 0.96, 0, 0.2], [0.1, 0.6, 0.12, 0.66, 0.2, 0.62], [0.46, 0.92, 0.4, 0.9, 0.2, 0.44]], [i, j])], [i, j]);
     },
     frame: (type, edge) => solid('frame' + type + edge, () => frameItems(type, edge)),
@@ -228,12 +268,15 @@ export function createParts(R) {
   return Object.assign(P, { pose, person });
 }
 
+// 伸びて生える橋の部品。待っている空間と違って、足が無い
+export const bridgeOf = P => ({ ...P, road: P.span, cell: (links, at) => P.cell(links, at, true) });
 // 撮る場所の型ごとの、立体の並び。[部品, 空間の中のマス, 目印]
-//   目印 up は、続きが階段のときだけ残る物(平らな続きだと、沈んで消える)。entry は入口の床(窓に門を重ねるときは、盤面の床を使う)
+//   目印 up は、続きが階段のときだけ、bend は、曲がる道のときだけ残る物。entry は入口の床(窓に門を重ねるときは、盤面の床を使う)
 const flat = P => [[P.road(0), [0, 0], 'entry'], [P.road(1), [-1, 0]]];
 export const SHAPES = {
   plain: P => flat(P),
   tower: (P, s) => [[P.road(0), [0, 0]], [P.stair(), [-1, 0], 'up'], [P.tower(s.side), [-1, 0]]],
+  bend: (P, s) => [[P.road(0), [0, 0]], [P.cell(['px', s.side === 'L' ? 'ny' : 'py'], [0, 0]), [-1, 0], 'bend'], [P.tower(s.side), [-1, 0]]],
   gate: P => [...flat(P), [P.frame('gate', 'nx'), [0, 0]]],
   look: (P, s) => [...flat(P), [P.frame('window', lookEdge(s)), [0, 0]]],
 };

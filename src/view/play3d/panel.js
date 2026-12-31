@@ -54,6 +54,7 @@ export function ui() {
     h += (i ? `<u class="${on ? 'on' : ''}"></u>` : '') + `<i class="${cls}" data-n="${i}"></i>`;
   }
   if ($('prog').innerHTML !== h) $('prog').innerHTML = h;
+  $('prog').classList.toggle('long', S.stage.spaces.length > 2);
 }
 // 右の枠が、一瞬大きくなる(映像が決まった、の合図)
 export function flash() {
