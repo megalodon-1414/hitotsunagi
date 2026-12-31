@@ -13,7 +13,8 @@ for (const n of names) {
   for (const o of over) ng(`重なり ${o}`);
   console.log(`   面 ${n}:${wins.map(w => w.join(' → ')).join(' / ')}(外れ ${fails.length} 通り)`);
 }
-for (const n of read('index.json').order) if (!names.includes(n)) problems.push(`index.json の順番にある ${n} の面が無い`);
+const { order, later = [] } = read('index.json');
+for (const n of [...order, ...later]) if (!names.includes(n)) problems.push(`index.json の順番にある ${n} の面が無い`);
 
 if (problems.length) {
   console.log('撮る場所を探す面に、合わない所があります。');

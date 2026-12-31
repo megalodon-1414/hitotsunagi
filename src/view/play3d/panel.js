@@ -38,7 +38,7 @@ export function ui() {
   set('undoT', turn ? 'BACK' : 'UNDO');
   $('ui').hidden = done;
   $('done').hidden = !done;
-  $('next').hidden = !done || !S.order[S.order.indexOf(S.name) + 1];
+  $('next').hidden = !done || !S.order.includes(S.name) || S.name === S.order.at(-1);
   $('bottom').classList.toggle('pick', S.focus);
   main.classList.toggle('calm', fx === 'ruin' || fx === 'grow'); // 箱庭を見せる間は、映像とボタンを薄くする
   $('hintTurn').toggleAttribute('hidden', !turn || S.touched);

@@ -1,7 +1,7 @@
 // 映像:箱庭と同じ立体を、映像のカメラから撮って、2つの枠に映す(白黒。0060)
 import { snow } from '../snow.js';
 import { PACE, RANGE, SNOWK, STUB } from './config.js';
-import { coreItems, extItems, roadItems } from './garden.js';
+import { coreItems, extItems, roadItems, ruinedWalls } from './garden.js';
 import { lookOf } from './parts.js';
 import { camNow, firstStop, heroes, spacePath, walkerX } from './people.js';
 import { ANG, D, along, bendPose, camOf, cellDirs, endEdge, endPoint, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadCam, roadWindow, toLocal, videoVP } from './space.js';
@@ -28,10 +28,11 @@ function roadScene(id) {
     e0 = [a[0], a[1], hi[0] / 2, hi[1] / 2],
     e1 = [b[0], b[1], ho[0] / STUB, ho[1] / STUB],
     more = (c, h, dir, edge, n) => Array.from({ length: n }, (_, i) => i + 1).flatMap(i => P.pose(P.road(i), [0, 0], { at: [c[0] + h[0] * i, c[1] + h[1] * i, 0], ang: ANG[dir] }, { edge })),
-    items = roadItems(r, 0);
+    items = [...roadItems({ ...r, wall: undefined }, 0), ...ruinedWalls({ ...r, z: 0 })]; // 映像では、壁の上の道も、ふつうの床に見える
   if (r === S.stage.start) items.push(...P.end(false, r.in, r.end, 0, endEdge(r.end, false)));
   else items.push(...more(r.cells[0], hi, r.in, e0, 2));
   if (goal) items.push(...P.end(true, r.out || r.in, r.end, 0, endEdge(r.end, true)));
+  else if (r.ruin) items.push(...more(r.cells.at(-1), ho, last, undefined, 3)); // 丸の中を、道が横切って見える
   else if (!wall) items.push(...more(r.cells.at(-1), ho, last, e1, STUB));
   const path = [
     [a[0] + hi[0] * 2, a[1] + hi[1] * 2, 0],

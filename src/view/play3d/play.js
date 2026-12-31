@@ -74,6 +74,7 @@ export async function clear() {
   for (const [i, l] of legs.entries()) {
     S.leg = i;
     S.see = l.n;
+    S.hero.tip = l.tip;
     fly('now', shotPose(S.shots[l.n]), 0.35);
     if (l === legs.at(-1)) S.hero.edge = endEdge(goal.end, true);
     ui();

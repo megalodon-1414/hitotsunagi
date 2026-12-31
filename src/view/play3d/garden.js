@@ -3,16 +3,18 @@ import { idleExtent, isBend, isStair, pierStub, stubs, targets } from '../../rul
 import { HOME, LEGS, PALE, PIER, REACH, SMALL, V, VEIL, toneCss } from './config.js';
 import { droneItems, heroes, walkers, windows } from './people.js';
 import { lookOf, SHAPES } from './parts.js';
-import { ANG, bendPose, endEdge, fadeEdge, lookAt, roadLinks, toWorld, viewOf } from './space.js';
+import { ANG, bendPose, endEdge, fadeEdge, lookAt, roadLinks, tipped, toWorld, viewOf, wallTip } from './space.js';
 import { S, Z, cur, box, g, glc, blit, clamp, copy, grain, idle, lerp, poseOf, spaceOf, wholeView, smallView } from './state.js';
 
 
 // ---- 部品を並べる ----
 // 盤面の道の床と窓。float なら、足が無く浮いている。opened なら、窓が門に替わって、先が開いている。bare なら、下の岩も無い(支柱の上)
 export const roadItems = (r, z, float, opened, bare) => [
-  ...roadLinks(r, opened).flatMap((l, i) => S.P.pose(S.P.cell(l, r.cells[i], float, bare), [0, 0], { at: [...r.cells[i], z], ang: 0 })),
+  ...roadLinks(r, opened).flatMap((l, i) => S.P.pose(S.P.cell(l, r.cells[i], float, bare), [0, 0], { at: [...r.cells[i], z], ang: 0, tip: wallTip(r) })),
   ...(r.window && !opened ? S.P.pose(S.P.frame('window', r.window.edge), [0, 0], { at: [...r.window.cell, z], ang: 0 }) : []),
 ];
+// 道の両側の、崩れた壁(0066)。繋がると落ちて、広場に置き換わる
+export const ruinedWalls = (r, dz = 0) => (r.ruin ? S.P.pose([...S.P.ruin(true), ...S.P.ruin(false)], [0, 0], { at: [...r.ruin, r.z + dz], ang: 0 }) : []);
 // 盤面に最初からある物:スタート、途中の道、ゴール
 export function boardItems() {
   const { P, stage } = S,
@@ -27,7 +29,7 @@ export function boardItems() {
     ...roadItems(start, start.z, false, opened),
     ...targets(stage).flatMap(t => roadItems(t, t.z, t.z > 0, opened)), // 高い道は浮かせる。下を、低い道が通れる
     ...P.end(false, start.in, start.end, start.z, endEdge(start.end, false)),
-    ...P.end(true, goal.out || goal.in, goal.end, goal.z, endEdge(goal.end, true)),
+    ...P.end(true, goal.out || goal.in, goal.end, goal.z, endEdge(goal.end, true)).map(it => ({ ...it, tip: wallTip(goal) })),
   ];
 }
 // 橋を支えた支柱と、その上の1マスの道。平らに来た橋(up でない)には、来た側へも曲がった支えが付く。lift は、伸びた割合
@@ -50,9 +52,9 @@ function risingPier() {
 // 主人公の道の先と、受け皿の手前の、崩れた端。繋がると落ちて、本物の道に置き換わる
 function brokenEnds() {
   const done = new Set(S.placed.flatMap((m, i) => [...(m.r.by === 'gaze' ? [] : [(i ? S.placed[i - 1].r.join.id : 'start') + 'out']), m.r.join.id + 'in'])); // 視線では、元の道の先はそのまま残る
-  return [...stubs(S.stage), ...S.placed.map(m => m.r.join).filter(j => j.pier).map(pierStub)].flatMap(({ of, side, dir, at }) => {
+  return [...stubs(S.stage), ...S.placed.map(m => m.r.join).filter(j => j.pier).map(pierStub)].flatMap(({ of, side, dir, at, ...on }) => {
     const down = S.shed[of + side];
-    return done.has(of + side) || down === null ? [] : S.P.pose(S.P.broken(side === 'in'), [0, 0], { at: [at[0], at[1], at[2] + (down || 0)], ang: ANG[dir] });
+    return done.has(of + side) || down === null ? [] : S.P.pose(S.P.broken(side === 'in'), [0, 0], { at: [at[0], at[1], at[2] + (down || 0)], ang: ANG[dir], tip: wallTip(on) });
   });
 }
 // 盤面を作り直す(空間を置いた後、崩れた後、巻き戻した後)
@@ -69,7 +71,7 @@ export function extItems(s, q, { back, up, pale = 0 }) {
         edge = !pale && i < n - 0.5 ? undefined : i <= 1 ? fadeEdge([side, 0.5], side, 1 / Math.max(0.01, pale), 0, q) : i > n - 1 ? fadeEdge([from, 0.5], side, 1, pale, q) : fadeEdge([side, 0.5], side, 300, pale, q);
       list.push(...S.P.pose(items, l, q, { edge }));
     };
-  for (let i = 1; i < back + 0.99; i++) put(S.P.road(i), [i, 0], 1, i, back);
+  for (let i = 1; i < back + 0.99; i++) put(s.set === 'plaza' && i === 1 ? S.P.beside(i, -1) : S.P.road(i), [i, 0], 1, i, back);
   if (isBend(s)) {
     const b = bendPose(s, q), // 角のマスが原点。その先 i マス目は -i
       n = up - 1;
@@ -112,7 +114,8 @@ const chunkItems = ({ s, chunks }) => {
 };
 
 function wholeItems(except) {
-  const solid = legs([...S.board, ...brokenEnds()], LEGS.hero),
+  const walls = S.shed.walls === null || S.placed.some(m => m.r.wall != null) ? [] : ruinedWalls(S.stage.start, S.shed.walls),
+    solid = legs([...S.board, ...brokenEnds(), ...walls], LEGS.hero),
     people = [];
   for (const p of S.placed) solid.push(...legs(placedItems(p), LEGS.hero));
   for (const s of idle()) {
@@ -214,7 +217,7 @@ const centerOf = it => [it.off[0] + 0.5 * it.rot[0] - 0.5 * it.rot[1], it.off[1]
 function patch(m, solid, people, look, bg) {
   const sc = S.view.sc,
     { dpr } = Z,
-    [cx, cy] = cur.view.pr([m.off[0], m.off[1], m.off[2] + 0.35]),
+    [cx, cy] = cur.view.pr(tipped(m.tip, [m.off[0], m.off[1], m.off[2] + 0.35])),
     px = v => Math.round(v * dpr) & ~1,
     x0 = Math.max(0, px(cx - sc * 0.6)),
     y0 = Math.max(0, px(cy - sc * 0.75)),
@@ -230,7 +233,7 @@ function patch(m, solid, people, look, bg) {
     vp[i] = vp[i] * sx + vp[i + 3] * tx;
     vp[i + 1] = vp[i + 1] * sy + vp[i + 3] * ty;
   }
-  const near = solid.filter(it => !it.rot || !it.off || it.edge || Math.abs(cur.view.pr(centerOf(it))[0] - cx) < sc * 2.2);
+  const near = solid.filter(it => !it.rot || !it.off || it.edge || it.tip || Math.abs(cur.view.pr(centerOf(it))[0] - cx) < sc * 2.2);
   S.R.draw([...near, ...people], { vp, viewport: [x0, box.height - y0 - rh, rw, rh], look, clear: [0, 0, 0, 0] });
   g.drawImage(bg, x0, y0, rw, rh, x0, y0, rw, rh);
   g.drawImage(glc, x0, glc.height - box.height + y0, rw, rh, x0, y0, rw, rh);

@@ -31,6 +31,7 @@ export const S = {
   short: false, // 演出を短くする
   // 面
   order: [], // 教える順(data/find/index.json)
+  later: [], // 順番の後ろの番号で開けるが、NEXT では進まない面
   name: '',
   stage: null,
   board: [], // 盤面に最初からある物
@@ -164,7 +165,7 @@ export function groundAt(x, y, z, v = cur.view) {
 export function rectOf(s, q, v) {
   const t = s.side === 'L' ? 1 : -1,
     b = t > 0 ? 2 : -1,
-    tall = s.set === 'plain' ? 0.75 : 1.2, // 人の背か、枠の高さ
+    tall = ['plain', 'plaza'].includes(s.set) ? 0.75 : 1.2, // 人の背か、枠の高さ
     corners = hasTower(s)
       ? [[1, 0, 0], [1, 1, 0], [-1, 0, 1], [-1, 1, 1], [-1, b, 1.6], [0, b, 1.6], [0, b, 0]]
       : [[1, 0, 0], [1, 1, 0], [-1, 0, 0], [-1, 1, 0], [0.5, 0, tall], [0.5, 1, tall], [0, 0, tall], [0, 1, tall]],

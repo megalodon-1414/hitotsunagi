@@ -10,6 +10,7 @@
 //          veg { color [r,g,b], amount 量, size 四角の大きさ, alpha 濃さ }(面に貼り付く苔。動かない), bush { alpha 濃さ, time 時刻, amp 揺れ幅 }(面から浮く茂み), grid { stage [x0,x1,y0,y1], hex 六角形の箱庭の大きさ(0 は四角), mode 1 線・2 十字・3 点・4 ひし形, len 印の大きさ, color, w 線の幅 }(格子の面), bg 地の色, leg [溶け始める深さ, 長さ, 強さ](高さ0より下を地の色に溶かす), cell { mode 1 線・2 角の印・3 市松・4 内側の枠・5 中心の点, strength, color }(歩く面のマスの見せ方), lamp ランプの明るさ(0〜1),
 //          stain { color [r,g,b], low 水際の濃さ, lowH 高さ, top 床の下から垂れる汚しの濃さ, topH 長さ, step かくかくの大きさ, topZ 床の下の高さ } }
 //          veil 溶ける所を、最後に地の絵の色へ混ぜる(箱庭の外を白くする強さ。書かなければ、前のとおり地の色へ溶かす), hexO 箱庭の真ん中のずれ, cam 撮る範囲の行列(中だけ色を残す。camK はその強さ。部品の lit:true は、いつも色を残す)。veil があるとき、部品ごとの leg が効く
+//   list の部品の tip { m, t } は、置いた後に、壁の面へ起こす行列(列の順の9つ)とずらし。重力の向きが変わる面で使う
 //   R.setSun()                                // paint.js の SUN を書き換えた後に呼ぶ
 // 模様は「場所の座標」から決める(面の向きごとに別の方向から当てる)。式は paint.js の 2D の貼り方と同じなので、2D で描いた足と模様が繋がる。
 import { K } from '../camera-space/base.js';
@@ -18,13 +19,13 @@ import { SUN } from './paint.js';
 
 const VS = `#version 300 es
 in vec3 aPos; in vec3 aNor; in vec3 aCol; in vec3 aMat;
-uniform mat4 uVP, uLight; uniform vec3 uOff, uTexO; uniform vec2 uRot; uniform float uBushTime, uBushAmp;
+uniform mat4 uVP, uLight; uniform vec3 uOff, uTexO; uniform vec2 uRot; uniform mat3 uTip; uniform vec3 uTipO; uniform float uBushTime, uBushAmp;
 out vec3 vW, vT, vN, vC, vM, vP; out vec4 vL;
 float hs(vec2 p) { p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z);
   if (aMat.z > 3.5 && aMat.z < 4.5) { float t = floor(uBushTime*(1.5+aMat.y*2.)+aMat.y*7.); p += (vec3(hs(vec2(aMat.y*91., t)), hs(vec2(t, aMat.y*57.)), hs(vec2(aMat.y*33.+t, 4.)))-.5)*uBushAmp; }   // 茂みの四角:1枚ずつ、ときどき少し動く(ざわざわ)
   vN = vec3(aNor.x*uRot.x-aNor.y*uRot.y, aNor.x*uRot.y+aNor.y*uRot.x, aNor.z);
-  vP = p; vW = p+uOff; vT = p+uTexO; vC = aCol; vM = aMat; vL = uLight*vec4(vW, 1.); gl_Position = uVP*vec4(vW, 1.); }`;
+  vP = p; vW = p+uOff; vT = p+uTexO; vC = aCol; vM = aMat; vec3 W = uTip*vW+uTipO; vL = uLight*vec4(W, 1.); if (uTip[1][1] < .5) vL.z = -.98*vL.w; gl_Position = uVP*vec4(W, 1.); }   // 起こした部品(tip)は、床のままの場所と光で色を決め、最後に起こす。影は受けない`;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 vW, vT, vN, vC, vM, vP; in vec4 vL; out vec4 o;
@@ -84,8 +85,8 @@ void shade() { float fade = 0., lf = uLeg.z*clamp((-vW.z-uLeg.x)/max(uLeg.y, .00
 uniform vec3 uTone;   // 色の調子(彩度、明るさ、コントラスト)。画面全体のフィルターの代わりに、ここで計算する
 void main() { shade(); vec3 c = mix(vec3(dot(o.rgb, vec3(.213, .715, .072))), o.rgb, uTone.x)*uTone.y; o.rgb = clamp((c-.5)*uTone.z+.5, 0., 1.); o.rgb = mix(o.rgb, vec3(.88, .25, .18), .32*gRim); if (gCut < 1.) { vec3 k = mix(vec3(dot(uBg, vec3(.213, .715, .072))), uBg, uTone.x)*uTone.y; k = clamp((k-.5)*uTone.z+.5, 0., 1.); vec2 f = vW.xy-vW.z+uHexO; if (max(max(abs(f.x), abs(f.y)), abs(f.x-f.y)) > 5.) k = mix(k, vec3(1.), uVeil); o.rgb = mix(k, o.rgb, gCut); } }`;   // lf:歩く面(高さ0)より下は、下へ行くほど地の色に溶ける(透けさせない)
 const DVS = `#version 300 es
-in vec3 aPos; uniform mat4 uLight; uniform vec3 uOff; uniform vec2 uRot;
-void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z); gl_Position = uLight*vec4(p+uOff, 1.); }`;
+in vec3 aPos; uniform mat4 uLight; uniform vec3 uOff; uniform vec2 uRot; uniform mat3 uTip; uniform vec3 uTipO;
+void main() { vec3 p = vec3(aPos.x*uRot.x-aPos.y*uRot.y, aPos.x*uRot.y+aPos.y*uRot.x, aPos.z); gl_Position = uLight*vec4(uTip*(p+uOff)+uTipO, 1.); }`;
 const DFS = `#version 300 es
 precision highp float; void main() {}`;
 
@@ -99,6 +100,7 @@ export function perspVP(eye, target, fov, aspect, near = .1, far = 60, flip = fa
   const V = [r[0], u[0], -f[0], 0,  r[1], u[1], -f[1], 0,  r[2], u[2], -f[2], 0,  -d(r, eye), -d(u, eye), d(f, eye), 1], Pm = [t/aspect, 0, 0, 0,  0, t, 0, 0,  0, 0, A, -1,  0, 0, B, 0], o = new Float32Array(16);
   for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let v = 0; for (let k = 0; k < 4; k++) v += Pm[k*4+rr]*V[c*4+k]; o[c*4+rr] = v; } return o; }
 
+const FLAT = [1,0,0, 0,1,0, 0,0,1];
 export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', { antialias:true, alpha:true, premultipliedAlpha:true }); if (!gl) return null;
   const prog = (vs, fs) => { const p = gl.createProgram(); for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
     for (const [i, n] of ['aPos','aNor','aCol','aMat'].entries()) gl.bindAttribLocation(p, i, n); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
@@ -115,7 +117,7 @@ export function createRenderer(canvas) { const gl = canvas.getContext('webgl2', 
   const aim = () => { const d = [SUN[0], SUN[1], -1], dl = Math.hypot(...d); dir = d.map(v => v/dl); sun = dir.map(v => -v); const al = Math.hypot(dir[1], dir[0]); a = [dir[1]/al, -dir[0]/al, 0]; b = [a[1]*dir[2]-a[2]*dir[1], a[2]*dir[0]-a[0]*dir[2], a[0]*dir[1]-a[1]*dir[0]]; };   // 光の向き(paint.js の SUN から)
   const setLight = (c, R) => { LC = c; LR = R; aim(); const row = (v, k) => [v[0]/k, v[1]/k, v[2]/k, -(v[0]*c[0]+v[1]*c[1]+v[2]*c[2])/k], rx = row(a, R), ry = row(b, R), rz = row(dir, R*2); light = new Float32Array([rx[0], ry[0], rz[0], 0, rx[1], ry[1], rz[1], 0, rx[2], ry[2], rz[2], 0, rx[3], ry[3], rz[3], 1]); };
   setLight(LC, LR);
-  const each = (list, P, f) => { for (const it of list) { if (!it.mesh || !it.mesh.n) continue; gl.bindVertexArray(it.mesh.vao); gl.uniform3fv(P.u.uOff, it.off || [0,0,0]); gl.uniform2fv(P.u.uRot, it.rot || [1,0]); if (f) f(it); gl.drawArrays(gl.TRIANGLES, 0, it.mesh.n); } gl.bindVertexArray(null); };
+  const each = (list, P, f) => { for (const it of list) { if (!it.mesh || !it.mesh.n) continue; gl.bindVertexArray(it.mesh.vao); gl.uniform3fv(P.u.uOff, it.off || [0,0,0]); gl.uniform2fv(P.u.uRot, it.rot || [1,0]); gl.uniformMatrix3fv(P.u.uTip, false, it.tip ? it.tip.m : FLAT); gl.uniform3fv(P.u.uTipO, it.tip ? it.tip.t : [0,0,0]); if (f) f(it); gl.drawArrays(gl.TRIANGLES, 0, it.mesh.n); } gl.bindVertexArray(null); };
   return { gl,
     texture(name, src) { if (!src) { delete tex[name]; return; } const t = tex[name] || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); tex[name] = t; },

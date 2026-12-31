@@ -2,7 +2,7 @@
 import { isBend, isStair } from '../../rules/find.js';
 import { stopsOf } from '../../data/find/sets.js';
 import { DRONE, HERO_PACE, HOLD, HOME, FAR, PACE, RANGE, T, rgb } from './config.js';
-import { D, along, angleOf, bendPose, camAt, camOf, endEdge, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadCam, roadWindow, toWorld } from './space.js';
+import { D, along, angleOf, bendPose, camAt, camOf, endEdge, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadCam, roadWindow, tipped, toWorld, wallTip } from './space.js';
 import { S, clamp, tween, mix, line, wrap, roadOf, spaceOf, poseOf } from './state.js';
 
 // ---- カメラ空間の人 ----
@@ -72,8 +72,8 @@ function lapHero() {
   const { d, to } = S.lap,
     { at, i } = onLegs(d),
     { road } = S.shots[S.legs[i].n],
-    stand = d >= to && road && !holdOf(roadOf(road)); // 窓の前では、立ち止まる。ほかでは、歩く途中の姿勢のまま止まる
-  return { ...at, dist: d, walking: !stand, edge: endEdge(S.stage.start.end, false) };
+    stand = d >= to && road && !holdOf(roadOf(road)) && !roadOf(road).ruin; // 窓の前では、立ち止まる。ほかでは、歩く途中の姿勢のまま止まる
+  return { ...at, tip: S.legs[i].tip, dist: d, walking: !stand, edge: endEdge(S.stage.start.end, false) };
 }
 // 箱庭にいる主人公。いつも1人だけ
 export const heroes = () => (S.lap ? [lapHero()] : S.hero && !S.hero.gone ? [S.hero] : []);
@@ -119,16 +119,16 @@ export function facing(p, to) {
 }
 // 映像の見ている所(箱庭での場所)。道なら、最後のマス
 export function lookPoint(shot) {
-  if (!shot.road) return toWorld([0, 0.5, 0.3], shot.m);
+  if (!shot.road) return tipped(shot.m.tip, toWorld([0, 0.5, 0.3], shot.m));
   const r = roadOf(shot.road),
     [x, y] = r.cells.at(-1);
-  return [x + 0.5, y + 0.5, r.z + 0.3];
+  return tipped(wallTip(r), [x + 0.5, y + 0.5, r.z + 0.3]);
 }
 // 映像を撮る所。画面に収まるよう、本当のカメラより近くに描く。面のデータの cam.drone があれば、そこ
 export function shotPose(shot) {
   const r = shot.road && roadOf(shot.road),
     c = r ? roadCam(r) : camOf(spaceOf(shot.space), shot.stop),
-    [eye, target] = [c.eye, c.target].map(p => (r ? [p[0], p[1], p[2] + r.z] : toWorld(p, shot.m))),
+    [eye, target] = [c.eye, c.target].map(p => (r ? tipped(wallTip(r), [p[0], p[1], p[2] + r.z]) : tipped(shot.m.tip, toWorld(p, shot.m)))),
     p = mix(target, eye, r ? 0.6 : 0.4);
   if (c.drone) return facing([c.drone[0], c.drone[1], c.drone[2] + r.z], lookPoint(shot));
   if (r && !r.window) [p[0], p[2]] = [p[0] + 0.9, p[2] + 0.4]; // 歩く人にかぶらないよう、画面の右下へ寄せる

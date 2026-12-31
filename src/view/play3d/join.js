@@ -7,7 +7,7 @@ import { flash, ui } from './panel.js';
 import { SHAPES, bridgeOf } from './parts.js';
 import { act, flyTo, holdOf, restPose, sendTo, shotPose, takeHero, walkHero } from './people.js';
 import { clear } from './play.js';
-import { ANG, D, bendPose, pathPoints, routePoints, toLocal, toWorld } from './space.js';
+import { ANG, D, bendPose, pathPoints, routePoints, tipOf, tipped, toLocal, toWorld, wallTip } from './space.js';
 import { S, Z, clamp, cvL, cvR, lerp, line, out, roadOf, spaceOf, tween } from './state.js';
 import { enter, leave, nearest } from './turn.js';
 import { clipSec } from './video.js';
@@ -102,6 +102,7 @@ export async function join() {
       r,
       at: r.mirror ? [r.entry[0] + hx, r.entry[1] + hy, r.entry[2] + (r.up ? -1 : 0)] : [...r.entry],
       ang: ANG[r.dir] + (r.mirror ? 180 : 0),
+      tip: wallTip(r),
       parts: SHAPES[s.set](bridgeOf(S.P), s)
         .filter(([, , tag]) => !(tag === 'entry' && r.by === 'match') && !(tag === 'up' && !r.up) && !(tag === 'bend' && !r.bend && !r.mirror)) // 窓のマスでは、盤面の床を使う。映像で隠れていた階段は、生えない
         .map(([items, l]) => ({ items, l, dz: null })),
@@ -182,6 +183,7 @@ async function handoff() {
 function routeFrom(r, rest) {
   const pts = routePoints(r);
   if (r.by === 'gaze') return [S.hero.p, ...pts.slice(1)];
+  if (r.wall != null) return [[pts[0][0], r.entry[1] + 0.5, r.entry[2]], ...pts.slice(1)]; // 広場の真ん中から。壁の面の中の座標
   if (r.by === 'match') return [...rest, ...pts.slice(1)];
   return [...rest, ...pts];
 }
@@ -214,10 +216,12 @@ async function grow(m, r, v) {
       o.dz = q > 0 ? -2.4 * (1 - out(q)) : null;
     }
     if (r.by !== 'gaze') drop(S.st.place + 'out', t);
+    if (r.wall != null) drop('walls', t);
     if (r.join) drop(r.join.id + 'in', t - Math.max(0, last - 1) * 0.16);
     S.lift = out(clamp((t - last * 0.16 - 0.1) / 0.6)); // 橋が届いたら、支柱が伸びる
   }, line);
   if (r.by !== 'gaze') S.shed[S.st.place + 'out'] = null;
+  if (r.wall != null) S.shed.walls = null;
   if (r.join) S.shed[r.join.id + 'in'] = null;
   if (r.by === 'gaze') S.extra = { who: 'other', p: toWorld([0.5, 0.5, 0], m), dir: HEAD[r.dir], dist: 0, walking: false };
 }
@@ -236,7 +240,7 @@ async function arrive(m, r, stop, rest) {
   S.moving = S.hidden = S.retry = S.fx = null;
   S.shed = {};
   S.st = r.next;
-  S.legs = [...S.legs, { n, pts: from }, { n: n + 1, pts: on }];
+  S.legs = [...S.legs, { n, pts: m.tip ? pts : from, tip: m.tip }, { n: n + 1, pts: on, tip: m.tip }];
   S.shots = [...S.shots, { space: id, stop, m }];
   refresh();
   measure();
@@ -247,6 +251,7 @@ async function arrive(m, r, stop, rest) {
   flash();
   ui();
   flyTo(shotPose(road), 0.9);
+  if (m.tip) await stand(m, r, pts[0]);
   await walkHero(pts, T.walk);
   S.shots = [...S.shots, road];
   S.see = n + 1;
@@ -262,6 +267,21 @@ async function arrive(m, r, stop, rest) {
   ui();
 }
 
+// 重力の向きが変わる:主人公が、足もとから、壁の側へ起き上がる(0066)。to は、壁の面の中の、立つ所
+async function stand(m, r, to) {
+  const h = S.hero,
+    from = h.p,
+    end = tipped(m.tip, to);
+  Object.assign(h, { p: to, dir: HEAD[r.dir], stair: undefined, walking: false });
+  navigator.vibrate?.(20);
+  await tween(T.stand, k => {
+    const tip = tipOf(0, 90 * k),
+      at = tipped(tip, to),
+      hop = Math.sin(k * Math.PI) * 0.17;
+    h.tip = { m: tip.m, t: from.map((v, i) => lerp(v, end[i], k) - at[i] + (i ? hop : 0)) };
+  });
+  h.tip = m.tip;
+}
 // 映像の左右が逆:主人公と、映像の人が、向かい合って歩いてきてぶつかる
 async function meet(m, rest) {
   const { r } = m,
