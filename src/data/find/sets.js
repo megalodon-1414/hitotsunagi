@@ -40,6 +40,15 @@ export const SETS = {
       mirror: { flip: true, up: false, cam: { eye: [-1.35, 1.12, 0.78], target: [0.05, 0.5, 0.745], fov: 33 } }, // 反対の斜めから。傾きが逆
     },
   },
+  // 橋の途中の、円形の広場。真上から撮ると丸、斜めからだとつぶれる。真ん中は、入口のマスの真ん中
+  //   画角と離れは、崩れた壁を真横から撮るカメラと揃える(src/view/play3d/circle.js の EYE)。丸の大きさが、2つの映像で同じになる
+  plaza: {
+    ahead: 'road',
+    stops: {
+      slant: { flip: false, up: false, cam: { eye: [3.2, -2.6, 2.3], target: [0.45, 0.5, 0.05], fov: 30 } },
+      top: { flip: false, up: false, match: 'circle', cam: { eye: [0.5, 0.95, 9.035], target: [0.5, 0.5, 0], fov: 19.6 } },
+    },
+  },
   // 歩きながら、窓の外を見る。窓は入口のマスの横の辺(side 'L' は -y、'R' は +y)
   look: {
     ahead: 'road',

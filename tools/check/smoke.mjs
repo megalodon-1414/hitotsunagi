@@ -18,7 +18,7 @@ const PAGES = [
   { name: 'link', file: 'prototypes/link/index.html', play: 'none', seconds: 3 },
   { name: 'sketch', file: 'prototypes/sketch/index.html', play: 'sketch', seconds: 2 },
   { name: 'play', file: 'play/index.html', play: 'play', seconds: 2 },
-  ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ name: 'find-' + n, file: `play3d/index.html?stage=${n}`, play: 'find', seconds: 1 })),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ name: 'find-' + n, file: `play3d/index.html?stage=${n}`, play: 'find', seconds: 1 })),
   { name: 'frozen', file: 'frozen/2026-12-28/play3d/index.html', play: 'play3d', seconds: 2 },
   { name: 'frozen-2', file: 'frozen/2026-12-28/play3d/index.html?stage=2', play: 'stairs3d', seconds: 1 },
   { name: 'frozen-4', file: 'frozen/2026-12-28/play3d/index.html?stage=4', play: 'match3d', seconds: 1 },
@@ -34,7 +34,7 @@ const PAGES = [
 // GitHub の機械で1ページにかかった秒数(2026-12-30 の記録)。組分けの重さにだけ使う。ずれていても、確かめる中身は変わらない
 const SECONDS = {
   top: 4, 'box-size': 4, routes: 5, camera: 5, link: 5, sketch: 9, play: 25,
-  'find-1': 119, 'find-2': 122, 'find-3': 81, 'find-4': 235, 'find-5': 160, 'find-6': 161, 'find-7': 200, 'find-8': 300,
+  'find-1': 119, 'find-2': 122, 'find-3': 81, 'find-4': 235, 'find-5': 160, 'find-6': 161, 'find-7': 200, 'find-8': 300, 'find-9': 110,
   frozen: 103, 'frozen-2': 356, 'frozen-4': 128,
   snow: 4, 'connect-fx': 26, 'bridge-look': 12, 'bridge-3d': 155, hero: 15, 'angle-play': 226, 'bridge-set': 5,
 };
@@ -82,6 +82,7 @@ const PLAYERS = {
       match: [['A', 'fore', 'ok'], ['B', 'slant', 'off'], ['B', 'same', 'done']],
       pier: [['A', 'hide', 'fail'], ['A', 'show', 'ok'], ['B', 'rev', 'fail'], ['B', 'fore', 'done']],
       usual: [['A', 'hide', 'ok'], 'undo', ['A', 'show', 'ok'], ['B', 'show', 'ok'], ['C', 'show', 'fail'], ['C', 'hide', 'done']],
+      gravity: [['A', 'slant', 'off'], ['A', 'top', 'done']],
       gaze: [['A', 'back', 'fail'], ['A', 'face', 'done']],
     };
     const name = await page.evaluate(() => window.__play.S.name), state = () => page.evaluate(() => window.__play.state()), until = f => page.waitForFunction(f, null, { timeout: 90000 });

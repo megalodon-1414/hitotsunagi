@@ -7,6 +7,7 @@ import { heroParts, heroPose, heroBake, heroWalkFrames, walkFrame, walkPhase, cl
 import { clamp } from './state.js';
 import { V, LG, HH, DRONE, OTHER, FRAME, S2, RT, RH, X0, CUT, TONE, PIER, rgb, mixHex } from './config.js';
 import { lookEdge, toWorld, turnOf } from './space.js';
+import { R1, plaza, ruinWall } from './circle.js';
 
 const TOWER = 1.6, // 塔の高さ(床から)。低いと階段がはみ出す
   WCOL = ['#c9cfe6', '#aeb6d3', '#8d95b5'], // 塔の色
@@ -183,8 +184,29 @@ export function createParts(R) {
   const CHUNKS = [['deck', 0.3, 0.2, 0.12], ['deck', 0.18, 0.18, 0.12], ['pier', 0.2, 0.2, 0.2], ['pier', 0.12, 0.12, 0.12], ['pier', 0.28, 0.2, 0.24], ['rail', 0.4, RT, RH]],
     chunkItems = ([part, x, y, z]) => [cube(part, 0.5 - x / 2, 0.5 + x / 2, 0.5 - y / 2, 0.5 + y / 2, -z, 0)];
 
+  const spanItems = i => [...roadItems([[i, 0]], { axis: 'x' }).filter(isTop), cube('pier', i, i + 1, 0.06, 0.94, -0.34, -0.16), cube('pier', i, i + 1, 0.2, 0.8, -0.46, -0.34)];
   const towerBox = (side, z0, more) => cube('pier', 0.04, 0.96, side === 'L' ? 1.04 : -0.96, side === 'L' ? 1.96 : -0.04, z0, TOWER, more);
+  const once = (key, make) => cache.get(key) || cache.set(key, make()).get(key),
+    noRail = it => !['rail', 'post'].includes(it.part);
   const P = {
+    // 丸くくり抜かれた壁の、残り。near は道の手前側、でなければ奥側
+    ruin: near => {
+      const { stones, bricks } = once('ruinItems' + near, () => ruinWall(near));
+      return [{ mesh: once('ruinStones' + near, () => R.mesh(stones)) }, ...solid('ruin' + near, () => bricks)];
+    },
+    // 円形の広場。legs が無ければ、足が無い(伸びた橋)
+    plaza: (legs = true) => [{ mesh: once('plaza', () => R.mesh(plaza())) }, ...(legs ? solid('plazaLeg', () => roadItems([[0, 0]], { axis: 'x' }).filter(noRail)) : [])],
+    // 広場の隣の道1マス。丸にかかる手すりを切る。side は、広場のある側(1 なら +x)
+    beside: (n, side, legs = true) =>
+      solid('beside' + (n & 1) + side + legs, () => {
+        const i = n & 1,
+          cut = R1 - 0.6; // 手すりが、丸の縁に触れる所
+        return (legs ? roadItems([[i, 0]], { axis: 'x' }) : spanItems(i)).flatMap(it => {
+          if (noRail(it) || !it.b) return [it];
+          const b = { ...it.b, ...(side > 0 ? { x1: Math.min(it.b.x1, i + 1 - cut) } : { x0: Math.max(it.b.x0, i + cut) }) };
+          return b.x1 - b.x0 > 0.01 ? [{ ...it, b }] : [];
+        });
+      }, [n & 1, 0]),
     broken: up => solid('broken' + up, () => brokenItems(up)),
     // 使う前の支柱。上が崩れている
     pier: () => solid('pier', pierItems),
@@ -201,7 +223,7 @@ export function createParts(R) {
     // 伸びた橋の1マス。足は無く、桁だけ。支えるのは、受け皿か支柱(0065)
     span(n) {
       const i = n & 1;
-      return solid('span' + i, () => [...roadItems([[i, 0]], { axis: 'x' }).filter(isTop), cube('pier', i, i + 1, 0.06, 0.94, -0.34, -0.16), cube('pier', i, i + 1, 0.2, 0.8, -0.46, -0.34)], [i, 0]);
+      return solid('span' + i, () => spanItems(i), [i, 0]);
     },
     tower: side => solid('tower' + side, () => [towerBox(side, -LG, { seed: 9, col: WCOL })]),
     // 盤面の道の1マス。links は繋がる辺。float は、足が無く、浮いている(下を道が通れる)
@@ -238,7 +260,7 @@ export function createParts(R) {
   function pose(items, l, q, more) {
     const rot = turnOf(q.ang),
       off = toWorld([l[0], l[1], l[2] || 0], q);
-    return items.map(it => ({ ...it, rot, off, texO: NONE, ...more }));
+    return items.map(it => ({ ...it, rot, off, texO: NONE, tip: q.tip, ...more }));
   }
 
   // ---- 人物 ----
@@ -247,9 +269,9 @@ export function createParts(R) {
     body = Object.fromEntries(Object.entries(colors).map(([k, o]) => [k, heroParts(o)])),
     stand = Object.fromEntries(Object.entries(body).map(([k, b]) => [k, R.mesh(heroBake(b, heroPose({ amp: 0, t: 1 }), HH))])),
     climber = {}; // 階段の上と、横を向いているときの姿勢は、毎コマ作る。slot ごとに1つ
-  // p 場所、dir 向き、dist 歩いた距離(null は立ち止まり)、stair 階段の上なら { u, len }、look 顔を横へ向ける角度。slot は、毎コマ姿勢を作る人物どうしを分ける名前
-  function person(who, { p, dir, stair, look = 0 }, dist, edge, slot = who) {
-    const put = (mesh, z = 0) => ({ mesh, off: [p[0], p[1], p[2] + z], rot: dir, texO: NONE, edge });
+  // p 場所、dir 向き、dist 歩いた距離(null は立ち止まり)、stair 階段の上なら { u, len }、look 顔を横へ向ける角度、tip 立っている面の起こし方。slot は、毎コマ姿勢を作る人物どうしを分ける名前
+  function person(who, { p, dir, stair, look = 0, tip }, dist, edge, slot = who) {
+    const put = (mesh, z = 0) => ({ mesh, off: [p[0], p[1], p[2] + z], rot: dir, texO: NONE, edge, tip });
     if (Math.abs(look) > 0.02 && !stair) {
       const ps = heroPose(dist == null ? { amp: 0, t: 1, look } : { phase: walkPhase(dist, HH), t: 1, look });
       climber[slot] = R.mesh(heroBake(body[who], ps, HH), climber[slot]);
@@ -269,7 +291,7 @@ export function createParts(R) {
 }
 
 // 伸びて生える橋の部品。待っている空間と違って、足が無い
-export const bridgeOf = P => ({ ...P, road: P.span, cell: (links, at) => P.cell(links, at, true) });
+export const bridgeOf = P => ({ ...P, road: P.span, plaza: () => P.plaza(false), beside: (n, side) => P.beside(n, side, false), cell: (links, at) => P.cell(links, at, true) });
 // 撮る場所の型ごとの、立体の並び。[部品, 空間の中のマス, 目印]
 //   目印 up は、続きが階段のときだけ、bend は、曲がる道のときだけ残る物。entry は入口の床(窓に門を重ねるときは、盤面の床を使う)
 const flat = P => [[P.road(0), [0, 0], 'entry'], [P.road(1), [-1, 0]]];
@@ -278,5 +300,6 @@ export const SHAPES = {
   tower: (P, s) => [[P.road(0), [0, 0]], [P.stair(), [-1, 0], 'up'], [P.tower(s.side), [-1, 0]]],
   bend: (P, s) => [[P.road(0), [0, 0]], [P.cell(['px', s.side === 'L' ? 'ny' : 'py'], [0, 0]), [-1, 0], 'bend'], [P.tower(s.side), [-1, 0]]],
   gate: P => [...flat(P), [P.frame('gate', 'nx'), [0, 0]]],
+  plaza: P => [[P.plaza(), [0, 0]], [P.beside(1, 1), [-1, 0]]],
   look: (P, s) => [...flat(P), [P.frame('window', lookEdge(s)), [0, 0]]],
 };

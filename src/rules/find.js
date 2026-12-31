@@ -41,25 +41,28 @@ export const stairFlat = c => {
   const [a, b] = flatOf(c);
   return [[a, b], [a - 1, b - 1]];
 };
-const cellsOf = c => (c.up ? stairFlat(c.at) : [flatOf(c.at)]);
+// 壁の面の上のマス(0066)。壁は y = wall に立ち、壁の中のマス (x, j) は、高さ -j-1 から -j にある。見た目では、2つのマスに半分ずつかかる
+//   壁の中でも、マスは整数のまま。床と同じ計算で道を伸ばせる
+const wallFlat = ([x, j], wall) => [[x + j, wall + j], [x + j + 1, wall + j]];
+const flatsOf = ({ at, up, wall }) => (wall != null ? wallFlat(at, wall) : up ? stairFlat(at) : [flatOf(at)]);
 
 // 盤面に最初からある道:スタート、途中の道(fixed)、ゴール。どれも、最初のマスの入口が受け皿
-const pathOf = p => p.cells.map(([x, y]) => [x, y, p.z]);
+const roadKeys = p => p.cells.flatMap(([x, y]) => flatsOf({ at: [x, y, p.z], wall: p.wall })).map(c => key(...c));
 export const targets = stage => [
   ...stage.fixed.map(f => ({ ...f, to: 'fixed' })),
   { ...stage.goal, id: 'goal', to: 'goal' },
 ];
 const fixedKeys = stage =>
   new Set([
-    ...pathOf(stage.start).map(flatKey),
+    ...roadKeys(stage.start),
     key(...stage.start.end),
-    ...targets(stage).flatMap(t => pathOf(t).map(flatKey)),
-    flatKey([...stage.goal.end, stage.goal.z]),
+    ...targets(stage).flatMap(roadKeys),
+    ...roadKeys({ ...stage.goal, cells: [stage.goal.end] }),
   ]);
-// 盤面の道の端から、1マスだけ延びて消える道。受け皿の手前と、道の先。窓で行き止まりの道には、先が無い
+// 盤面の道の端から、1マスだけ延びて消える道。受け皿の手前と、道の先。窓で行き止まりの道には、先が無い(崩れた壁の間の道には、ある)
 export const stubs = stage => [
-  ...[stage.start, ...stage.fixed].filter(r => !r.exit.match).map(r => ({ of: r.id || 'start', side: 'out', dir: r.out || r.in, at: step([...r.cells.at(-1), r.z], r.out || r.in) })),
-  ...targets(stage).map(t => ({ of: t.id, side: 'in', dir: t.in, at: step([...t.cells[0], t.z], t.in, -1) })),
+  ...[stage.start, ...stage.fixed].filter(r => !r.exit.match || r.ruin).map(r => ({ of: r.id || 'start', side: 'out', dir: r.out || r.in, at: step([...r.cells.at(-1), r.z], r.out || r.in) })),
+  ...targets(stage).map(t => ({ of: t.id, side: 'in', dir: t.in, wall: t.wall, at: step([...t.cells[0], t.z], t.in, -1) })),
 ];
 
 // 支柱:向きも高さも決まっていない、橋の足(0065)。最初に真上を通った橋を、その高さまで伸びて支える。1本は1度だけ使える
@@ -68,18 +71,18 @@ const pierRoad = (p, dir, z) => ({ id: p.id, pier: true, to: 'pier', cells: [p.a
 export const pierStub = j => ({ of: j.id, side: 'out', dir: j.in, at: j.exit.at }); // 使った支柱の、道の先
 const pierKeys = stage => (stage.piers || []).map(p => key(...p.at));
 
-// at から dir へ、平らな道か上り階段を、ふさがるまで伸ばす。盤面の道の入口に、同じ高さ・同じ向きで着いたら、そこへ乗る。支柱の真上に来たら、そこで支えられる
-function extend(at, dir, up, stop, joins = [], piers = []) {
+// at から dir へ、平らな道か上り階段を(wall があれば、その壁の面の上で)、ふさがるまで伸ばす。盤面の道の入口に、同じ高さ・同じ向きで着いたら、そこへ乗る。支柱の真上に来たら、そこで支えられる
+function extend(at, dir, up, stop, joins = [], piers = [], wall) {
   const route = [];
   let c = [...at];
   for (;;) {
-    const j = joins.find(t => t.in === dir && t.cells[0][0] === c[0] && t.cells[0][1] === c[1] && t.z === c[2]);
+    const j = joins.find(t => t.in === dir && t.wall === wall && t.cells[0][0] === c[0] && t.cells[0][1] === c[1] && t.z === c[2]);
     if (j) return { route, join: j };
     const p = route.length && piers.find(p => p.at[0] === c[0] && p.at[1] === c[1]); // 最初のマスは、数えない
     if (p) return { route, join: pierRoad(p, dir, c[2]) };
-    const why = (up ? stairFlat(c) : [flatOf(c)]).map(stop).find(Boolean);
+    const why = flatsOf({ at: c, up, wall }).map(stop).find(Boolean);
     if (why) return { route, why };
-    route.push({ at: [...c], dir, up });
+    route.push({ at: [...c], dir, up, wall });
     c = step(c, dir);
     if (up) c[2]++;
   }
@@ -107,11 +110,11 @@ export const begin = stage => ({ cur: stage.start.exit, used: [], piers: [], tak
 // 空間 id を、画角 stop で繋ぐ。返すもの:
 //   ok 受け皿に届いたか/by 繋がり方('walk' 動き、'match' 窓に門を重ねる、'gaze' 見返した人へ移る)
 //   off 形が重ならない(何も置かない)/mirror 映像の左右が逆(向き合って歩いてくる)
-//   entry 置く場所/route 伸びた道/why 止まった理由/join 乗った道/next 次の状態
+//   wall 起こした壁の面(重力の向きが変わる)/entry 置く場所/route 伸びた道/why 止まった理由/join 乗った道/next 次の状態
 export function connect(stage, st, id, stopName) {
   const space = stage.spaces.find(s => s.id === id),
     f = formOf(space, stopName),
-    { dir, lr, match, gaze } = st.cur;
+    { dir, lr, match, gaze, wall } = st.cur;
   let { at } = st.cur,
     by = 'walk';
   if (match) {
@@ -124,7 +127,7 @@ export function connect(stage, st, id, stopName) {
   const piers = (stage.piers || []).filter(p => !st.piers.includes(p.id)),
     fix = fixedKeys(stage),
     owner = new Map(stage.spaces.filter(s => s.id !== id && !st.used.includes(s.id)).flatMap(s => camKeys(s).map(k => [k, s.id]))),
-    own = by === 'match' ? flatKey(at) : null, // 窓のマスは、門が上書きする
+    own = by === 'match' && wall == null ? flatKey(at) : null, // 窓のマスは、門が上書きする
     stop = c => {
       const k = key(...c);
       if (!inBox(c)) return 'edge';
@@ -132,7 +135,7 @@ export function connect(stage, st, id, stopName) {
       return fix.has(k) || st.taken.has(k) ? 'road' : owner.has(k) ? 'space:' + owner.get(k) : null;
     };
   const cam = camCells(space, at, dir),
-    bad = [cam.entry, cam.tower].filter(Boolean).map(c => stop(flatOf(c))).find(Boolean);
+    bad = [cam.entry, cam.tower].filter(Boolean).flatMap(at => flatsOf({ at, wall })).map(stop).find(Boolean);
   if (bad) return { ok: false, blocked: bad };
   let r;
   if (f.bend) {
@@ -142,9 +145,9 @@ export function connect(stage, st, id, stopName) {
     if (why) return { ok: false, blocked: why };
     r = extend(step(cam.next, d2), d2, false, stop, targets(stage), piers);
     r.route.unshift({ at: cam.next, dir, out: d2, up: false });
-  } else r = extend(cam.next, dir, f.up, stop, targets(stage), piers);
-  const keys = [flatOf(at), ...r.route.flatMap(cellsOf)].map(c => key(...c)),
-    out = { by, entry: at, dir, side: space.side, up: f.up, bend: f.bend, route: r.route, why: r.why, join: r.join, keys };
+  } else r = extend(cam.next, dir, f.up, stop, targets(stage), wall == null ? piers : [], wall);
+  const keys = [...flatsOf({ at, wall }), ...r.route.flatMap(flatsOf)].map(c => key(...c)),
+    out = { by, wall, entry: at, dir, side: space.side, up: f.up, bend: f.bend, route: r.route, why: r.why, join: r.join, keys };
   if (!r.join) return { ...out, ok: false };
   if (r.join.pier) keys.push(flatKey([...r.join.cells[0], r.join.z]));
   return {
@@ -182,7 +185,7 @@ export function solve(stage) {
 // 見た目のマスの重なり。待つ空間(塔や枠の高さと、見えている延長 reach マスも)と、盤面の道・ほかの空間・伸びうる道の全部を比べる
 export function overlaps(stage, reach = stage.reach ? Math.max(...Object.values(stage.reach)) : 3) {
   const seen = new Map([...fixedKeys(stage), ...pierKeys(stage)].map(k => [k, '盤面の道'])),
-    stub = new Set(stubs(stage).map(s => flatKey(s.at))),
+    stub = new Set(stubs(stage).flatMap(s => flatsOf(s).map(c => key(...c)))),
     out = new Set(),
     idle = {};
   for (const s of stage.spaces) {

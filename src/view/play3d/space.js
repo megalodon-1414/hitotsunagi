@@ -14,6 +14,14 @@ export const bendPose = (s, q) => {
   return { at: [c[0] - 0.5, c[1] - 0.5, c[2]], ang: q.ang + (s.side === 'L' ? 90 : -90) };
 };
 export const turnOf = ang => [Math.cos(ang * D), Math.sin(ang * D)];
+// 重力の向きが変わった面(0066):床の面を、x の軸で deg 度起こす。90 度で、y に立つ壁。壁の中では床と同じ座標で組み立て、描く直前に起こす
+export function tipOf(y, deg = 90) {
+  const c = deg === 90 ? 0 : Math.cos(deg * D),
+    s = Math.sin(deg * D);
+  return { m: [1, 0, 0, 0, c, -s, 0, s, c], t: [0, y, 0] };
+}
+export const wallTip = ({ wall }) => (wall == null ? undefined : tipOf(wall)); // 道か、繋いだ結果 r の壁
+export const tipped = (tip, p) => (tip ? tip.t.map((t, i) => tip.m[i] * p[0] + tip.m[3 + i] * p[1] + tip.m[6 + i] * (p[2] || 0) + t) : p);
 // 空間の中の点 → 箱庭の点。入口のマスの真ん中を軸に回す
 export function toWorld([x, y, z = 0], { at, ang }) {
   const [c, s] = turnOf(ang),
@@ -135,7 +143,7 @@ export function pathPoints(road, stop) {
   });
   const { match, gaze, dir } = (stop && road.exit) || {};
   if (match || gaze) pts.pop();
-  if (match) pts.push(pts.at(-1).map((v, i) => v + (HEAD[dir][i] || 0) * 0.12));
+  if (match && !road.ruin) pts.push(pts.at(-1).map((v, i) => v + (HEAD[dir][i] || 0) * 0.12));
   return pts;
 }
 // 繋がる辺の名前(src/bridge/rule.js の links)
@@ -145,7 +153,8 @@ export const roadLinks = (road, opened) =>
   cellDirs(road).map((d, i) => {
     const l = linksOf(d);
     if (i < road.cells.length - 1 || !road.exit?.match) return l;
-    return opened ? linksOf([d[0], road.exit.dir]) : [l[0]];
+    if (opened) return linksOf([d[0], road.exit.dir]);
+    return road.ruin ? l : [l[0]];
   });
 
 // ---- 窓の外を見る ----(窓は { c 前に立つマスの真ん中, n 外の向き })
