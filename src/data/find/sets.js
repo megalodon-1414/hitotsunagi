@@ -9,7 +9,7 @@ export const SETS = {
   plain: {
     ahead: 'road',
     stops: {
-      fore: { flip: false, up: false, cam: { eye: [1.3185, 6.3424, 2.1], target: [-0.2, 0.6754, 0.35], fov: 27 } }, // 手前から(仮。面1で寄ったときの、最初の向きそのまま)
+      fore: { flip: false, up: false, cam: { eye: [-1.6, 4.6, 1.9], target: [-0.2, 0.5, 0.45], fov: 34 } }, // 斜め前から。人が、右の手前へ歩いてくる(面1の左の映像は、左の奥へ去る。ちょうど反対)
       rev: { flip: true, up: false, cam: { eye: [4.9, -2.6, 2.1], target: [-0.2, 0.3, 0.35], fov: 27 } }, // 反対側から
     },
   },
