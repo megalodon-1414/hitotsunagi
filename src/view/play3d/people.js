@@ -1,15 +1,15 @@
 // 人物とドローン:カメラ空間を歩く人、主人公の歩き、ドローンの居場所と飛び方
 import { isBend, isStair } from '../../rules/find.js';
 import { stopsOf } from '../../data/find/sets.js';
-import { DRONE, HERO_PACE, HOLD, HOME, FAR, PACE, RANGE, T, rgb } from './config.js';
-import { D, along, angleOf, bendPose, camAt, camOf, endEdge, fadeEdge, lengthOf, lookAt, lookWindow, pathPoints, roadCam, roadWindow, tipped, toWorld, wallTip } from './space.js';
+import { DRONE, HERO_PACE, HOLD, HOLD_BEND, HOME, FAR, RANGE, T, rgb } from './config.js';
+import { D, along, angleOf, bendPose, camAt, camOf, cellDirs, endEdge, fadeEdge, lengthOf, lookAt, looksOut, lookWindow, pathPoints, roadCam, roadWindow, tipped, toWorld, wallTip } from './space.js';
 import { S, clamp, tween, mix, line, wrap, roadOf, spaceOf, poseOf } from './state.js';
 
 // ---- カメラ空間の人 ----
 // 空間 s を歩く人の道筋(空間の中。back・up は、手前の道と、先の道か階段の長さ)
 export const spacePath = (s, { back, up }) => isBend(s) ? [[back + 1, 0.5, 0], [-0.5, 0.5, 0], [-0.5, s.side === 'L' ? 1 - up : up, 0]] : [[back + 1, 0.5, 0], [0, 0.5, 0], [-up, 0.5, isStair(s) ? up : 0]];
 // いつも1人だけ。見えない所から入り、見えない所へ出て、また入ってくる。今いる所(空間の中の x)。映像と箱庭で同じ値を使う
-export const walkerX = () => RANGE - ((S.time * PACE + RANGE - 1) % (RANGE * 2));
+export const walkerX = () => RANGE - ((S.walk + RANGE - 1) % (RANGE * 2));
 export function walkers(s, q, ext) {
   const { back, up } = ext,
     x = walkerX();
@@ -39,8 +39,8 @@ export const windows = () => {
   const all = [...S.placed, ...(S.moving ? [S.moving] : [])];
   return [...(all.some(m => m.r.by === 'match') ? [] : [S.stage.start, ...S.stage.fixed].map(roadWindow)), ...all.map(m => lookWindow(m.space, m))];
 };
-// 道 road の映像が止まる所。道の終わりから何マス手前か。窓の前では、窓の前まで行って立ち止まる
-export const holdOf = road => (road.exit?.match || road.exit?.gaze ? 0 : HOLD);
+// 道 road の映像が止まる所。道の終わりから何マス手前か。最後のマスで曲がる道では、曲がってから少し歩いた所。窓の前では、窓の前で止まる
+export const holdOf = road => (looksOut(road) ? 0 : cellDirs(road).at(-1).every((d, i, a) => d === a[0]) ? HOLD : HOLD_BEND);
 
 // n 本目の映像ぶんの道のり [始まり, 止まる所]。S.legs を通して測る
 function span(n) {
@@ -68,17 +68,17 @@ function onLegs(s) {
     s -= n;
   }
 }
+// 止まっている時も、歩く途中の姿勢のまま
 function lapHero() {
-  const { d, to } = S.lap,
-    { at, i } = onLegs(d),
-    { road } = S.shots[S.legs[i].n],
-    stand = d >= to && road && !holdOf(roadOf(road)) && !roadOf(road).ruin; // 窓の前では、立ち止まる。ほかでは、歩く途中の姿勢のまま止まる
-  return { ...at, tip: S.legs[i].tip, dist: d, walking: !stand, edge: endEdge(S.stage.start.end, false) };
+  const { d } = S.lap,
+    { at, i } = onLegs(d);
+  return { ...at, tip: S.legs[i].tip, dist: d, walking: true, edge: endEdge(S.stage.start.end, false) };
 }
 // 箱庭にいる主人公。いつも1人だけ
 export const heroes = () => (S.lap ? [lapHero()] : S.hero && !S.hero.gone ? [S.hero] : []);
 export function stepLap(dt) {
   if (!S.lap) return;
+  if (S.time < S.hiss) return; // 砂嵐の間は、始めの所で待つ
   S.lap.d = Math.min(S.lap.to, S.lap.d + dt * HERO_PACE);
   S.leg = onLegs(S.lap.d).i;
 }

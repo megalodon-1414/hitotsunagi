@@ -55,13 +55,14 @@ export const targets = stage => [
 const fixedKeys = stage =>
   new Set([
     ...roadKeys(stage.start),
+    ...[stage.start, ...stage.fixed].filter(r => r.window).map(r => key(...r.window.cell)), // 隣のマスに立つ窓
     key(...stage.start.end),
     ...targets(stage).flatMap(roadKeys),
     ...roadKeys({ ...stage.goal, cells: [stage.goal.end] }),
   ]);
-// 盤面の道の端から、1マスだけ延びて消える道。受け皿の手前と、道の先。窓で行き止まりの道には、先が無い(崩れた壁の間の道には、ある)
+// 盤面の道の端から、1マスだけ延びて消える道。受け皿の手前と、道の先。窓の前の道にも、進む向きの先がある
 export const stubs = stage => [
-  ...[stage.start, ...stage.fixed].filter(r => !r.exit.match || r.ruin).map(r => ({ of: r.id || 'start', side: 'out', dir: r.out || r.in, at: step([...r.cells.at(-1), r.z], r.out || r.in) })),
+  ...[stage.start, ...stage.fixed].map(r => ({ of: r.id || 'start', side: 'out', dir: r.out || r.in, at: step([...r.cells.at(-1), r.z], r.out || r.in) })),
   ...targets(stage).map(t => ({ of: t.id, side: 'in', dir: t.in, wall: t.wall, at: step([...t.cells[0], t.z], t.in, -1) })),
 ];
 
@@ -109,16 +110,17 @@ export const begin = stage => ({ cur: stage.start.exit, used: [], piers: [], tak
 
 // 空間 id を、画角 stop で繋ぐ。返すもの:
 //   ok 受け皿に届いたか/by 繋がり方('walk' 動き、'match' 窓に門を重ねる、'gaze' 見返した人へ移る)
-//   off 形が重ならない(何も置かない)/mirror 映像の左右が逆(向き合って歩いてくる)
+//   mirror 映像の左右が逆(向き合って歩いてくる)
 //   wall 起こした壁の面(重力の向きが変わる)/entry 置く場所/route 伸びた道/why 止まった理由/join 乗った道/next 次の状態
 export function connect(stage, st, id, stopName) {
   const space = stage.spaces.find(s => s.id === id),
     f = formOf(space, stopName),
-    { dir, lr, match, gaze, wall } = st.cur;
-  let { at } = st.cur,
-    by = 'walk';
-  if (match) {
-    if (f.match !== match) return { ok: false, off: true, entry: at, dir };
+    { lr, match, gaze } = st.cur;
+  let { at, dir } = st.cur,
+    by = 'walk',
+    wall;
+  if (match && f.match === match.shape) {
+    ({ at, dir, wall } = match);
     by = 'match';
   } else if (gaze && f.meet) {
     at = step(gaze.at, gaze.dir, gaze.gap + 1);
@@ -163,7 +165,6 @@ export function solve(stage) {
   const wins = [],
     fails = [],
     reason = r => {
-      if (r.off) return '形が重ならない';
       if (r.mirror) return '向き合ってぶつかる';
       if (r.blocked) return '置けない ' + r.blocked;
       return (r.why === 'edge' ? '支えが無くて落ちる ' : 'ほかの物に当たる ' + r.why + ' ') + r.route.length + 'マス';
@@ -175,7 +176,7 @@ export function solve(stage) {
           q = [...seq, s.id + ':' + p];
         if (r.goal) wins.push(q);
         else if (r.ok) go(r.next, q);
-        else fails.push({ seq: q, bad: !r.off && !r.mirror && r.why !== 'edge', why: reason(r) });
+        else fails.push({ seq: q, bad: !r.mirror && r.why !== 'edge', why: reason(r) });
       }
   };
   go(begin(stage), []);

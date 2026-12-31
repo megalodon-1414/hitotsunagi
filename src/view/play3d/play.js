@@ -1,16 +1,16 @@
 // 遊びの流れ:面を始める、映像を見返す、巻き戻す、クリア
 import { begin } from '../../rules/find.js';
-import { FX, T } from './config.js';
+import { FX, HERO_PACE, HISS } from './config.js';
 import { measure, refresh } from './garden.js';
 import { speed, boxes } from './join.js';
 import { ui } from './panel.js';
 import { act, fly, newHero, restPose, sendTo, shotPose, sidePose, walkHero } from './people.js';
 import { leave } from './turn.js';
-import { endEdge, endPoint, lengthOf, pathPoints, STAIR } from './space.js';
+import { endEdge, endPoint, pathPoints, STAIR } from './space.js';
 import { S, line, spaceOf, tween, wholeView } from './state.js';
 
 export function load(name, stage) {
-  Object.assign(S, { name, stage, tweens: [], mode: 'whole', st: begin(stage), history: [], placed: [], ext: {}, fails: 0, retry: null, shots: [{ road: 'start' }], see: 0, recv: null, follow: false, open: null, focus: false, stop: null, ghost: null, zoom: 0, moving: null, hidden: null, ruin: null, shed: {}, rise: null, hero: null, extra: null, stay: [], lap: null, aim: null, close: null, sig: 0, goal: null, vel: [0, 0, 0], dim: 0, beam: null, end: false, gone: false, fx: null, spark: null });
+  Object.assign(S, { name, stage, tweens: [], mode: 'whole', st: begin(stage), history: [], placed: [], ext: {}, fails: 0, retry: null, shots: [{ road: 'start' }], see: 0, recv: null, follow: false, open: null, focus: false, stop: null, ghost: null, zoom: 0, moving: null, hidden: null, ruin: null, shed: {}, rise: null, hero: null, extra: null, stay: [], lap: null, hiss: -9, aim: null, close: null, sig: 0, goal: null, vel: [0, 0, 0], dim: 0, beam: null, end: false, gone: false, fx: null, spark: null });
   refresh();
   S.view = wholeView();
   measure();
@@ -32,6 +32,7 @@ export const aim = id => sendTo(sidePose(spaceOf(id)).p);
 export function see(n, still) {
   if (n !== S.see) fly('now', shotPose(S.shots[n]));
   act(n, still);
+  if (!still) S.hiss = S.time + HISS[0]; // 始めから見る時は、砂嵐を1度挟む
   ui();
 }
 
@@ -56,7 +57,7 @@ function undo() {
   ui();
 }
 
-// ゴールに着いた:枠が重なり、スタートからゴールまで、これまでの映像が順に流れる。通り過ぎたら、ドローンは上へ飛んでいく(0061)
+// ゴールに着いた:枠が重なり、スタートからゴールまで、これまでの映像が順に流れる。押している間は、早送り。通り過ぎたら、ドローンは上へ飛んでいく(0061)
 export async function clear() {
   const { goal } = S.stage,
     at = n => endPoint(goal.end, goal.z, true, n);
@@ -69,8 +70,7 @@ export async function clear() {
   S.lap = null;
   S.hero = newHero(S.legs[0].pts[0], [-Math.SQRT1_2, -Math.SQRT1_2]);
   const last = S.legs.at(-1),
-    legs = [...S.legs.slice(0, -1), { n: last.n, pts: [...last.pts, at(0), at(0.75), at(STAIR)] }],
-    fast = Math.max(T.clear, legs.reduce((n, l) => n + lengthOf(l.pts), 0) / 7); // 長い面でも、7秒くらいで終わる
+    legs = [...S.legs.slice(0, -1), { n: last.n, pts: [...last.pts, at(0), at(0.75), at(STAIR)] }];
   for (const [i, l] of legs.entries()) {
     S.leg = i;
     S.see = l.n;
@@ -78,7 +78,7 @@ export async function clear() {
     fly('now', shotPose(S.shots[l.n]), 0.35);
     if (l === legs.at(-1)) S.hero.edge = endEdge(goal.end, true);
     ui();
-    await walkHero(l.pts, l === legs.at(-1) ? fast * 0.6 : fast);
+    await walkHero(l.pts, HERO_PACE); // いつもの速さ。押している間だけ早送り(game3d.js)
   }
   S.hero.gone = true;
   const from = S.now.p;

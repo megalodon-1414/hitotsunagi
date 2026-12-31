@@ -5,7 +5,7 @@
 // ・前の形(用意された2つの映像を選んで繋ぐ)は frozen/2026-12-28/ に残してある
 import { createRenderer } from '../bridge/gl.js';
 import { rawTex } from '../bridge/texture.js';
-import { T, V, toneCss } from './play3d/config.js';
+import { PACE, PACE_OUT, T, V, toneCss } from './play3d/config.js';
 import { drawTurn, drawWhole } from './play3d/garden.js';
 import { join } from './play3d/join.js';
 import { beam, fans, framing, impacts, leads, pinAt, spots } from './play3d/marks.js';
@@ -13,7 +13,7 @@ import { live, ui } from './play3d/panel.js';
 import { createParts } from './play3d/parts.js';
 import { acting, sendTo, stepDrone, stepLap } from './play3d/people.js';
 import { aim, back, load, see } from './play3d/play.js';
-import { $, S, Z, box, cur, cvL, cvR, g, glc, groundAt, idle, lerp, poseOf, rectOf, resize, spaceOf, stepTweens, wrap } from './play3d/state.js';
+import { $, S, Z, box, cur, cvL, cvR, g, glc, groundAt, idle, lerp, main, poseOf, rectOf, resize, spaceOf, stepTweens, wrap } from './play3d/state.js';
 import { enter, settle, turning } from './play3d/turn.js';
 import { drawVideos } from './play3d/video.js';
 
@@ -24,7 +24,7 @@ let last = 0,
 function frame(now) {
   requestAnimationFrame(frame);
   const gap = Math.max(1, now - last),
-    dt = Math.min(0.05, gap / 1000) * S.rate;
+    dt = Math.min(0.05, gap / 1000) * S.rate * (S.hurry && S.fx?.g === 'clear' ? T.hurry : 1);
   last = now;
   fps = lerp(fps, 1000 / gap, 0.05);
   // 遅い端末では、画面の細かさを下げる(上げ直さない)
@@ -34,6 +34,7 @@ function frame(now) {
     resize();
   }
   S.time += dt;
+  S.walk += dt * PACE * (S.out && S.mode === 'turn' && S.stop ? PACE_OUT : 1);
   stepTweens(dt);
   stepLap(dt);
   if (S.mode === 'turn') turning(dt);
@@ -68,6 +69,18 @@ function floor() {
 }
 
 // ---- 操作 ----
+// 押した所に、ほんのり波を出す。どこを押しても出る
+main.addEventListener('pointerdown', e => {
+  const el = document.createElement('i'),
+    r = main.getBoundingClientRect();
+  el.className = 'tap';
+  el.style.left = e.clientX - r.left + 'px';
+  el.style.top = e.clientY - r.top + 'px';
+  el.onanimationend = () => el.remove();
+  main.append(el);
+  S.hurry = true;
+}, true);
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => (S.hurry = false), true);
 let drag = null;
 box.addEventListener('pointerdown', e => {
   drag = { x: e.clientX, x0: e.clientX, y0: e.clientY, raw: S.raw, t: performance.now(), v: 0 };

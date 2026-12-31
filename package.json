@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "npm run check:fast && npm run check:pages",
-    "check:fast": "node tools/check/docs.mjs && node tools/check/frozen.mjs && node tools/check/rules.mjs && node tools/check/find.mjs && node prototypes/angle-play/check.mjs && node tools/check/bridge.mjs",
+    "check:fast": "node tools/check/docs.mjs && node tools/check/frozen.mjs && node tools/check/rules.mjs && node tools/check/find.mjs && node tools/check/continuity.mjs && node prototypes/angle-play/check.mjs && node tools/check/bridge.mjs",
     "check:pages": "node tools/check/smoke.mjs",
     "check:docs": "node tools/check/docs.mjs"
   },

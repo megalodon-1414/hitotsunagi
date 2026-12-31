@@ -8,6 +8,7 @@ const set = (id, v) => {
 // 映像の枠の右上の印
 const ICONS = {
   play: '<path d="M6 4.2v11.6L16 10z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  fast: '<path d="M2.5 4.6v10.8L10 10zM10 4.6v10.8L17.5 10z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
   pause: '<rect x="5" y="4" width="3.6" height="12" rx="1" fill="currentColor"/><rect x="11.4" y="4" width="3.6" height="12" rx="1" fill="currentColor"/>',
   rec: '<circle cx="10" cy="10" r="7.6" fill="none" stroke="var(--next)" stroke-width="1.6"/><circle cx="10" cy="10" r="4.4" fill="var(--next)"/>',
 };
@@ -23,7 +24,7 @@ export function live() {
     R = cvR.parentElement,
     near = S.mode === 'whole' && !!S.aim,
     shown = S.recv || S.open || near || (S.mode === 'fx' && S.close); // 演出の間も、映像が出ていれば砂嵐の表示にしない
-  icon('icL', fx === 'a' || (S.follow && S.recv) || S.end || acting() ? 'play' : 'pause');
+  icon('icL', fx === 'clear' && S.hurry ? 'fast' : fx === 'a' || (S.follow && S.recv) || S.end || acting() ? 'play' : 'pause');
   icon('icR', fx === 'b' ? 'play' : !S.recv && shown ? 'rec' : '');
   R.classList.toggle('empty', !shown && !S.end);
 }
@@ -38,6 +39,8 @@ export function ui() {
   set('undoT', turn ? 'BACK' : 'UNDO');
   $('ui').hidden = done;
   $('done').hidden = !done;
+  $('hold').hidden = !(S.end && !done);
+  main.classList.toggle('end', S.end && !done);
   $('next').hidden = !done || !S.order.includes(S.name) || S.name === S.order.at(-1);
   $('bottom').classList.toggle('pick', S.focus);
   main.classList.toggle('calm', fx === 'ruin' || fx === 'grow'); // 箱庭を見せる間は、映像とボタンを薄くする

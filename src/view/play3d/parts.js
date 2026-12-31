@@ -235,6 +235,8 @@ export function createParts(R) {
       if (bare) return solid('bare' + links + i + j, () => road().filter(isTop), [i, j]);
       return solid('float' + links + i + j, () => [...road().filter(isTop), ...rock([[0.04, 0.96, 0.04, 0.96, 0, 0.2], [0.1, 0.6, 0.12, 0.66, 0.2, 0.62], [0.46, 0.92, 0.4, 0.9, 0.2, 0.44]], [i, j])], [i, j]);
     },
+    // 隣のマスに立つ窓の足(道とは離れて、下から生える)
+    foot: edge => solid('foot' + edge, () => [cube('pier', ...(edge === 'nx' ? [-0.17, 0.17, 0, 1] : [0, 1, -0.17, 0.17]), -LG, 0, { seed: 9, col: WCOL })]),
     frame: (type, edge) => solid('frame' + type + edge, () => frameItems(type, edge)),
     // スタートかゴールのマス。dir は、道の向き。edge は、階段の先が溶ける向き
     end: (up, dir, [x, y], z, edge) => {
@@ -293,8 +295,8 @@ export function createParts(R) {
 // 伸びて生える橋の部品。待っている空間と違って、足が無い
 export const bridgeOf = P => ({ ...P, road: P.span, plaza: () => P.plaza(false), beside: (n, side) => P.beside(n, side, false), cell: (links, at) => P.cell(links, at, true) });
 // 撮る場所の型ごとの、立体の並び。[部品, 空間の中のマス, 目印]
-//   目印 up は、続きが階段のときだけ、bend は、曲がる道のときだけ残る物。entry は入口の床(窓に門を重ねるときは、盤面の床を使う)
-const flat = P => [[P.road(0), [0, 0], 'entry'], [P.road(1), [-1, 0]]];
+//   目印 up は、続きが階段のときだけ、bend は、曲がる道のときだけ残る物
+const flat = P => [[P.road(0), [0, 0]], [P.road(1), [-1, 0]]];
 export const SHAPES = {
   plain: P => flat(P),
   tower: (P, s) => [[P.road(0), [0, 0]], [P.stair(), [-1, 0], 'up'], [P.tower(s.side), [-1, 0]]],

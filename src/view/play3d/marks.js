@@ -1,11 +1,12 @@
 // 目印:カメラ空間の点とピン、撮る範囲の光、映像への引出し線、壁とぶつかった印
-import { INK, NEXT } from './config.js';
+import { NEXT } from './config.js';
 import { camNow, lookPoint, spotOf } from './people.js';
 import { D, toWorld, videoVP } from './space.js';
 import { S, Z, clamp, cur, cvL, cvR, g, idle, main, out, spaceOf } from './state.js';
 
 const WHITE = '#fdfdff',
-  RED = '224,65,47';
+  RED = '224,65,47', // NEXT と同じ
+  DARK = '43,42,39'; // INK と同じ
 
 // ---- カメラ空間の点とピン ----(いつもは小さい点。動かせるドローンが近づくと、地図のピンになる)
 // 後ろの白:点・ピンと同じ形を、まわりへ狭くぼかす。blur 広がり(画素)、pin・dot 重ねる回数(濃さ。点は小さくて薄まるので多い)
@@ -121,7 +122,7 @@ export function fans() {
     g.closePath();
     g.fill();
   };
-  if (!S.end) one(S.now, lookPoint(S.shots[S.see]), '43,42,39', 62);
+  if (!S.end) one(S.now, lookPoint(S.shots[S.see]), DARK, 62);
   if (S.close && S.mode === 'whole') {
     const [x, y, z] = spotOf(spaceOf(S.close));
     one(S.dr, [x, y, z - 0.9], RED, 66, S.sig);
@@ -153,8 +154,12 @@ export function leads() {
   const line = (d, cv, color, high, k) => {
     const pts = leadOf(d, cv, high);
     if (!pts) return;
-    g.strokeStyle = color;
-    g.globalAlpha = 0.38 * k;
+    // 箱庭の側では薄く、枠に近いほど濃く。着く所で、枠と同じ色になる
+    const y0 = pts[0][1],
+      gr = g.createLinearGradient(0, y0, 0, pts.at(-1)[1]);
+    for (const q of [0, 0.25, 0.5, 0.75, 1]) gr.addColorStop(q, `rgba(${color},${0.38 + 0.62 * q ** 2.2})`);
+    g.strokeStyle = gr;
+    g.globalAlpha = k;
     g.lineWidth = 1.2;
     g.lineJoin = 'miter';
     g.lineCap = 'butt';
@@ -164,10 +169,10 @@ export function leads() {
     g.globalAlpha = 1;
   };
   if (S.end || (S.fx && S.fx.g === 'b')) return;
-  if (!S.open) line(S.now, cvL, INK, 37, 1);
-  if (S.focus) line(S.dr, cvR, NEXT, 51, 1);
+  if (!S.open) line(S.now, cvL, DARK, 37, 1);
+  if (S.focus) line(S.dr, cvR, RED, 51, 1);
   else if (S.mode === 'whole') {
-    line(S.dr, cvR, NEXT, 51, S.sig);
+    line(S.dr, cvR, RED, 51, S.sig);
     if (S.aim) call(leadOf(S.dr, cvR, 51));
   }
 }

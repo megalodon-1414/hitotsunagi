@@ -87,6 +87,10 @@ export const S = {
   fx: null, // 「繋げる」の演出の段 { g, k, ... }
   lift: 0, // 橋を支える支柱の、伸びた割合
   spark: null,
+  hiss: -9, // 左の映像の砂嵐が、晴れ始める時(S.time)
+  walk: 0, // カメラ空間の人が、歩いた長さ
+  out: false, // その人が、「繋げる」で使う所の外にいる(右の映像は砂嵐)
+  hurry: false, // 押している間の早送り
   beam: null, // 視線の線
 };
 export const cur = { view: null }; // 最後に描いた、箱庭のカメラ
