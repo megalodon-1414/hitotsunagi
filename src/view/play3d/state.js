@@ -78,6 +78,7 @@ export const S = {
   dr: null,
   goal: null, // 動かせるドローンが向かう所と、その速さ
   vel: [0, 0, 0],
+  pace: 0, // goal へ寄る速さ(config.js の T.fly か T.trace)
   close: null, // 動かせるドローンに近いカメラ空間と、近さ(0〜1。1 で砂嵐が晴れきる)
   sig: 0,
   aim: null, // ピンが立ち、右の枠から寄れる空間
