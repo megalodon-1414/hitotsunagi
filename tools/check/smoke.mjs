@@ -31,6 +31,14 @@ const PAGES = [
   { name: 'bridge-set', file: 'prototypes/bridge-look/set.html', play: 'none', seconds: 2 },
 ];
 
+// GitHub の機械で1ページにかかった秒数(2026-12-30 の記録)。組分けの重さにだけ使う。ずれていても、確かめる中身は変わらない
+const SECONDS = {
+  top: 4, 'box-size': 4, routes: 5, camera: 5, link: 5, sketch: 9, play: 25,
+  'find-1': 119, 'find-2': 122, 'find-3': 81, 'find-4': 235, 'find-5': 97, 'find-6': 161,
+  frozen: 103, 'frozen-2': 356, 'frozen-4': 128,
+  snow: 4, 'connect-fx': 26, 'bridge-look': 12, 'bridge-3d': 155, hero: 15, 'angle-play': 226, 'bridge-set': 5,
+};
+
 // ページごとの遊ばせ方。(page, seconds, shot) を受け取る。shot(名前) で画面を撮れる。
 const PLAYERS = {
   none: async (page, seconds) => { await page.waitForTimeout(seconds * 1000); },
@@ -285,6 +293,21 @@ const PLAYERS = {
   },
 };
 
+// ONLY=名前,名前 で、一部のページだけを確かめられる(直している間の確かめ用。完成の前は全部)
+// GROUP=1/6 で、全部のページを6組に分けた1組目だけを確かめる(GitHub で同時に動かす用。1〜6 を合わせると必ず全部になる)
+const only = (process.env.ONLY || '').split(',').filter(Boolean);
+const pages = process.env.GROUP ? groupOf(process.env.GROUP) : PAGES.filter(p => !only.length || only.includes(p.name));
+
+// 時間のかかるページから順に、その時点でいちばん軽い組へ入れる。足したばかりで SECONDS に無いページは、60秒と見て入れる
+function groupOf(text) {
+  const [i, n] = text.split('/').map(Number);
+  if (!(Number.isInteger(i) && Number.isInteger(n) && i >= 1 && i <= n)) throw new Error(`GROUP の書き方がおかしい:${text}(例:1/6)`);
+  const sec = p => SECONDS[p.name] ?? 60, groups = Array.from({ length: n }, () => ({ sum: 0, list: [] }));
+  for (const p of [...PAGES].sort((a, b) => sec(b) - sec(a))) { const g = groups.reduce((a, b) => b.sum < a.sum ? b : a); g.list.push(p); g.sum += sec(p); }
+  console.log(`組 ${text}:${groups[i - 1].list.map(p => p.name).join('、')}(見込み ${Math.round(groups[i - 1].sum)}秒)`);
+  return groups[i - 1].list;
+}
+
 mkdirSync(OUT, { recursive: true });
 // 使うブラウザを決める。
 // 1. CHROMIUM_PATH があれば、それを使う。
@@ -314,9 +337,7 @@ const server = await startServer('.');
 const report = [];
 let failed = false;
 
-// ONLY=名前,名前 で、一部のページだけを確かめられる(直している間の確かめ用。完成の前は全部)
-const only = (process.env.ONLY || '').split(',').filter(Boolean);
-for (const p of PAGES.filter(p => !only.length || only.includes(p.name))) {
+for (const p of pages) {
   const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 2, hasTouch: true });
   const page = await ctx.newPage();
   page.setDefaultTimeout(120000); // GitHub の機械では 3D のページが毎秒3〜4コマまで落ち、押す操作だけで30秒(初めの値)を超えることがある
