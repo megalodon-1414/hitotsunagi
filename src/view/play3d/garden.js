@@ -207,7 +207,9 @@ function drawStill(base, solid, people, bg, opt) {
   shadow(solid, base);
   g.drawImage(still, 0, 0);
   const look = { ...lookOf(false, opt.hex || 6, time), ...opt.more };
-  for (const m of people) if (!m.part) patch(g, m, solid, people, look, bg); // 羽根は、本体と一緒に描かれる
+  // 3D で全員分を描き終えてから、まとめて 2D の画面へ写す(1人ごとに写すと、そのたびに 3D の描き終わりを待って重い)
+  const copies = people.filter(m => !m.part).map(m => patch(m, solid, people, look, bg));
+  for (const c of copies) c?.(g); // 羽根は、本体と一緒に描かれる
   hole(solid, people, look, bg);
 }
 // 全体の画面
@@ -223,8 +225,8 @@ export function drawWhole() {
 }
 // 回して置いた部品の、原点のマスの真ん中が来る場所
 const centerOf = it => [it.off[0] + 0.5 * it.rot[0] - 0.5 * it.rot[1], it.off[1] + 0.5 * it.rot[1] + 0.5 * it.rot[0], it.off[2]];
-// 人物 m のまわりの四角だけを、画布の中身 c に描き直す。描いた四角を返す
-function patch(c, m, solid, people, look, bg) {
+// 人物 m のまわりの四角だけを、3D で描き直す。返すのは、それを画布の中身 c へ写し、写した四角を返す関数
+function patch(m, solid, people, look, bg) {
   const sc = S.view.sc,
     { dpr } = Z,
     [cx, cy] = cur.view.pr(tipped(m.tip, [m.off[0], m.off[1], m.off[2] + 0.35])),
@@ -245,10 +247,12 @@ function patch(c, m, solid, people, look, bg) {
   }
   const near = solid.filter(it => !it.rot || !it.off || it.edge || it.tip || Math.abs(cur.view.pr(centerOf(it))[0] - cx) < sc * 2.2);
   S.R.draw([...near, ...people], { vp, viewport: [x0, box.height - y0 - rh, rw, rh], look, clear: [0, 0, 0, 0] });
-  c.drawImage(bg, x0, y0, rw, rh, x0, y0, rw, rh);
-  c.drawImage(glc, x0, glc.height - box.height + y0, rw, rh, x0, y0, rw, rh);
-  grain(c, x0, y0, rw, rh);
-  return [x0, y0, rw, rh];
+  return c => {
+    c.drawImage(bg, x0, y0, rw, rh, x0, y0, rw, rh);
+    c.drawImage(glc, x0, glc.height - box.height + y0, rw, rh, x0, y0, rw, rh);
+    grain(c, x0, y0, rw, rh);
+    return [x0, y0, rw, rh];
+  };
 }
 // 障害物の裏にいる主人公のまわりを、丸くぼかして、障害物の無い絵に替える
 let holeCv = null;
@@ -257,7 +261,7 @@ function hole(solid, people, look, bg) {
   if (S.hole < 0.03 || !m) return;
   if (!holeCv || holeCv.width !== box.width || holeCv.height !== box.height) holeCv = copy();
   const c = holeCv.getContext('2d'),
-    at = patch(c, m, solid.filter(it => !it.cover), people, look, bg);
+    at = patch(m, solid.filter(it => !it.cover), people, look, bg)?.(c);
   if (!at) return;
   const [x, y, w, h] = at,
     gr = c.createRadialGradient(x + w / 2, y + h / 2, w * 0.25, x + w / 2, y + h / 2, w * 0.5);

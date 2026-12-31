@@ -98,7 +98,7 @@ box.addEventListener('pointermove', e => {
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 12) return;
     drag.moved = true;
     const r = box.getBoundingClientRect();
-    return send(e.clientX - r.left, e.clientY - r.top - 34);
+    return send(e.clientX - r.left, e.clientY - r.top - 34, T.trace);
   }
   if (S.mode !== 'turn') return;
   const dx = e.clientX - drag.x,
@@ -127,7 +127,7 @@ box.addEventListener('pointerup', e => {
 });
 box.addEventListener('pointercancel', () => (drag = null));
 // 画面の点 (x, y) へ、ドローンを飛ばす。映像の枠の後ろには行かない
-const send = (x, y) => sendTo(groundAt(Math.max(16, Math.min(Z.W - 16, x)), Math.max(96, Math.min(Z.use - 70, y)), 1.4));
+const send = (x, y, pace) => sendTo(groundAt(Math.max(16, Math.min(Z.W - 16, x)), Math.max(96, Math.min(Z.use - 70, y)), 1.4), pace);
 // 全体の画面を押す:そこへドローンが飛ぶ。カメラ空間なら、その横へ。立っているピンなら、右の枠と同じで、近づく(仮)
 function tap(x, y) {
   if (S.aim) {

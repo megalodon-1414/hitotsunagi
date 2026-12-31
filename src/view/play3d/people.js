@@ -181,17 +181,18 @@ export function fly(who, to, sec = T.zoom) {
   return tween(sec, k => (S[who] = mixPose(from, to, k)), undefined, who);
 }
 export const flyTo = (to, sec) => fly('dr', to, sec);
-// 押した所 p へ向かわせる。着くまでの動きは、毎コマ stepDrone が作る
-export function sendTo(p) {
+// 押した所 p へ、速さ pace で向かわせる。着くまでの動きは、毎コマ stepDrone が作る
+export function sendTo(p, pace = T.fly) {
   S.tweens = S.tweens.filter(t => t.key !== 'dr');
   S.goal = p;
+  S.pace = pace;
 }
 // 毎コマ:押した所へ、行き過ぎずに寄る。動く間は進む向き、カメラ空間の近くではそちら、ほかで止まっていればこちらを向く。近さで、右の映像の砂嵐が晴れる
 export function stepDrone(dt) {
   const d = S.dr,
     v = S.vel;
   if (S.goal) {
-    const w = T.fly,
+    const w = S.pace,
       p = [...d.p];
     const q = Math.exp(-w * dt); // 1コマの長さが変わっても、同じ動きになる式
     for (let i = 0; i < 3; i++) {
